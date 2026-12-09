@@ -464,6 +464,8 @@ def create_app(
         register_market_routes(app, manager, store, auth)
         from actions_api import register_action_routes
         register_action_routes(app, manager, store, auth)
+        from routes_api import register_route_routes
+        register_route_routes(app, manager, store, auth)
         from chat_api import register_chat_routes
         register_chat_routes(app, manager, auth)
         from pvp_api import register_pvp_routes

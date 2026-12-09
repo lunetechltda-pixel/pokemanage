@@ -103,6 +103,12 @@ class RouteRunner:
             "blocked": self._blocked,
         }
 
+    def reset(self) -> None:
+        """Esquece tentativa e avisos em andamento (a rota foi trocada no painel)."""
+        self._attempt = None
+        self._blocked = None
+        self._blocked_notified.clear()
+
     # ------------------------------------------------------------------- passo
     async def step_once(self) -> None:
         if not self.store.get_flag(self._key) or not self.conn.can_send:
