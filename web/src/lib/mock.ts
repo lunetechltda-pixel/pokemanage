@@ -159,6 +159,7 @@ export function startMockChat(emit: (ev: ChatEvent) => void) {
 
 /** Simula as rotas de ação do backend (equipar, caçar, mapa) para o modo de dados falsos. */
 function installMockApi(accs: AccountSnapshot[]) {
+  const routes: Record<number, { enabled: boolean; returnToHunt: boolean; steps: { id: number; level: number; slug: string; done: boolean }[] }> = {};
   const SPECIES = [
     ["Bellsprout", ["GRASS", "POISON"], 69], ["Caterpie", ["BUG"], 10], ["Geodude", ["ROCK", "GROUND"], 74], ["Magikarp", ["WATER"], 129],
     ["Oddish", ["GRASS", "POISON"], 43], ["Paras", ["BUG", "GRASS"], 46], ["Pidgey", ["NORMAL", "FLYING"], 16], ["Poliwag", ["WATER"], 60],
@@ -183,6 +184,43 @@ function installMockApi(accs: AccountSnapshot[]) {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const path = new URL(url, location.href).pathname;
     const wait = () => new Promise((r) => setTimeout(r, 350));
+    const rm = path.match(/^\/api\/accounts\/(\d+)\/(route|automation|return-to-hunt)(\/copy)?$/);
+    if (rm) {
+      // Rotas de evolução, poção por HP, Revive e voltar à hunt (estado só na memória, para testar a aba Rotas).
+      const n = Number(rm[1]);
+      const acc = accs.find((x) => x.id === `acc${n}`);
+      const r = (routes[n] ??= { enabled: false, returnToHunt: false, steps: [] });
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      const level = acc?.pokemon?.level ?? 0;
+      const sync = () => {
+        if (!acc) return;
+        const nx = r.steps.find((x) => !x.done);
+        acc.route = { enabled: r.enabled, blocked: null, next: nx ? { level: nx.level, slug: nx.slug, remaining: Math.max(0, nx.level - level) } : null };
+        acc.returnToHunt = r.returnToHunt;
+      };
+      await wait();
+      if (rm[2] === "automation" && acc) {
+        acc.automation = { autoPotion: true, hpLimiar: 0.4, autoRevive: false, ...acc.automation, ...body };
+        return json({ ok: true, sent: Object.keys(body) });
+      }
+      if (rm[2] === "return-to-hunt") {
+        r.returnToHunt = !!body.on;
+        sync();
+        return json({ ok: true, on: r.returnToHunt });
+      }
+      if (rm[3]) {
+        for (const t of body.targets as number[]) routes[t] = { ...(routes[t] ?? { enabled: false, returnToHunt: false }), steps: r.steps.map((x) => ({ ...x, done: false })) };
+        return json({ ok: true, copied: (body.targets as number[]).length });
+      }
+      if (init?.method === "PUT") {
+        r.enabled = !!body.enabled;
+        r.steps = (body.steps as { level: number; slug: string }[]).map((x, i) => ({ id: n * 100 + i, level: x.level, slug: x.slug, done: false }));
+        sync();
+        return json({ ok: true });
+      }
+      sync();
+      return json({ enabled: r.enabled, returnToHunt: r.returnToHunt, steps: r.steps, pokemonLevel: level || null, status: acc?.route ?? { enabled: r.enabled, next: null, blocked: null } });
+    }
     if (path === "/api/hunts") {
       // Dev: usa as hunts reais do Hub (mesmos slugs do jogo), para a "Melhor hunt" casar com o mapa. Sem rede, cai nas de mentira.
       realHunts ??= real("https://pokeidleguide.io/data/jogo/hunts.json")
