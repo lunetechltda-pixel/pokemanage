@@ -77,6 +77,12 @@ export interface AccountSnapshot {
   /** Em combate a conta não troca de hunt: tempo (ms) até poder, e a hunt que está esperando na fila. */
   combatLockMs?: number;
   huntPending?: { slug: string; name: string } | null;
+  /** Rota de evolução por nível (null se a conta não tem executor). */
+  route?: import("./route").RouteStatus | null;
+  /** Opções do jogo que o painel edita: poção por HP e Revive ao desmaiar. */
+  automation?: { autoPotion: boolean; hpLimiar: number | null; autoRevive: boolean };
+  /** Volta à última hunt quando a conta morre ou reseta. */
+  returnToHunt?: boolean;
   gold: number;
   gems: number;
   diamonds?: number;
