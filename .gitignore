@@ -41,3 +41,6 @@ dist_novo/
 .superpowers/
 node_modules/
 .pytest_cache/
+dist/
+build/
+*.spec
