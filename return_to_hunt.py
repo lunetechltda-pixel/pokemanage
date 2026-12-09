@@ -31,6 +31,9 @@ class ReturnToHunt:
         self._center_since: float | None = None
         self._fired = False
 
+    def enabled(self) -> bool:
+        return self.store.get_flag(f"return_to_hunt:{self.conn.acc.index}")
+
     def tick(self) -> str | None:
         """Devolve a hunt a retomar (uma única vez por ida ao Center) ou None."""
         est = self.conn.estado
@@ -44,7 +47,7 @@ class ReturnToHunt:
         if self._center_since is None:
             self._center_since = self._clock()
         if (self._fired or not self.last_slug
-                or not self.store.get_flag(f"return_to_hunt:{self.conn.acc.index}")
+                or not self.enabled()
                 or not self.conn.can_send
                 or self.conn.boss.busy or self.conn.boss.active()
                 or self.conn.pending_hunt is not None

@@ -235,6 +235,9 @@ def account_snapshot(c: "AccountConnection") -> dict:
             "outland": outland,   # o painel mostra shinies fora de Outland e itens raros em Outland
         },
         "equipped": equipped_rows(c),
+        "route": c.route.status() if c.route is not None else None,
+        "automation": _automation_public(est.get("automation")),
+        "returnToHunt": bool(c.return_to_hunt and c.return_to_hunt.enabled()),
         "gold": est.get("gold") or 0,
         "gems": est.get("orbs") or 0,
         "diamonds": est.get("diamonds") or 0,
@@ -252,6 +255,15 @@ def account_snapshot(c: "AccountConnection") -> dict:
             "pokedexSpecies": inv.pokedex_species_count(),
         },
     }
+
+
+def _automation_public(auto) -> dict:
+    """Só as opções do jogo que o painel edita (poção por HP e Revive)."""
+    auto = auto if isinstance(auto, dict) else {}
+    hp = auto.get("hpLimiar")
+    return {"autoPotion": bool(auto.get("autoPotion")),
+            "hpLimiar": float(hp) if isinstance(hp, (int, float)) else None,
+            "autoRevive": bool(auto.get("autoRevive"))}
 
 
 def build_snapshot(conns: "list[AccountConnection]") -> dict:
