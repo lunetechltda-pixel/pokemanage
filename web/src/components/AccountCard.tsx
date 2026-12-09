@@ -7,6 +7,7 @@ import { StatusPill } from "@/components/StatusPill";
 import { XpMedallion, XpRace, XpSpark, XpVersus } from "@/components/XpMeters";
 import { AnimatedNumber, Coin, GoldPerHourIcon } from "@/components/ui";
 import { serverNow, useAccount } from "@/lib/telemetry";
+import type { RouteStatus } from "@/lib/route";
 import type { EquippedItem } from "@/lib/types";
 import { type CardStyle, useCardStyle } from "@/lib/cardStyle";
 import { dragState, justDragged } from "@/lib/useCardOrder";
@@ -42,6 +43,25 @@ const SESSION_ITEMS = [
   { key: "shinyStone", label: "Fragmento de Shiny Stone", icon: "/img/itens/shiny-stone.png" },
   { key: "bike", label: "Fragmento de Bicicleta", icon: "/img/itens/fragmento-bicicleta.png" },
 ] as const;
+
+/** "Próxima troca: Nv. 160 · Tyranitar (faltam 18)"; em vermelho se a rota espera por um bloqueio. Some com a rota desligada. */
+function RouteLine({ route }: { route?: RouteStatus | null }) {
+  if (!route || !route.enabled) return null;
+  if (route.blocked)
+    return (
+      <p className="mt-1.5 truncate text-xs font-bold text-poke-red" title={route.blocked}>
+        Rota parada: {route.blocked}
+      </p>
+    );
+  if (!route.next) return null;
+  const { level, slug, remaining } = route.next;
+  return (
+    <p className="mt-1.5 truncate text-xs text-mute">
+      Próxima troca: Nv. {level} · <b className="font-semibold text-fg">{prettySlug(slug)}</b>
+      {remaining !== null && ` (faltam ${remaining})`}
+    </p>
+  );
+}
 
 const prettySlug = (s?: string | null) =>
   s ? s.replace(/[_-]+/g, " ").replace(/(^|\s)[a-z]/g, (c) => c.toUpperCase()) : "—";
@@ -571,6 +591,7 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
       {acc.huntPending && (
         <p className="mt-1.5 truncate text-xs text-poke-gold sm:hidden">→ {acc.huntPending.name} (na fila)</p>
       )}
+      <RouteLine route={acc.route} />
 
       <div className="mt-2 sm:mt-2.5">
         <AnimatePresence mode="wait" initial={false}>
