@@ -7,10 +7,10 @@
 #endif
 
 [Setup]
-AppId={{6B1F6C52-7C0E-4E0B-9B52-0F6B0C6B1A11}
+AppId={{3AAF4B40-C46B-4D96-A6C8-B9E7AF00517E}
 AppName=PokeIdle Manager
 AppVersion={#AppVersion}
-AppPublisher=DiuleJR
+AppPublisher=PokeIdle Manager (versão própria, baseada em pokeidle-manager-online, AGPL-3.0)
 DefaultDirName={localappdata}\Programs\PokeIdleManager
 DefaultGroupName=PokeIdle Manager
 PrivilegesRequired=lowest

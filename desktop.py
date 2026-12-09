@@ -39,6 +39,9 @@ def setup_environment() -> str:
     os.environ.setdefault("SESSION_FILE", os.path.join(home, "session_state.json"))
     os.environ.setdefault("WEB_DIR", os.path.join(bundle_dir(), "web_dist"))
     os.environ["POKEIDLE_DESKTOP"] = "1"
+    # Esta versão tem funções próprias: a atualização automática olharia a Release do projeto original e
+    # poderia trocar o app instalado por ele. Quem quiser ligar de novo define UPDATE_CHECK=1.
+    os.environ.setdefault("UPDATE_CHECK", "0")
     if sys.stdout is None or sys.stderr is None:       # sem console (executável "janelado"): vai para arquivo
         log = open(os.path.join(home, "bot.log"), "a", encoding="utf-8", buffering=1)
         sys.stdout = sys.stdout or log
