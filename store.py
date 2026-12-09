@@ -109,6 +109,15 @@ CREATE TABLE IF NOT EXISTS market_log (
     status TEXT NOT NULL,
     text TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS route_steps (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id INTEGER NOT NULL,
+    position INTEGER NOT NULL,
+    level INTEGER NOT NULL,
+    slug TEXT NOT NULL,
+    done INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_route_steps_account ON route_steps(account_id, position);
 """
 
 
@@ -235,7 +244,43 @@ class Store:
     def delete_account(self, acc_id: int) -> None:
         with self._lock:
             self._db.execute("DELETE FROM accounts WHERE id=?", (acc_id,))
+            self._db.execute("DELETE FROM route_steps WHERE account_id=?", (acc_id,))
+            self._db.execute("DELETE FROM settings WHERE key IN (?, ?)",
+                             (f"route_enabled:{acc_id}", f"return_to_hunt:{acc_id}"))
             self._db.commit()
+
+    # ----------------------------------------------------------- rota de evolução
+    def list_route(self, account_id: int) -> list[dict]:
+        """Degraus da rota da conta, em ordem: {id, account_id, position, level, slug, done}."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT id, account_id, position, level, slug, done FROM route_steps "
+                "WHERE account_id=? ORDER BY position", (account_id,)).fetchall()
+        return [{**dict(r), "done": bool(r["done"])} for r in rows]
+
+    def set_route(self, account_id: int, steps: list[dict]) -> None:
+        """Troca a rota inteira da conta; todos os degraus entram como não feitos."""
+        with self._lock:
+            self._db.execute("DELETE FROM route_steps WHERE account_id=?", (account_id,))
+            self._db.executemany(
+                "INSERT INTO route_steps(account_id, position, level, slug, done) VALUES (?, ?, ?, ?, 0)",
+                [(account_id, i, int(st["level"]), str(st["slug"])) for i, st in enumerate(steps)])
+            self._db.commit()
+
+    def mark_route_done(self, step_ids: list[int]) -> None:
+        if not step_ids:
+            return
+        with self._lock:
+            self._db.executemany("UPDATE route_steps SET done=1 WHERE id=?", [(i,) for i in step_ids])
+            self._db.commit()
+
+    def get_flag(self, key: str) -> bool:
+        with self._lock:
+            r = self._db.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+        return bool(r) and r["value"] == "1"
+
+    def set_flag(self, key: str, on: bool) -> None:
+        self.set_setting(key, "1" if on else "0")
 
     # ----------------------------------------------------------- configurações
     def get_setting(self, key: str) -> str:

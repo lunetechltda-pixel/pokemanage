@@ -98,3 +98,40 @@ def test_db_file_is_private(tmp_path):
     p = tmp_path / "x.db"
     Store(str(p))
     assert (p.stat().st_mode & 0o777) == 0o600
+
+
+# ---------------------------------------------------------------- rota de evolução
+def test_route_roundtrip(store):
+    store.set_route(1, [{"level": 100, "slug": "onix"}, {"level": 142, "slug": "pupitar"}])
+    rows = store.list_route(1)
+    assert [(r["position"], r["level"], r["slug"], r["done"]) for r in rows] == [
+        (0, 100, "onix", False), (1, 142, "pupitar", False)]
+    assert all(r["account_id"] == 1 and isinstance(r["id"], int) for r in rows)
+    assert store.list_route(2) == []
+
+
+def test_set_route_resets_done(store):
+    store.set_route(1, [{"level": 100, "slug": "onix"}, {"level": 142, "slug": "pupitar"}])
+    store.mark_route_done([store.list_route(1)[0]["id"]])
+    assert store.list_route(1)[0]["done"] is True
+    store.set_route(1, [{"level": 100, "slug": "onix"}, {"level": 142, "slug": "pupitar"}])
+    assert [r["done"] for r in store.list_route(1)] == [False, False]
+
+
+def test_flags_default_false_and_toggle(store):
+    assert store.get_flag("route_enabled:1") is False
+    store.set_flag("route_enabled:1", True)
+    assert store.get_flag("route_enabled:1") is True
+    store.set_flag("route_enabled:1", False)
+    assert store.get_flag("route_enabled:1") is False
+
+
+def test_delete_account_removes_route_and_flags(store):
+    acc_id = store.add_account(BASE)
+    store.set_route(acc_id, [{"level": 100, "slug": "onix"}])
+    store.set_flag(f"route_enabled:{acc_id}", True)
+    store.set_flag(f"return_to_hunt:{acc_id}", True)
+    store.delete_account(acc_id)
+    assert store.list_route(acc_id) == []
+    assert store.get_flag(f"route_enabled:{acc_id}") is False
+    assert store.get_flag(f"return_to_hunt:{acc_id}") is False
