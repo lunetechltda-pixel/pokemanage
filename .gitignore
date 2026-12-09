@@ -1,0 +1,43 @@
+# Segredos e config local
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+venv/
+.venv/
+bot.log
+
+# Frontend
+web/node_modules/
+web/dist/
+web/tsconfig.tsbuildinfo
+web_dist/
+
+# Ferramentas locais
+.agents/
+.claude/
+
+# Estado de sessão persistido (runtime)
+session_state.json
+daily_state.json
+
+# Documentação local do protocolo (não publicada)
+docs/
+
+# Banco local do painel (contas e tokens)
+data/
+
+# Ferramentas locais de IA (nao fazem parte do bot)
+skills-lock.json
+CLAUDE.local.md
+
+dist/
+build/
+*.spec
+dist_novo/
+.superpowers/
+node_modules/
+.pytest_cache/

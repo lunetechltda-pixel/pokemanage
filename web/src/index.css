@@ -1,0 +1,281 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+  body {
+    @apply bg-void font-sans text-base text-fg antialiased;
+    background-image:
+      radial-gradient(ellipse 60% 35% at 50% 0%, rgba(200, 146, 58, 0.16), transparent 70%),
+      radial-gradient(ellipse 80% 50% at 50% 100%, rgba(120, 70, 20, 0.12), transparent 70%);
+    background-attachment: fixed;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .tnum {
+    font-variant-numeric: tabular-nums;
+  }
+  /* Interface de aplicativo: não seleciona texto ao arrastar o mouse. Campos de digitação e código continuam copiáveis. */
+  body {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  input,
+  textarea,
+  select,
+  code,
+  pre,
+  [contenteditable="true"],
+  .selectable {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  img {
+    -webkit-user-drag: none;
+  }
+  ::selection {
+    background: rgba(243, 192, 74, 0.35);
+    color: #fff;
+  }
+  :focus-visible {
+    outline: 2px solid #f3c04a;
+    outline-offset: 2px;
+  }
+  /* Barras de rolagem no tema */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #6b4a1c #16100a;
+  }
+  select,
+  input {
+    color-scheme: dark;
+  }
+}
+
+@layer components {
+  /* Cartão de conta: moldura dourada, fundo marrom escuro e brilho suave. */
+  .card {
+    @apply relative border-2 border-edge text-fg;
+    border-radius: 16px;
+    background: linear-gradient(160deg, #2c1f12 0%, #1d140b 100%);
+    box-shadow:
+      0 0 0 1px rgba(0, 0, 0, 0.55),
+      0 10px 28px -8px rgba(0, 0, 0, 0.6),
+      0 0 26px -6px rgba(200, 146, 58, 0.22),
+      inset 0 1px 0 rgba(255, 220, 150, 0.12);
+  }
+  .dialog {
+    @apply card;
+  }
+  .tile {
+    @apply border border-line bg-tile text-fg;
+    border-radius: 10px;
+    box-shadow: inset 0 1px 0 rgba(255, 220, 150, 0.04);
+  }
+  .tile-green {
+    @apply border-[#2f6b3a] text-poke-green;
+    background: linear-gradient(180deg, #1b3a22, #142b19);
+  }
+  .tile-gold {
+    @apply border-[#7a5a1c] text-poke-gold;
+    background: linear-gradient(180deg, #38290f, #2a1e0b);
+  }
+  .label {
+    @apply text-sm font-medium leading-none text-mute;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 border border-line bg-tile px-2.5 py-1.5 text-xs font-semibold sm:px-3.5 sm:py-2 sm:text-sm text-fg transition-[background-color,border-color,color,transform] duration-200;
+    border-radius: 10px;
+  }
+  .btn:hover {
+    @apply border-edge/70 bg-[#241a0f];
+  }
+  .btn:active {
+    transform: scale(0.97);
+  }
+  .btn[data-active="true"] {
+    @apply border-edge bg-[#3a2a12] text-poke-gold;
+  }
+  .btn:disabled {
+    @apply opacity-40;
+  }
+  .field {
+    @apply h-9 border border-line bg-tile px-3 text-sm sm:h-10 text-fg outline-none transition-colors duration-200;
+    border-radius: 10px;
+  }
+  .field:focus {
+    @apply border-edge;
+  }
+  .field::placeholder {
+    @apply text-mute/60;
+  }
+}
+
+/* Largura do painel central. A partir de 1800px ele cede espaço às colunas laterais (Comunidade e Chat):
+   em 100% de zoom num monitor Full HD ele fica com ~1160px; com mais tela, volta aos 1280px de sempre. */
+.frame-w {
+  max-width: 80rem;
+}
+@media (min-width: 1800px) {
+  .frame-w {
+    max-width: min(80rem, calc(100vw - 760px));
+  }
+}
+
+/* Chat: as mesmas cores do chat do jogo (texto amarelo, nick por cargo, tag de guild colorida, menções em destaque). */
+.cm-list {
+  background:
+    radial-gradient(120% 160% at 88% -30%, rgba(10, 200, 185, 0.08), transparent 55%),
+    linear-gradient(180deg, #0a141c, #060c14);
+}
+.cm {
+  --cm-fala: #ffff00;
+  --cm-hora: #ffec78;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--cm-fala);
+  word-break: break-word;
+}
+.cm .cm-t { color: var(--cm-hora); opacity: 0.55; font-weight: 600; margin-right: 5px; font-variant-numeric: tabular-nums; }
+.cm .cm-de { font-weight: 700; }
+.cm .cm-nv { opacity: 0.6; font-weight: 600; }
+.cm .cm-guild {
+  color: var(--gt, #ffd166);
+  font-weight: 800;
+  margin-right: 3px;
+  text-shadow: -1px -1px 0 #14040a, 1px -1px 0 #14040a, -1px 1px 0 #14040a, 1px 1px 0 #14040a;
+}
+.cm .cm-guild::before { content: "["; opacity: 0.65; }
+.cm .cm-guild::after { content: "]"; opacity: 0.65; }
+.cm.vip .cm-de { color: #7fd4ff; font-weight: 800; text-shadow: 0 0 6px rgba(127, 212, 255, 0.85), 0 0 2px #7fd4ff; }
+.cm.tutor .cm-de { color: #4dff88; font-weight: 800; text-shadow: 0 0 6px rgba(77, 255, 136, 0.85), 0 0 2px #4dff88; }
+.cm.moderador .cm-de { color: #4dff88; font-weight: 800; }
+.cm.helper .cm-de { color: #ffb6c8; font-weight: 800; }
+.cm.streamer .cm-de { color: #b47dff; font-weight: 800; }
+.cm.admin .cm-de { color: #ff4d4d; font-weight: 800; }
+.cm.admin .cm-tx { color: #b86a6a; }
+.cm.anuncio .cm-de { color: #5fd48a; font-weight: 800; text-shadow: 0 0 8px rgba(77, 255, 136, 0.6), 0 0 2px #4dff88; }
+.cm.anuncio .cm-tx { color: #7fd4a0; font-weight: 700; text-shadow: 0 0 10px rgba(77, 255, 136, 0.27); }
+.cm.compartilhar .cm-tx { color: #e8622a; font-weight: 700; }
+.cm.shiny .cm-de { color: #c89bff; font-weight: 800; text-shadow: 0 0 8px rgba(155, 89, 214, 0.6), 0 0 2px #b87cff; }
+.cm.shiny .cm-tx { color: #d4b3ff; font-weight: 700; text-shadow: 0 0 10px rgba(155, 89, 214, 0.27); }
+.cm.rare .cm-tx { color: #ffd166; font-weight: 800; text-shadow: 0 0 10px rgba(255, 179, 0, 0.45), 0 0 2px #ffb300; }
+/* Anúncio do mercado: cartão dourado com a oferta em destaque. */
+.cm.ad {
+  margin: 4px 0;
+  padding: 6px 8px 7px 10px;
+  border-radius: 6px;
+  background: linear-gradient(100deg, rgba(255, 159, 28, 0.24) 0%, rgba(255, 209, 102, 0.14) 50%, rgba(255, 209, 102, 0.05) 100%);
+  box-shadow: inset 3px 0 0 #ffb300, inset 0 0 0 1px rgba(255, 179, 0, 0.32), 0 0 12px rgba(255, 159, 28, 0.14);
+}
+.cm.ad .cm-de { color: #ffd166; font-weight: 800; text-shadow: 0 0 8px rgba(255, 179, 0, 0.6), 0 0 2px #ffb300; }
+.cm.ad .cm-tx { color: #ffe9b8; font-weight: 700; }
+.cm .cm-ad-nome { color: #fff; font-weight: 800; }
+.cm .cm-ad-preco { color: #ffd166; font-weight: 800; white-space: nowrap; }
+.cm .cm-ad-preco.gemas { color: #ff7ac8; }
+/* Menções: @alguém em ciano; @uma das suas contas em dourado, e a linha inteira ganha uma faixa. */
+.cm .cm-menc {
+  color: #5fe6db;
+  font-weight: 800;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: rgba(10, 200, 185, 0.12);
+  box-shadow: inset 0 0 0 1px rgba(10, 200, 185, 0.25);
+}
+.cm .cm-menc.eu { color: #17110a; background: #ffd76a; box-shadow: 0 0 8px rgba(255, 215, 106, 0.35); text-shadow: none; }
+.cm.cm-para-mim {
+  margin: 0 -5px 0 -8px;
+  padding: 2px 5px;
+  border-left: 3px solid #ffd76a;
+  border-radius: 0 3px 3px 0;
+  background: linear-gradient(90deg, rgba(255, 215, 106, 0.19), rgba(255, 215, 106, 0.07) 55%, transparent);
+}
+.cm a.cm-link { color: inherit; text-decoration: underline; text-underline-offset: 2px; word-break: break-all; }
+.cm a.cm-link:hover { text-decoration-thickness: 2px; }
+/* Nome de Pokémon e anúncio no chat: abrem a ficha. Botão com cara de texto, sublinhado pontilhado. */
+.cm .cm-pk {
+  display: inline; padding: 0; margin: 0; border: 0; background: none; font: inherit; color: inherit; text-align: inherit;
+  cursor: pointer; font-weight: 800; text-decoration: underline dotted; text-underline-offset: 3px; text-decoration-thickness: 1.5px;
+  border-radius: 3px; -webkit-tap-highlight-color: transparent;
+}
+.cm .cm-pk:hover { text-decoration-style: solid; filter: brightness(1.2); }
+.cm .cm-pk:focus-visible { outline: 2px solid #f3c04a; outline-offset: 1px; }
+.cm .cm-pk-ad { font-weight: inherit; text-align: left; }
+
+/* Mercado no celular: alvos de toque de pelo menos 40px (só em tela de toque, só nesta aba). */
+@media (pointer: coarse) {
+  .mkt .btn,
+  .mkt .field {
+    min-height: 2.5rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Log de compras do sniper: a largura que vale é a da LISTA (não a da janela), porque o painel tem
+   coluna lateral. Estreito = 2 linhas por registro; largo = uma linha em colunas. */
+.buylog {
+  container-type: inline-size;
+}
+.lg-row {
+  display: grid;
+  flex: 1 1 0%;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 1rem;
+  row-gap: 0.25rem;
+}
+.lg-meta {
+  min-width: 0;
+}
+.lg-chips {
+  display: none;
+}
+.lg-time {
+  justify-self: end;
+}
+@container (min-width: 900px) {
+  .lg-row {
+    grid-template-columns: minmax(0, 1fr) 8rem minmax(0, 2.5fr) 7rem 7rem;
+  }
+  .lg-meta {
+    display: contents;
+  }
+  .lg-item { grid-column: 1; grid-row: 1; font-size: 1rem; }
+  .lg-status { grid-column: 2; grid-row: 1; font-size: 0.875rem; }
+  .lg-chips { display: flex; grid-column: 3; grid-row: 1; flex-wrap: wrap; align-items: center; gap: 0.375rem; }
+  .lg-compact { display: none; }
+  .lg-price { grid-column: 4; grid-row: 1; font-size: 1rem; }
+  .lg-time { grid-column: 5; grid-row: 1; font-size: 0.75rem; }
+}
+
+/* Selos de atributo do Pokémon (P, IV, Q, N): a cor diz de relance se o valor é bom. Mesmos degraus e cores do jogo. */
+.selo {
+  --selo: #b9aeb3; --selo-luz: #ded6da; --selo-esc: #70666a; --selo-glint: transparent; --selo-halo: 0 0 0 transparent;
+  display: inline-flex; align-items: center; white-space: nowrap; cursor: help;
+  font-weight: 800; font-size: 11px; line-height: 1; letter-spacing: .01em; font-variant-numeric: tabular-nums;
+  padding: 3px 6px; border-radius: 5px; color: #2b2135; text-shadow: 0 1px 0 #ffffff66;
+  background:
+    linear-gradient(107deg, transparent 0 34%, var(--selo-glint) 44% 52%, transparent 62% 100%),
+    linear-gradient(180deg, var(--selo-luz) 0 1px, color-mix(in srgb, var(--selo) 72%, var(--selo-luz)) 1px 42%, var(--selo) 42% 84%, color-mix(in srgb, var(--selo) 72%, var(--selo-esc)) 84% 100%);
+  box-shadow: inset 0 0 0 1px var(--selo-esc), var(--selo-halo);
+}
+.selo-sm { font-size: 10px; padding: 2px 5px; border-radius: 4px; }
+.selo.t2 { --selo: #6bc96b; --selo-luz: #a9e8a2; --selo-esc: #2c7a36; }
+.selo.t3 { --selo: #1fa5f5; --selo-luz: #b6e6ff; --selo-esc: #0a5496; --selo-glint: #ffffff4d; }
+.selo.t4 { --selo: #be66ff; --selo-luz: #ebcaff; --selo-esc: #5c13a8; --selo-glint: #ffffff66; --selo-halo: 0 0 7px #be66ff99; }
+.selo.t5 { --selo: #ffc02e; --selo-luz: #fff0b4; --selo-esc: #7d5313; --selo-glint: #fffdf0a6; --selo-halo: 0 0 7px #ffc02e66; }
