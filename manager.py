@@ -17,6 +17,7 @@ from config import Settings, build_account_config
 from connection import AccountConnection
 from market_service import MarketService
 from notify import DailyStats, Notifier
+from routes import RouteRunner
 from session_stats import SessionStore
 from store import Store
 
@@ -70,6 +71,7 @@ class AccountManager:
         conn.on_pvp_month = self.pvp_monthly.handle_frame
         conn.on_ficha = self.fichas.handle_frame
         conn.on_online = self.chat.on_online
+        conn.route = RouteRunner(conn, self.store)
         self._conns[acc.index] = conn
         self._tasks[acc.index] = asyncio.create_task(conn.run_forever(), name=f"acc{acc.index}")
 

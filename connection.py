@@ -235,6 +235,7 @@ class AccountConnection:
         self.shop = ShopManager(account.name, self.estado)
         self.market = MarketClient(account.name, self.estado)
         self.pending_hunt: str | None = None      # hunt pedida no painel, aguardando a trava de combate acabar
+        self.route = None                         # RouteRunner (rota de evolução por nível), posto pelo AccountManager
         self.frames = 0                           # frames recebidos do jogo (aparece no log de status: mede o ritmo por conta)
         self._hunt_wake = asyncio.Event()         # acorda o laço da fila quando há hunt nova (sem ficar conferindo de 0,25 em 0,25 s)
         self.restockers: list[AutoRestock] = []
@@ -428,6 +429,8 @@ class AccountConnection:
                     asyncio.create_task(self._hunt_queue_loop()),
                     asyncio.create_task(self.pvp.run_forever(lambda: int(self.estado.get("level") or 0))),
                 ]
+                if self.route is not None:
+                    background.append(asyncio.create_task(self.route.run_forever()))
                 if self.acc.auto_catch:
                     background.append(asyncio.create_task(self.balls.run_forever()))
                 if self.restockers:
