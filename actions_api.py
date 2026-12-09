@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Literal
 
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from auth import Auth
 from connection import AccountConnection
@@ -40,6 +40,13 @@ class OutlandTierIn(BaseModel):
 class EquipIn(BaseModel):
     kind: Literal["ball", "potion"]
     id: int
+
+
+class AutomationIn(BaseModel):
+    """Opções do próprio jogo (`estado.automation`). `hpLimiar` é fração: 0,4 = usar poção com HP ≤ 40%."""
+    autoPotion: bool | None = None
+    hpLimiar: float | None = Field(None, ge=0.05, le=0.95)
+    autoRevive: bool | None = None
 
 
 def hunt_catalog(conn: AccountConnection) -> list[dict]:
@@ -294,6 +301,23 @@ def register_action_routes(app: FastAPI, manager: "AccountManager", store: Store
         for c in targets:
             c.reset_session()
         return {"ok": True, "reset": [f"acc{c.acc.index}" for c in targets]}
+
+    @app.post("/api/accounts/{acc_id}/automation")
+    async def set_automation(acc_id: int, body: AutomationIn, request: Request,
+                             tok: str | None = Query(None, alias="token")):
+        """Poção por HP e Revive ao desmaiar: só altera as opções enviadas, o resto fica como o jogo mandou."""
+        if (r := guard(request, tok)):
+            return r
+        conn = conn_of(acc_id)
+        if conn is None:
+            return JSONResponse({"error": "conta não encontrada ou desligada"}, status_code=404)
+        patch = body.model_dump(exclude_none=True)
+        if not patch:
+            return JSONResponse({"error": "Nenhuma opção enviada."}, status_code=400)
+        if not conn.can_send:
+            return JSONResponse({"error": "A conta está offline."}, status_code=409)
+        await conn.set_automation(patch)
+        return {"ok": True, "sent": sorted(patch)}
 
     @app.post("/api/accounts/{acc_id}/equip")
     async def equip(acc_id: int, body: EquipIn, request: Request, tok: str | None = Query(None, alias="token")):

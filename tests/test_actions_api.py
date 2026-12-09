@@ -319,3 +319,49 @@ def test_snapshot_reports_map_and_outland_tier(env):
     conn.hunt.session = HuntSession(slug="lapras")
     m = account_snapshot(conn)["map"]
     assert m["region"] == "outland" and m["label"] == "Outland 3" and m["outland"] == {"tier": 3, "label": "Outland 3", "mult": 1.5}
+
+
+# ---------------------------------------------------------------- poção por HP e Revive
+def _auto_frames(conn):
+    return [m for m in conn.hunt._ws.sent if m["t"] == "auto.set"]
+
+
+def test_automation_sends_only_given_fields(env):
+    c, conn, acc_id, _ = env
+    r = c.post(f"/api/accounts/{acc_id}/automation", json={"hpLimiar": 0.5}, headers=H).json()
+    assert r == {"ok": True, "sent": ["hpLimiar"]}
+    (frame,) = _auto_frames(conn)
+    assert frame["hpLimiar"] == 0.5 and frame["autoPotion"] is True and frame["lootTravado"] == [7]
+    assert "autoRevive" not in frame
+
+
+def test_automation_revive_flag(env):
+    c, conn, acc_id, _ = env
+    c.post(f"/api/accounts/{acc_id}/automation", json={"autoRevive": True, "autoPotion": False}, headers=H)
+    (frame,) = _auto_frames(conn)
+    assert frame["autoRevive"] is True and frame["autoPotion"] is False and frame["hpLimiar"] == 0.4
+
+
+def test_automation_rejects_out_of_range(env):
+    c, conn, acc_id, _ = env
+    for v in (1.5, 0.0, 0.01):
+        assert c.post(f"/api/accounts/{acc_id}/automation", json={"hpLimiar": v}, headers=H).status_code == 422
+    assert _auto_frames(conn) == []
+
+
+def test_automation_empty_body_400(env):
+    c, conn, acc_id, _ = env
+    assert c.post(f"/api/accounts/{acc_id}/automation", json={}, headers=H).status_code == 400
+    assert _auto_frames(conn) == []
+
+
+def test_automation_offline_409_and_unknown_404(env):
+    c, conn, acc_id, _ = env
+    conn.state = State.DISCONNECTED
+    assert c.post(f"/api/accounts/{acc_id}/automation", json={"autoRevive": True}, headers=H).status_code == 409
+    assert c.post("/api/accounts/99/automation", json={"autoRevive": True}, headers=H).status_code == 404
+
+
+def test_automation_requires_login(env):
+    c, _, acc_id, _ = env
+    assert c.post(f"/api/accounts/{acc_id}/automation", json={"autoRevive": True}).status_code == 401
