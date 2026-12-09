@@ -98,3 +98,19 @@ def test_copy_rejects_slug_missing_in_target(env):
     mgr.get(ids[1]).hunts[:] = [HUNTS[0]]
     r = c.post(f"/api/accounts/{ids[0]}/route/copy", json={"targets": [ids[1]]}, headers=H)
     assert r.status_code == 400 and store.list_route(ids[1]) == []
+
+
+def test_return_to_hunt_flag_endpoint(env):
+    c, _, ids, store = env
+    r = c.put(f"/api/accounts/{ids[0]}/return-to-hunt", json={"on": True}, headers=H).json()
+    assert r == {"ok": True, "on": True}
+    assert store.get_flag(f"return_to_hunt:{ids[0]}") is True
+    assert c.get(f"/api/accounts/{ids[0]}/route", headers=H).json()["returnToHunt"] is True
+    c.put(f"/api/accounts/{ids[0]}/return-to-hunt", json={"on": False}, headers=H)
+    assert store.get_flag(f"return_to_hunt:{ids[0]}") is False
+
+
+def test_return_to_hunt_requires_login_and_known_account(env):
+    c, _, ids, _ = env
+    assert c.put(f"/api/accounts/{ids[0]}/return-to-hunt", json={"on": True}).status_code == 401
+    assert c.put("/api/accounts/999/return-to-hunt", json={"on": True}, headers=H).status_code == 404

@@ -27,6 +27,10 @@ class CopyIn(BaseModel):
     targets: list[int]
 
 
+class FlagIn(BaseModel):
+    on: bool
+
+
 def _check_steps(steps: list[RouteStepIn], hunt_slugs: set[str]) -> str | None:
     """Mensagem de erro (pt-BR) ou None se a rota é válida."""
     last = 0
@@ -85,6 +89,16 @@ def register_route_routes(app: FastAPI, manager: "AccountManager", store: "Store
         if conn.route is not None:
             conn.route.reset()
         return {"ok": True}
+
+    @app.put("/api/accounts/{acc_id}/return-to-hunt")
+    async def put_return_to_hunt(acc_id: int, body: FlagIn, request: Request,
+                                 tok: str | None = Query(None, alias="token")):
+        if (r := guard(request, tok)):
+            return r
+        if manager.get(acc_id) is None:
+            return not_found()
+        store.set_flag(f"return_to_hunt:{acc_id}", body.on)
+        return {"ok": True, "on": body.on}
 
     @app.post("/api/accounts/{acc_id}/route/copy")
     async def copy_route(acc_id: int, body: CopyIn, request: Request, tok: str | None = Query(None, alias="token")):
