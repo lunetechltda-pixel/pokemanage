@@ -8,15 +8,30 @@ from __future__ import annotations
 import asyncio
 import logging
 
+import browser_tap
 import config
+import game_window
 from chat import ChatHub
 from pokemon_sheet_api import PublicFichas
 from pvp_ladder import LadderCache
 from pvp_monthly import MonthlyCache
 from config import Settings, build_account_config
 from connection import AccountConnection
+from arbitrage import ArbitrageBot
 from market_service import MarketService
 from notify import DailyStats, Notifier
+from anti_stuck import AntiStuck
+from anti_wipe import AntiWipe
+from auto_evolve import AutoEvolve
+from tower_raid import TowerRaid
+from market_sell import AutoSell
+from hunt_control import HuntControl
+from hunt_mode import HuntMode
+from prey import PreyManager
+from activities import Activities
+from bestiary_hunt import BestiaryHunter
+from pokedex_hunt import PokedexHunter
+from capture_filter import CaptureFilter
 from return_to_hunt import ReturnToHunt
 from routes import RouteRunner
 from session_stats import SessionStore
@@ -36,8 +51,10 @@ class AccountManager:
         self.daily = daily
         self._conns: dict[int, AccountConnection] = {}
         self._tasks: dict[int, asyncio.Task] = {}
+        self._taps: dict[int, asyncio.Task] = {}      # contas abertas no navegador: leitura dos frames da janela
         self._codes = config.parse_close_codes()
         self.market = MarketService(self, store, notifier)
+        self.arbitrage = ArbitrageBot(self, self.market, store)    # Auto-Arbitragem ouro → Gema (nasce desligada)
         self.chat = ChatHub()
         self.pvp_ladder = LadderCache()
         self.pvp_monthly = MonthlyCache()
@@ -72,12 +89,39 @@ class AccountManager:
         conn.on_pvp_month = self.pvp_monthly.handle_frame
         conn.on_ficha = self.fichas.handle_frame
         conn.on_online = self.chat.on_online
+        conn.control = HuntControl(conn, self.store)
+        conn.prey = PreyManager(conn, self.store)
         conn.route = RouteRunner(conn, self.store)
+        conn.antiwipe = AntiWipe(conn, self.store)
+        conn.autoevo = AutoEvolve(conn, self.store)
+        conn.towerraid = TowerRaid(conn, self.store)
+        conn.autosell = AutoSell(conn, self.store)
+        conn.huntmode = HuntMode(conn, self.store)
+        conn.capfilter = CaptureFilter(self.store, conn.acc.index)
+        conn.pokedex = PokedexHunter(conn, self.store)
+        conn.bestiary = BestiaryHunter(conn, self.store)
+        conn.activities = Activities(conn, self.store)
+
+        def allow(name, conn=conn):       # na Auto-Pokédex, a bola vai no que falta; senão, no filtro do perfil
+            return conn.pokedex.wants(name) if conn.pokedex.active() else conn.capfilter.allows(name)
+
+        def on_caught(name, conn=conn):
+            conn.capfilter.caught(name)
+            conn.pokedex.on_caught(name)
+
+        conn.balls.allow = allow
+        conn.balls.on_caught = on_caught
         conn.return_to_hunt = ReturnToHunt(conn, self.store)
+        conn.antistuck = AntiStuck(conn)
+        if game_window.is_open(acc.index):      # reiniciada com a janela aberta: continua com a janela
+            conn.hold_for_browser()
         self._conns[acc.index] = conn
         self._tasks[acc.index] = asyncio.create_task(conn.run_forever(), name=f"acc{acc.index}")
 
     async def _stop(self, acc_id: int) -> None:
+        tap = self._taps.pop(acc_id, None)
+        if tap:
+            tap.cancel()
         task = self._tasks.pop(acc_id, None)
         self._conns.pop(acc_id, None)
         if task:
@@ -96,14 +140,52 @@ class AccountManager:
         """Mantém o gerenciador vivo; ao cancelar, derruba as conexões."""
         await self.start_all()
         market_task = asyncio.create_task(self.market.run(), name="market")
+        windows_task = asyncio.create_task(self._watch_windows(), name="windows")
+        arbitrage_task = asyncio.create_task(self.arbitrage.run_forever(), name="arbitrage")
         try:
             while True:
                 await asyncio.sleep(3600)
         finally:
             market_task.cancel()
-            await asyncio.gather(market_task, return_exceptions=True)
+            windows_task.cancel()
+            arbitrage_task.cancel()
+            await asyncio.gather(market_task, windows_task, arbitrage_task, return_exceptions=True)
+            for tap in self._taps.values():
+                tap.cancel()
             for acc_id in list(self._tasks):
                 await self._stop(acc_id)
+
+    # ------------------------------------------------------------ janelas do navegador
+    def sweep_windows(self) -> list[int]:
+        """Janela fechada no "X" do navegador (e não pelo botão do painel): devolve a conta ao bot na hora, e liga
+        a leitura dos frames nas contas que estão com a janela aberta. Devolve as contas devolvidas."""
+        back = []
+        for acc_id in game_window.reap_ended():
+            conn = self._conns.get(acc_id)
+            if conn is not None and conn.on_browser:
+                conn.release_browser()
+                back.append(acc_id)
+        for acc_id, conn in self._conns.items():
+            task = self._taps.get(acc_id)
+            if not conn.on_browser:
+                if task:
+                    task.cancel()
+                    self._taps.pop(acc_id, None)
+                continue
+            if task is None or task.done():
+                port = game_window.read_port(acc_id)
+                if port:
+                    self._taps[acc_id] = asyncio.create_task(browser_tap.follow(conn, port), name=f"tap{acc_id}")
+        return back
+
+    async def _watch_windows(self) -> None:
+        while True:
+            await asyncio.sleep(1)
+            try:
+                for acc_id in self.sweep_windows():
+                    log.info("[acc%d] janela do navegador fechada: a conta voltou para o bot", acc_id)
+            except Exception:  # noqa: BLE001 - o vigia não pode morrer
+                log.exception("falha ao conferir as janelas do navegador")
 
     # ------------------------------------------------------------ operações do painel
     def add(self, data: dict) -> int:

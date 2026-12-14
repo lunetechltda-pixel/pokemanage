@@ -1,19 +1,32 @@
-import { AnimatePresence, motion, useDragControls, type PanInfo } from "framer-motion";
-import { ChevronDown, Clock, Crosshair, Crown, MapPin, Star, Swords } from "lucide-react";
+import { motion, useDragControls, type PanInfo } from "framer-motion";
+import { Clock, Crosshair, Crown, MapPin, Maximize2, Minimize2, Swords, Ticket, TriangleAlert } from "lucide-react";
+import { BrowserButton } from "@/components/BrowserButton";
+import { Rate } from "@/components/Rate";
+import { DropGrid } from "@/components/SessionDrops";
+import { CardColorButton } from "@/components/CardColorButton";
+import { CompactCounters } from "@/components/CompactCounters";
+import { CaptureBadge } from "@/components/CaptureBadge";
+import { Fit } from "@/components/Fit";
+import { HuntState } from "@/components/HuntState";
+import { LeadPicker } from "@/components/LeadPicker";
+import { setCardCompact, useCardColor, useCardCompact } from "@/lib/cardPrefs";
+import { cardTint, secondaryColor } from "@/lib/color";
+import { RATE_UNITS, useRateUnit } from "@/lib/rateUnit";
 import { memo, useEffect, useRef, useState } from "react";
-import { ItemSprite, PokemonSprite, ShinyMark } from "@/components/Sprites";
-import { EquipPopover } from "@/components/EquipPopover";
+import { PokemonSprite, ShinyMark } from "@/components/Sprites";
+import { AccountSelectors } from "@/components/AccountSelectors";
 import { StatusPill } from "@/components/StatusPill";
+import { TowerLine } from "@/components/TowerLine";
 import { XpMedallion, XpRace, XpSpark, XpVersus } from "@/components/XpMeters";
 import { AnimatedNumber, Coin, GoldPerHourIcon } from "@/components/ui";
 import { serverNow, useAccount } from "@/lib/telemetry";
 import type { RouteStatus } from "@/lib/route";
-import type { EquippedItem } from "@/lib/types";
+import type { AccountSnapshot } from "@/lib/types";
 import { type CardStyle, useCardStyle } from "@/lib/cardStyle";
-import { dragState, justDragged } from "@/lib/useCardOrder";
+import { dragState } from "@/lib/useCardOrder";
 import { fmtDuration, fmtShort } from "@/lib/utils";
 import type { MapInfo } from "@/lib/types";
-import { everyWhileVisible } from "@/lib/visible";
+import { useClockTick } from "@/lib/clock";
 
 export type CardMode = "resumo" | "sessao";
 
@@ -21,10 +34,7 @@ const EASE = [0.22, 1, 0.36, 1] as const;
 
 /** Cronômetro HH:MM:SS desde o início da sessão (relógio do servidor). */
 function SessionClock({ startedAt }: { startedAt: number | null | undefined }) {
-  const [, tick] = useState(0);
-  useEffect(() => {
-    return everyWhileVisible(() => tick((n) => n + 1), 1000);
-  }, []);
+  useClockTick();
   if (!startedAt) return <span>—</span>;
   const s = Math.max(0, Math.floor((serverNow() - startedAt) / 1000));
   const p = (n: number) => String(n).padStart(2, "0");
@@ -34,15 +44,6 @@ function SessionClock({ startedAt }: { startedAt: number | null | undefined }) {
     </span>
   );
 }
-
-// Itens raros acompanhados na sessão (ícones do próprio jogo).
-// Rótulos iguais aos usados no backend (session_stats.ITEM_LABELS) e no webhook do Discord.
-const SESSION_ITEMS = [
-  { key: "boss", label: "Bronze Boss Token", icon: "/assets/site/assets/items/bronze_boss_token.png" },
-  { key: "key", label: "Fragmento de Chave", icon: "/img/itens/fragmento-chave.png" },
-  { key: "shinyStone", label: "Fragmento de Shiny Stone", icon: "/img/itens/shiny-stone.png" },
-  { key: "bike", label: "Fragmento de Bicicleta", icon: "/img/itens/fragmento-bicicleta.png" },
-] as const;
 
 /** "Próxima troca: Nv. 160 · Tyranitar (faltam 18)"; em vermelho se a rota espera por um bloqueio. Some com a rota desligada. */
 function RouteLine({ route }: { route?: RouteStatus | null }) {
@@ -66,52 +67,97 @@ function RouteLine({ route }: { route?: RouteStatus | null }) {
 const prettySlug = (s?: string | null) =>
   s ? s.replace(/[_-]+/g, " ").replace(/(^|\s)[a-z]/g, (c) => c.toUpperCase()) : "—";
 
-/**
- * Bloco ícone + valor. Celular: uma linha compacta (ícone e valor, sem rótulo).
- * Desktop (sm+): ícone grande à esquerda, rótulo e valor empilhados.
- */
-function Tile({
-  icon,
-  label,
-  hint,
-  children,
-  className = "",
-  onPress,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  hint?: string;
-  children: React.ReactNode;
-  className?: string;
-  /** Torna o bloco clicável (abre o seletor). Recebe o próprio elemento para ancorar o popover. */
-  onPress?: (el: HTMLElement) => void;
-}) {
-  const press = onPress
-    ? {
-        role: "button" as const,
-        tabIndex: 0,
-        "aria-haspopup": "dialog" as const,
-        onClick: (e: React.MouseEvent<HTMLElement>) => !justDragged() && onPress(e.currentTarget),
-        onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            onPress(e.currentTarget);
-          }
-        },
-      }
-    : {};
+/** Contador arredondado da aba Sessão: ícone, rótulo e número. */
+function Counter({ icon, label, children }: { icon: React.ReactNode; label: string; children: React.ReactNode }) {
   return (
-    <motion.div
-      title={hint ?? label}
-      whileHover={{ y: -2, transition: { duration: 0.18, ease: EASE } }}
-      whileTap={onPress ? { scale: 0.98 } : undefined}
-      {...press}
-      className={`${onPress ? "cursor-pointer hover:!border-edge " : ""}tile flex min-w-0 items-center gap-1.5 px-2 py-1.5 sm:grid sm:grid-cols-[auto_1fr] sm:grid-rows-[auto_auto] sm:gap-x-3 sm:gap-y-0.5 sm:px-3 sm:py-1.5 ${className}`}
-    >
-      <span className="flex size-5 shrink-0 items-center justify-center sm:row-span-2 sm:size-9">{icon}</span>
-      <div className="label hidden sm:block">{label}</div>
-      <div className="min-w-0 truncate text-sm font-bold leading-tight sm:text-lg">{children}</div>
-    </motion.div>
+    <div className="flex min-w-0 items-center gap-2.5 rounded-full border border-line bg-tile py-1.5 pl-1.5 pr-4">
+      <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#e6edec]/[0.08] text-poke-gold">{icon}</span>
+      <span className="min-w-0">
+        <span className="block truncate text-[11px] leading-tight text-mute">{label}</span>
+        <span className="tnum block text-lg font-semibold leading-tight"><Fit>{children}</Fit></span>
+      </span>
+    </div>
+  );
+}
+
+/** Etiqueta arredondada para o estado da conta. */
+function Pill({ icon, title, warn = false, children }: { icon?: React.ReactNode; title?: string; warn?: boolean; children: React.ReactNode }) {
+  return (
+    <span title={title} className={`inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs leading-none ${warn ? "border-poke-yellow/50 bg-poke-yellow/10 text-poke-yellow" : "border-line bg-tile text-mute"}`}>
+      {icon}
+      <span className="truncate">{children}</span>
+    </span>
+  );
+}
+
+/** Uma linha de altura fixa: o que não couber rola para o lado, sem empurrar o resto do cartão. */
+function Strip({ children }: { children?: React.ReactNode }) {
+  return <div className="flex h-6 min-w-0 items-center gap-2 overflow-x-auto overflow-y-hidden whitespace-nowrap [scrollbar-width:none] [&>*]:!mt-0 [&>*]:shrink-0 [&>div]:flex-nowrap">{children}</div>;
+}
+
+const n = (v: number) => v.toLocaleString("pt-BR");
+
+/** O que a automação está fazendo nesta conta agora. */
+function StatusPills({ acc }: { acc: AccountSnapshot }) {
+  const { bestiary, pokedex, activities } = acc;
+  if (!bestiary && !pokedex && !activities?.boss && !activities?.pass) return null;
+  return (
+    <>
+      {bestiary && (
+        <Pill title="Modo Bestiário">
+          Bestiário: {bestiary.target ? <><b className="text-fg">{bestiary.target}</b> <span className="tnum text-fg">{n(bestiary.kills)}{bestiary.goal ? ` / ${n(bestiary.goal)}` : ""}</span></> : "nada a caçar agora"}
+        </Pill>
+      )}
+      {bestiary && <Pill>faltam <span className="tnum text-fg">{bestiary.missing}</span> espécies</Pill>}
+      {pokedex && (
+        <Pill title="Completar Pokédex">
+          Pokédex: {pokedex.target ? <b className="text-fg">{pokedex.target}</b> : "nada a caçar agora"}, faltam <span className="tnum text-fg">{pokedex.missing}</span>
+        </Pill>
+      )}
+      {activities?.boss && (
+        <Pill icon={<Swords className="size-3.5" aria-hidden />} title="Lutas de boss feitas hoje">
+          Boss <span className="tnum text-fg">{activities.boss.done}/{activities.boss.perDay}</span>
+        </Pill>
+      )}
+      {activities?.pass && <Pill icon={<Ticket className="size-3.5" aria-hidden />} title="O bot resgata o Passe de Batalha sozinho">Passe automático</Pill>}
+    </>
+  );
+}
+
+/** Faixa compacta: foto com o XP, o que caiu de valioso na sessão e as duas taxas. */
+function CompactBody({ acc }: { acc: AccountSnapshot }) {
+  const unit = RATE_UNITS[useRateUnit()];
+  const measuring = acc.status === "online" && acc.ratesReady === false;
+  // No celular os contadores descem para uma linha própria, para o nome e as taxas caberem.
+  return (
+    <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 sm:gap-x-3.5">
+      <div className="sm:row-span-2">
+        <LeadPicker acc={acc} small />
+      </div>
+      <div className="flex min-w-0 items-center gap-1.5 sm:gap-2 sm:self-center">
+        <h3 className="truncate text-sm font-semibold leading-tight sm:text-base">{acc.nick}</h3>
+        <StatusPill status={acc.status} />
+      </div>
+      <div className="order-last col-span-3">
+        <CompactCounters acc={acc} />
+      </div>
+      <dl className="w-32 shrink-0 text-right sm:w-40">
+        <dt className="sr-only">XP {unit.words}</dt>
+        <dd className="tnum text-[15px] font-semibold leading-tight text-poke-green sm:text-lg">
+          <Fit align="right">
+            <Rate perHour={acc.xpPerHour} measuring={measuring} />
+            <span className="ml-1 text-[11px] font-normal text-mute">XP{unit.suffix}</span>
+          </Fit>
+        </dd>
+        <dt className="sr-only">Ouro {unit.words}</dt>
+        <dd className="tnum mt-1 text-sm font-medium leading-tight text-fg">
+          <Fit align="right">
+            <Rate perHour={acc.goldPerHour} measuring={measuring} />
+            <span className="ml-1 text-[11px] font-normal text-mute">ouro{unit.suffix}</span>
+          </Fit>
+        </dd>
+      </dl>
+    </div>
   );
 }
 
@@ -121,7 +167,7 @@ function MapChip({ map }: { map?: MapInfo | null }) {
   const o = map.outland;
   return (
     <span
-      className={`inline-flex max-w-full shrink-0 items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-bold leading-none sm:text-sm ${o ? "border-[#7a5a1c] bg-[#33260e] text-poke-gold" : "border-line bg-void text-fg"}`}
+      className={`inline-flex max-w-full shrink-0 items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-bold leading-none sm:text-sm ${o ? "border-[#2c5e5a] bg-[#1c2b2a] text-poke-gold" : "border-line bg-void text-fg"}`}
       title={o ? `${map.label}: itens raros ×${o.mult}` : `Mapa: ${map.label}`}
     >
       <MapPin className="size-3.5 shrink-0 sm:size-4" aria-hidden />
@@ -131,173 +177,86 @@ function MapChip({ map }: { map?: MapInfo | null }) {
   );
 }
 
-/** Bloco de número: ícone, rótulo e valor, sem moldura própria. */
-function Stat({ icon, label, children }: { icon: React.ReactNode; label: string; children: React.ReactNode }) {
+/** Bloco de número: rótulo (com ícone, se houver) e valor, sem moldura própria. */
+function Stat({ icon, label, children }: { icon?: React.ReactNode; label: string; children: React.ReactNode }) {
   return (
-    <div className="flex min-w-0 items-center gap-2">
-      <span className="flex size-6 shrink-0 items-center justify-center sm:size-7">{icon}</span>
-      <div className="min-w-0">
-        <div className="text-[11px] font-medium leading-none text-mute sm:text-xs">{label}</div>
-        <div className="mt-0.5 truncate text-sm font-bold leading-tight sm:text-base">{children}</div>
+    <div className="min-w-0">
+      <div className="flex items-center gap-1.5 text-xs text-mute">
+        {icon && <span className="flex size-3.5 shrink-0 items-center justify-center" aria-hidden>{icon}</span>}
+        <span className="truncate">{label}</span>
       </div>
+      <div className="tnum mt-1 text-base font-medium"><Fit>{children}</Fit></div>
     </div>
   );
 }
 
-/** Celular: "x79". Desktop: "Golden Potion (x79)". Só no modelo Padrão. */
-function Equipped({ item }: { item?: EquippedItem | null }) {
-  if (!item) return <span className="text-mute">—</span>;
+/** Número grande com o rótulo em cima. */
+function Big({ label, children, className = "" }: { label: string; children: React.ReactNode; className?: string }) {
   return (
-    <>
-      <span className="hidden sm:inline">{item.name} </span>
-      <span className="font-semibold text-mute sm:text-fg">
-        <span className="sm:hidden">x</span>
-        <span className="hidden sm:inline">(x</span>
-        <AnimatedNumber value={item.qty} />
-        <span className="hidden sm:inline">)</span>
-      </span>
-    </>
+    <div className="min-w-0">
+      <div className="text-xs text-mute">{label}</div>
+      <div className={`tnum mt-1 h-7 text-2xl font-medium leading-none sm:text-[28px] ${className}`}><Fit>{children}</Fit></div>
+    </div>
   );
 }
 
-/** Poção ou bola equipada como botão compacto; ao tocar abre o seletor para trocar. */
-function EquipChip({ item, label, onPress, block = false }: { item?: EquippedItem | null; label: string; onPress?: (el: HTMLElement) => void; block?: boolean }) {
+/** Linha de rótulo e valor, separada por um fio. */
+function Line({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <button
-      type="button"
-      disabled={!onPress}
-      aria-haspopup="dialog"
-      aria-label={item ? `${label}: ${item.name}, ${item.qty} unidades. Trocar` : `Escolher ${label.toLowerCase()}`}
-      title={item ? `${label}: ${item.name}. Toque para trocar` : `Escolher ${label.toLowerCase()}`}
-      onClick={(e) => !justDragged() && onPress?.(e.currentTarget)}
-      className={`inline-flex min-h-10 min-w-0 items-center gap-1.5 rounded-full border border-line bg-tile py-1 pl-1.5 pr-2.5 text-sm font-bold transition-colors enabled:hover:border-edge enabled:active:scale-[.98] disabled:cursor-default ${block ? "w-full" : ""}`}
-    >
-      <ItemSprite icon={item?.icon} size={26} alt="" />
-      {item ? (
-        <>
-          <span className="hidden min-w-0 truncate sm:inline">{item.name}</span>
-          <span className="tnum shrink-0 text-mute sm:text-fg">×<AnimatedNumber value={item.qty} /></span>
-        </>
-      ) : (
-        <span className="text-mute">—</span>
-      )}
-      {onPress && <ChevronDown className="ml-auto hidden size-3.5 shrink-0 text-mute min-[360px]:block" aria-hidden />}
-    </button>
+    <div className="flex min-w-0 items-baseline justify-between gap-3 border-b border-line py-2">
+      <dt className="shrink-0 text-sm text-mute">{label}</dt>
+      <dd className="tnum min-w-0 flex-1 text-sm"><Fit align="right">{children}</Fit></dd>
+    </div>
   );
 }
 
 function ResumoBody({ id, variant }: { id: string; variant: CardStyle }) {
   const acc = useAccount(id);
-  const [picker, setPicker] = useState<{ kind: "ball" | "potion"; anchor: DOMRect } | null>(null);
+  const unit = RATE_UNITS[useRateUnit()];
   if (!acc) return null;
-  const potion = acc.equipped?.potion;
-  const ball = acc.equipped?.ball;
-  const options = acc.equipped?.options;
-  // Abates por hora da hunt atual (só depois de 1 minuto, para o número não oscilar no começo).
-  const killsPerHour = acc.hunt && acc.hunt.minutes >= 1 ? Math.round(acc.hunt.kills / (acc.hunt.minutes / 60)) : null;
-  const open = (kind: "ball" | "potion") => (el: HTMLElement) => setPicker({ kind, anchor: el.getBoundingClientRect() });
+  const measuring = acc.status === "online" && acc.ratesReady === false;
+  const xpLabel = `XP ${unit.words}`;
+  const goldLabel = `Ouro ${unit.words}`;
   const pk = acc.pokemon;
   const trainer = { level: acc.level, bar: acc.xp, perHour: acc.xpPerHour };
   const mon = { level: pk?.level, bar: pk?.xp, name: pk?.name, fallbackPerHour: acc.xpPerHour };
 
   const xpHour = (
     <span className="text-poke-green">
-      +<AnimatedNumber value={acc.xpPerHour} />
+      <Rate perHour={acc.xpPerHour} measuring={measuring} />
     </span>
   );
-  const unitHour = <span className="text-xs font-semibold text-mute"> /h</span>;
+  const goldHour = <Rate perHour={acc.goldPerHour} measuring={measuring} />;
   const stats = (
-    <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 rounded-[10px] border border-line bg-tile px-3 py-2.5 sm:grid-cols-4">
+    <div className="grid grid-cols-3 gap-x-3 gap-y-3 border-t border-line pt-3">
       <Stat icon={<Coin kind="gold" />} label="Gold"><AnimatedNumber value={acc.gold} /></Stat>
       <Stat icon={<Coin kind="gem" />} label="Gemas"><AnimatedNumber value={acc.gems} /></Stat>
-      <Stat icon={<GoldPerHourIcon />} label="Ouro por hora">
-        <span className="text-poke-gold">+<AnimatedNumber value={acc.goldPerHour} /></span>
-        {unitHour}
-      </Stat>
-      <Stat icon={<Swords className="size-full text-fg" />} label="Abates por hora">
-        {killsPerHour == null ? "—" : <AnimatedNumber value={killsPerHour} />}
-        {unitHour}
-      </Stat>
+      <Stat icon={<GoldPerHourIcon />} label={goldLabel}>{goldHour}</Stat>
     </div>
   );
-  const chips = (
-    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-      <EquipChip item={potion} label="Poção equipada" onPress={options ? open("potion") : undefined} />
-      <EquipChip item={ball} label="Bola equipada" onPress={options ? open("ball") : undefined} />
-    </div>
-  );
-  const chipsBlock = (
-    <>
-      <EquipChip item={potion} label="Poção equipada" onPress={options ? open("potion") : undefined} block />
-      <EquipChip item={ball} label="Bola equipada" onPress={options ? open("ball") : undefined} block />
-    </>
-  );
-  const huntKills =
-    acc.hunt && acc.hunt.kills > 0 ? (
-      <span className="tnum text-xs font-medium text-mute">
-        <AnimatedNumber value={acc.hunt.kills} /> abates nesta hunt
-      </span>
-    ) : null;
+  // Capturas da sessão, com o critério e a cor de pokébola que a pessoa escolheu para esta conta.
+  const chips = <CaptureBadge acc={acc} />;
   const xpRow = (
-    <div className="mb-3 flex items-center justify-between gap-2 text-sm">
-      <span className="font-semibold text-mute">XP por hora</span>
-      <span className="font-extrabold">{xpHour}</span>
+    <div className="mb-3 flex items-baseline justify-between gap-2 text-sm">
+      <span className="text-mute">{xpLabel}</span>
+      <span className="tnum min-w-0 flex-1 text-lg font-medium"><Fit align="right">{xpHour}</Fit></span>
     </div>
-  );
-  const popover = (
-    <AnimatePresence>
-      {picker && options && (
-        <EquipPopover
-          key={picker.kind}
-          kind={picker.kind}
-          accId={id}
-          options={options[picker.kind]}
-          selectedId={(picker.kind === "ball" ? ball : potion)?.id}
-          anchor={picker.anchor}
-          onClose={() => setPicker(null)}
-        />
-      )}
-    </AnimatePresence>
   );
 
-  // ---------------------------------------------------------------- Padrão (o card de antes dos modelos)
+  // ---------------------------------------------------------------- Padrão: dois números grandes e uma ficha
   if (variant === "padrao") {
     return (
-      <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-2 sm:gap-2">
-        <Tile icon={<Coin kind="gold" />} label="Gold" className="order-6 sm:order-none">
-          <AnimatedNumber value={acc.gold} />
-        </Tile>
-        <Tile icon={<Coin kind="gem" />} label="Gemas" className="order-3 sm:order-none">
-          <AnimatedNumber value={acc.gems} />
-        </Tile>
-        <Tile icon={<ItemSprite icon={potion?.icon} size={32} alt={potion?.name} />} className="order-2 sm:order-none" label="Poção equipada" hint={potion ? `Poção equipada: ${potion.name}. Clique para trocar` : "Clique para escolher a poção"} onPress={options ? open("potion") : undefined}>
-          <Equipped item={potion} />
-        </Tile>
-        <Tile icon={<ItemSprite icon={ball?.icon} size={32} alt={ball?.name} />} className="order-5 sm:order-none" label="Bola equipada" hint={ball ? `Bola equipada: ${ball.name}. Clique para trocar` : "Clique para escolher a bola"} onPress={options ? open("ball") : undefined}>
-          <Equipped item={ball} />
-        </Tile>
-        <Tile icon={<Star className="size-full fill-poke-gold text-poke-gold" />} label="XP por hora" className="tile-green order-1 sm:order-none">
-          <span className="text-poke-green">
-            +<AnimatedNumber value={acc.xpPerHour} />
-            <span className="hidden sm:inline"> XP/h</span>
-          </span>
-        </Tile>
-        <Tile icon={<GoldPerHourIcon />} label="Ouro por hora" className="tile-gold order-4 sm:order-none">
-          <span className="text-poke-gold">
-            +<AnimatedNumber value={acc.goldPerHour} />
-            <span className="hidden sm:inline"> Ouro/h</span>
-          </span>
-        </Tile>
-        <Tile icon={<Swords className="size-full text-fg" />} label="Abates por hora" className="order-7 col-span-full sm:order-none">
-          <span className="flex items-baseline justify-between gap-2">
-            <span className="text-fg">
-              {killsPerHour == null ? "—" : <AnimatedNumber value={killsPerHour} />}
-              <span className="text-mute"> abates/h</span>
-            </span>
-            {huntKills && <span className="text-xs font-medium text-mute">{fmtShort(acc.hunt!.kills)} nesta hunt</span>}
-          </span>
-        </Tile>
-        {popover}
+      <div className="space-y-3">
+        <div className="grid grid-cols-2 gap-4 py-1">
+          <Big label={xpLabel}>{xpHour}</Big>
+          <Big label={goldLabel}>{goldHour}</Big>
+        </div>
+        <dl className="grid grid-cols-1 gap-x-6 border-t border-line sm:grid-cols-2">
+          <Line label="Gold"><AnimatedNumber value={acc.gold} /></Line>
+          <Line label="Gemas"><AnimatedNumber value={acc.gems} /></Line>
+          <Line label="Abates nesta hunt">{acc.hunt ? <AnimatedNumber value={acc.hunt.kills} /> : "—"}</Line>
+        </dl>
+        {chips}
       </div>
     );
   }
@@ -305,14 +264,13 @@ function ResumoBody({ id, variant }: { id: string; variant: CardStyle }) {
   // ---------------------------------------------------------------- Medalhão
   if (variant === "medalhao") {
     return (
-      <div className="space-y-2 sm:space-y-2.5">
+      <div className="space-y-3">
         <div className="tile px-3 py-3 sm:px-5 sm:py-4">
           {xpRow}
           <XpMedallion trainer={trainer} mon={mon} sprite={<PokemonSprite looktype={pk?.looktype} size={64} />} />
         </div>
         {stats}
         {chips}
-        {popover}
       </div>
     );
   }
@@ -320,46 +278,44 @@ function ResumoBody({ id, variant }: { id: string; variant: CardStyle }) {
   // ---------------------------------------------------------------- Versus
   if (variant === "versus") {
     return (
-      <div className="space-y-2 sm:space-y-2.5">
+      <div className="space-y-3">
         <div className="tile px-2.5 py-3 sm:px-4 sm:py-4">
           <XpVersus trainer={trainer} mon={mon}>
             <div className="flex flex-col items-center gap-2.5 text-center">
-              <div className="flex size-14 items-center justify-center rounded-full border-2 border-edge sm:size-16" style={{ background: "radial-gradient(circle at 50% 35%, #4a3519, #1a120a 75%)" }}>
+              <div className="flex size-14 items-center justify-center rounded-full border border-line bg-surface sm:size-16">
                 <span className="origin-center scale-[.8] sm:scale-100"><PokemonSprite looktype={pk?.looktype} size={52} /></span>
               </div>
               <div>
-                <div className="flex items-center justify-center gap-1 text-[11px] font-medium leading-none text-mute sm:text-xs">
-                  <Star className="size-3.5 fill-poke-gold text-poke-gold" aria-hidden /> XP por hora
-                </div>
-                <div className="mt-1 text-2xl font-extrabold leading-none sm:text-3xl">{xpHour}</div>
+                <div className="text-[11px] leading-none text-mute sm:text-xs">{xpLabel}</div>
+                <div className="tnum mt-1.5 h-8 w-36 text-2xl font-medium leading-none sm:text-3xl"><Fit>{xpHour}</Fit></div>
               </div>
               <div className="w-full max-w-[200px]"><XpSpark id={id} /></div>
-              <div className="flex w-full max-w-[200px] flex-col gap-1.5">{chipsBlock}</div>
             </div>
           </XpVersus>
         </div>
         {stats}
-        {huntKills && <p className="text-right">{huntKills}</p>}
-        {popover}
+        {chips}
       </div>
     );
   }
 
-  // ---------------------------------------------------------------- Corrida
+  // ---------------------------------------------------------------- Corrida: duas pistas e o que elas rendem
   return (
-    <div className="space-y-2 sm:space-y-2.5">
-      <div className="tile px-3 py-3 sm:px-4">
-        {xpRow}
-        <XpRace
-          trainer={trainer}
-          mon={mon}
-          trainerRunner={<Crown className="size-5 text-poke-gold" aria-hidden />}
-          monRunner={<span className="origin-center scale-[.55]"><PokemonSprite looktype={pk?.looktype} size={52} /></span>}
-        />
+    <div className="space-y-4">
+      <XpRace
+        trainer={trainer}
+        mon={mon}
+        trainerRunner={<Crown className="size-5 text-poke-gold" aria-hidden />}
+        monRunner={<span className="origin-center scale-[.55]"><PokemonSprite looktype={pk?.looktype} size={52} /></span>}
+      />
+      <div className="grid grid-cols-2 gap-3 border-t border-line pt-3">
+        <Big label={xpLabel}>{xpHour}</Big>
+        <Big label={goldLabel}>{goldHour}</Big>
       </div>
-      {stats}
-      {chips}
-      {popover}
+      <div className="space-y-1.5 text-sm text-mute">
+        <span className="tnum block h-5"><Fit><AnimatedNumber value={acc.gold} /> gold, <AnimatedNumber value={acc.gems} /> gemas</Fit></span>
+        {chips}
+      </div>
     </div>
   );
 }
@@ -367,40 +323,33 @@ function ResumoBody({ id, variant }: { id: string; variant: CardStyle }) {
 function SessaoBody({ id }: { id: string }) {
   const acc = useAccount(id);
   if (!acc) return null;
-  // Outland só dropa itens raros e as outras áreas só têm shinies: mostra o que faz sentido para a hunt atual.
-  // O que já rendeu na sessão continua aparecendo, mesmo ao trocar de área, até zerar a sessão.
+  // Shinies não saem em Outland: lá o contador só aparece se a sessão já tiver algum.
   const sh = acc.session?.shinies;
   const outland = acc.session?.outland ?? null;
-  const showShinies = !!sh && (outland === false || sh.seen + sh.captured > 0);
-  const showItems = outland !== false || SESSION_ITEMS.some((it) => (acc.session?.items[it.key] ?? 0) > 0);
+  const showShinies = !!sh && (outland !== true || sh.seen + sh.captured > 0);
   return (
-    <div className="space-y-1.5 sm:space-y-2.5">
-      <Tile icon={<Clock className="size-full text-poke-gold" />} label="Tempo da sessão" className="tile-gold">
-        <span className="text-xl font-extrabold leading-none text-fg sm:text-3xl">
+    <div className="space-y-2.5">
+      <div className="grid grid-cols-2 gap-1.5 sm:gap-2.5">
+        <Counter icon={<Clock className="size-5" />} label="Tempo da sessão">
           <SessionClock startedAt={acc.session?.startedAt} />
-        </span>
-      </Tile>
-      {showShinies && sh && (
-        <div className="grid grid-cols-2 gap-1.5 sm:gap-2.5">
-          <Tile icon={<span className="text-2xl">✨</span>} label="Shinies vistos">
-            <span className="font-extrabold sm:text-2xl"><AnimatedNumber value={sh.seen} /></span>
-          </Tile>
-          <Tile icon={<span className="text-2xl">✨</span>} label="Shinies capturados">
-            <span className="font-extrabold sm:text-2xl"><AnimatedNumber value={sh.captured} /></span>
-          </Tile>
-        </div>
-      )}
-      {showItems && (
-        <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-2 sm:gap-2.5">
-        {SESSION_ITEMS.map((it) => (
-          <Tile key={it.key} icon={<ItemSprite icon={it.icon} size={32} alt={it.label} />} label={it.label}>
-            <span className="font-extrabold sm:text-2xl">
-              <AnimatedNumber value={acc.session?.items[it.key] ?? 0} />
-            </span>
-          </Tile>
-        ))}
-        </div>
-      )}
+        </Counter>
+        <Counter icon={<Crosshair className="size-5" />} label="Abates nesta hunt">
+          {acc.hunt ? <AnimatedNumber value={acc.hunt.kills} /> : "—"}
+        </Counter>
+        {showShinies && sh && (
+          <>
+            <Counter icon={<span className="text-lg">✨</span>} label="Shinies vistos">
+              <AnimatedNumber value={sh.seen} />
+            </Counter>
+            <Counter icon={<span className="text-lg">✨</span>} label="Shinies capturados">
+              <AnimatedNumber value={sh.captured} />
+            </Counter>
+          </>
+        )}
+      </div>
+      <div className="h-44 overflow-y-auto">
+        <DropGrid drops={acc.session?.drops ?? []} />
+      </div>
     </div>
   );
 }
@@ -418,6 +367,8 @@ const SCROLL_EDGE = 84; // faixa junto à borda da tela que rola a página duran
 function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: CardMode; index?: number; drag?: CardDrag }) {
   const acc = useAccount(id);
   const cardStyle = useCardStyle();
+  const color = useCardColor(id);
+  const compact = useCardCompact(id);
   const controls = useDragControls();
   const [lifted, setLifted] = useState(false);
   const liftedRef = useRef(false);
@@ -438,7 +389,7 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
     }
   };
   const onPointerDown = (e: React.PointerEvent<HTMLElement>) => {
-    if (!touchMode || e.pointerType !== "touch" || (e.target as HTMLElement).closest("a,input,select,textarea")) return;
+    if (!touchMode || e.pointerType !== "touch" || (e.target as HTMLElement).closest("a,button,input,select,textarea,[data-popover]")) return;
     const native = e.nativeEvent;
     clearHold();
     hold.current = {
@@ -475,10 +426,13 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
     let raf = 0;
     const step = () => {
       const { x, y } = ptr.current;
-      const bottom = window.innerHeight - 150; // acima da barra de abas
-      const dy = y < SCROLL_EDGE ? -(SCROLL_EDGE - y) / 5 : y > bottom ? (y - bottom) / 5 : 0;
-      if (dy) {
-        window.scrollBy(0, Math.max(-16, Math.min(16, dy)));
+      const area = document.getElementById("area-rolagem");
+      const box = area?.getBoundingClientRect();
+      const top = (box?.top ?? 0) + SCROLL_EDGE;
+      const bottom = (box?.bottom ?? window.innerHeight) - SCROLL_EDGE;
+      const dy = y < top ? -(top - y) / 5 : y > bottom ? (y - bottom) / 5 : 0;
+      if (area && dy) {
+        area.scrollBy(0, Math.max(-16, Math.min(16, dy)));
         drag.onDragOver(id, { x: x + window.scrollX, y: y + window.scrollY });
       }
       raf = requestAnimationFrame(step);
@@ -491,7 +445,8 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
 
   const pk = acc.pokemon;
   const hpPct = pk && pk.maxHp > 0 ? Math.min(100, (pk.hp / pk.maxHp) * 100) : 0;
-  const hpColor = hpPct > 50 ? "#6fd47c" : hpPct > 20 ? "#f3c04a" : "#ef6b5b";
+  const hpColor = hpPct > 50 ? "#a3c99a" : hpPct > 20 ? "#76b5ae" : "#d98080";
+  const huntName = acc.huntName ?? prettySlug(acc.hunt?.slug);
 
   return (
     <motion.article
@@ -512,7 +467,7 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
       dragSnapToOrigin
       dragMomentum={false}
       dragElastic={0.14}
-      whileDrag={{ scale: 1.03, zIndex: 40, boxShadow: "0 22px 44px -10px rgba(0,0,0,.75), 0 0 0 2px rgba(243,192,74,.55)" }}
+      whileDrag={{ scale: 1.03, zIndex: 40, boxShadow: "0 22px 44px -10px rgba(0,0,0,.75), 0 0 0 2px rgba(118,181,174,.55)" }}
       onDrag={(_: unknown, info: PanInfo) => {
         ptr.current = { x: info.point.x - window.scrollX, y: info.point.y - window.scrollY };
         drag?.onDragOver(id, info.point);
@@ -526,32 +481,46 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
       onPointerUp={drop}
       onPointerCancel={drop}
       onContextMenu={touchMode ? (e) => e.preventDefault() : undefined}
-      className={`card p-2.5 sm:p-3 ${drag?.canDrag ? "cursor-grab active:cursor-grabbing" : touchMode ? "select-none [-webkit-touch-callout:none]" : ""} ${lifted ? "ring-2 ring-poke-gold/70" : ""}`}
+      style={color ? cardTint(color) : undefined}
+      className={`card min-w-0 ${compact ? "p-2.5 sm:p-3" : "p-3.5 sm:p-5"} ${drag?.canDrag ? "cursor-grab active:cursor-grabbing" : touchMode ? "select-none [-webkit-touch-callout:none]" : ""} ${lifted ? "ring-2 ring-poke-gold/70" : ""}`}
     >
+      {compact ? (
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <CompactBody acc={acc} />
+            <HuntState acc={acc} huntName={huntName} />
+          </div>
+          <div className="flex shrink-0 flex-col gap-1">
+            <button type="button" className="icon-btn" aria-label={`Expandir o cartão de ${acc.nick}`} title="Expandir" onClick={() => setCardCompact(id, false)}>
+              <Maximize2 className="size-4" aria-hidden />
+            </button>
+            <CardColorButton id={id} nick={acc.nick} />
+          </div>
+        </div>
+      ) : (
+      <>
       <header className="flex items-center gap-2.5 sm:gap-3.5">
-        {(cardStyle === "corrida" || cardStyle === "padrao") && (
-        <motion.div
-          whileHover={{ rotate: -4, scale: 1.06 }}
-          transition={{ type: "spring", stiffness: 320, damping: 16 }}
-          className="relative flex size-11 shrink-0 items-center justify-center rounded-full border-2 border-edge sm:size-14 sm:border-[3px]"
-          style={{ background: "radial-gradient(circle at 50% 35%, #4a3519, #1a120a 75%)", boxShadow: "0 0 14px -2px rgba(200,146,58,.45)" }}
-        >
-          <span className="origin-center scale-[.72] sm:scale-100">
-            <PokemonSprite looktype={pk?.looktype} size={52} />
-          </span>
-        </motion.div>
-        )}
+        <LeadPicker acc={acc} big={cardStyle === "padrao" && mode === "resumo"} ring={cardStyle === "padrao" && mode === "resumo" ? secondaryColor(color ?? "#76b5ae") : undefined} />
 
         <div className="min-w-0 flex-1">
+          {/* Primeira linha: nome e os botões do cartão. Mapa e navegador ficam embaixo, para o nome não ser cortado. */}
           <div className="flex items-center justify-between gap-2">
-            {/* Nome, mapa e hunt na mesma linha; se faltar largura (celular), o que não couber desce junto. */}
-            <div className="flex min-w-0 flex-wrap items-center gap-x-3.5 gap-y-1.5">
-              <h3 className="max-w-full truncate text-base font-extrabold leading-tight tracking-tight sm:text-xl">
-                {acc.nick}
-                {acc.vip && (
-                  <span className="ml-1.5 rounded bg-poke-gold px-1 py-0.5 align-middle text-[9px] font-black leading-none text-void sm:ml-2 sm:px-1.5 sm:text-[10px]">VIP</span>
-                )}
-              </h3>
+            <h3 className="min-w-0 truncate text-xl font-medium leading-tight sm:text-2xl">
+              {acc.nick}
+              {acc.vip && (
+                <span className="ml-2 rounded-full border border-edge/60 px-2 py-0.5 align-middle font-sans text-[10px] font-semibold leading-none text-poke-gold">VIP</span>
+              )}
+            </h3>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <StatusPill status={acc.status} />
+              <CardColorButton id={id} nick={acc.nick} />
+              <button type="button" className="icon-btn" aria-label={`Minimizar o cartão de ${acc.nick}`} title="Minimizar" onClick={() => setCardCompact(id, true)}>
+                <Minimize2 className="size-4" aria-hidden />
+              </button>
+            </div>
+          </div>
+          <div className="mt-1 flex h-7 items-center justify-between gap-3 overflow-hidden">
+            <div className="flex min-w-0 items-center gap-3 overflow-hidden">
               <MapChip map={acc.map} />
               <span className="flex min-w-0 items-center gap-1.5 text-sm text-mute sm:hidden">
                 <Crosshair className="size-4 shrink-0 text-poke-gold" aria-hidden />
@@ -559,7 +528,7 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
                 <b className="truncate font-semibold text-fg">{acc.huntName ?? prettySlug(acc.hunt?.slug)}</b>
               </span>
             </div>
-            <StatusPill status={acc.status} />
+            <BrowserButton accId={Number(String(acc.id).replace(/\D/g, ""))} nick={acc.nick} className="!px-3 !py-1" />
           </div>
           {/* Nos modelos com barras de XP os níveis já aparecem no bloco; no Padrão e na aba Sessão ficam aqui. */}
           <div className={`mt-0.5 items-center gap-x-2 text-xs text-mute sm:mt-1 sm:text-sm ${mode === "sessao" || cardStyle === "padrao" ? "flex" : "hidden"}`}>
@@ -588,39 +557,43 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
         </div>
       </header>
 
-      {acc.huntPending && (
-        <p className="mt-1.5 truncate text-xs text-poke-gold sm:hidden">→ {acc.huntPending.name} (na fila)</p>
-      )}
-      <RouteLine route={acc.route} />
-
-      <div className="mt-2 sm:mt-2.5">
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={mode}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
-            transition={{ duration: 0.22, ease: EASE }}
-          >
-            {mode === "resumo" ? <ResumoBody id={id} variant={cardStyle} /> : <SessaoBody id={id} />}
-          </motion.div>
-        </AnimatePresence>
+      <div className="mt-3">
+        <AccountSelectors accId={acc.id} />
+      </div>
+      <div className="mt-2 space-y-1">
+        <HuntState acc={acc} huntName={huntName} />
+        <Strip>
+          <TowerLine accId={acc.id} tower={acc.tower} huntMode={acc.huntMode} huntStatus={acc.huntStatus} />
+          <RouteLine route={acc.route} />
+        </Strip>
+        <Strip>
+          {acc.supplyAlert && <Pill warn title={acc.supplyAlert} icon={<TriangleAlert className="size-3.5" aria-hidden />}>{acc.supplyAlert}</Pill>}
+          {acc.huntPending && <Pill>na fila: <span className="text-poke-gold">{acc.huntPending.name}</span></Pill>}
+          <StatusPills acc={acc} />
+        </Strip>
       </div>
 
-      <footer className="mt-2.5 hidden flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-line pt-2 text-sm text-mute sm:flex">
-        <span className="truncate">
-          Hunt: <b className="font-semibold text-fg">{acc.huntName ?? prettySlug(acc.hunt?.slug)}</b>
+      <div className="mt-3 sm:mt-4">
+        <div key={mode} className="screen-in">
+          {mode === "resumo" ? <ResumoBody id={id} variant={cardStyle} /> : <SessaoBody id={id} />}
+        </div>
+      </div>
+
+      <footer className="mt-4 hidden h-8 items-center justify-between gap-3 overflow-hidden whitespace-nowrap border-t border-line pt-3 text-xs text-mute sm:flex">
+        <span className="min-w-0 truncate">
+          Hunt: <b className="font-semibold text-fg">{huntName}</b>
           {acc.hunt && <> · {fmtDuration(acc.hunt.minutes)}</>}
           {acc.hunt && acc.hunt.kills > 0 && <> · <span className="tnum">{fmtShort(acc.hunt.kills)} abates</span></>}
-          {acc.huntPending && <span className="ml-1.5 text-poke-gold"> → {acc.huntPending.name} (na fila)</span>}
         </span>
         {acc.captured && (
-          <span className="tnum">
+          <span className="tnum shrink-0">
             {fmtShort(acc.captured.total)} Pokémons
             {acc.captured.shiny ? ` · ${acc.captured.shiny} shiny` : ""}
           </span>
         )}
       </footer>
+      </>
+      )}
     </motion.article>
   );
 }

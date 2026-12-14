@@ -30,7 +30,7 @@ from version import VERSION
 
 log = logging.getLogger("updater")
 
-REPO = "DiuleJR/pokeidle-manager-online"
+REPO = "brandieditor-beep/pokeidle-manager"
 API_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
 ASSET_NAME = "web_dist.zip"
 INSTALLER_NAME = "PokeIdleManager-Setup.exe"      # app do Windows: o instalador vai na Release

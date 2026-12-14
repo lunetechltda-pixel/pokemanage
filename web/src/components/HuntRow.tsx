@@ -44,7 +44,7 @@ function Risk({ risk }: { risk: HuntCalc["risk"] }) {
     );
   if (typeof risk === "number" && risk >= 0.5)
     return (
-      <span className="inline-flex items-center gap-1 rounded border border-[#7a5a1c] bg-[#38290f] px-1.5 py-0.5 text-[10px] font-bold leading-none text-poke-gold" title="Mortes por hora estimadas">
+      <span className="inline-flex items-center gap-1 rounded border border-[#2c5e5a] bg-[#1c2b2a] px-1.5 py-0.5 text-[10px] font-bold leading-none text-poke-gold" title="Mortes por hora estimadas">
         <Skull className="size-3" aria-hidden /> ~{risk.toFixed(1)} mortes/h
       </span>
     );
@@ -87,11 +87,11 @@ export const HuntRow = memo(function HuntRow({
   const locked = h.nivel > level;
 
   const action = current ? (
-    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-poke-green/60 bg-[#16301c] px-2.5 py-1.5 text-xs font-extrabold uppercase tracking-wide text-poke-green">
+    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-poke-green/60 bg-[#242a21] px-2.5 py-1.5 text-xs font-extrabold uppercase tracking-wide text-poke-green">
       <Check className="size-3.5" aria-hidden /> Caçando
     </span>
   ) : queued ? (
-    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-edge bg-[#3a2a12] px-2.5 py-1.5 text-xs font-extrabold uppercase tracking-wide text-poke-gold">
+    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-edge bg-[#1d302e] px-2.5 py-1.5 text-xs font-extrabold uppercase tracking-wide text-poke-gold">
       <Timer className="size-3.5" aria-hidden /> Na fila
     </span>
   ) : locked ? (
@@ -125,13 +125,13 @@ export const HuntRow = memo(function HuntRow({
       <span className="relative shrink-0">
         <span
           className={`flex size-11 items-center justify-center rounded-full border-2 sm:size-12 ${locked ? "border-line opacity-60 grayscale" : "border-edge/70"}`}
-          style={{ background: "radial-gradient(circle at 50% 35%, #4a3519, #1a120a 75%)" }}
+          style={{ background: "radial-gradient(circle at 50% 35%, #2b3436, #191e20 75%)" }}
         >
           <PokemonSprite looktype={lk} size={40} />
         </span>
         {calc && (
           <span
-            className={`tnum absolute -left-1 -top-1 grid size-5 place-items-center rounded-full border text-[11px] font-black leading-none ${calc.rank === 1 ? "border-poke-gold bg-poke-gold text-void" : "border-edge bg-[#2a1d0e] text-poke-gold"}`}
+            className={`tnum absolute -left-1 -top-1 grid size-5 place-items-center rounded-full border text-[11px] font-black leading-none ${calc.rank === 1 ? "border-poke-gold bg-poke-gold text-void" : "border-edge bg-[#222a2c] text-poke-gold"}`}
             aria-label={`Posição ${calc.rank}`}
           >
             {calc.rank}
@@ -146,7 +146,7 @@ export const HuntRow = memo(function HuntRow({
             Nv {fmtInt(h.nivel)}
           </span>
           {rank && !calc ? (
-            <span className="inline-flex items-center gap-1 rounded border border-[#7a5a1c] bg-[#38290f] px-1.5 py-0.5 text-[10px] font-extrabold leading-none text-poke-gold" title={`Nº ${rank} entre as hunts que mais rendem para o Pokémon equipado`}>
+            <span className="inline-flex items-center gap-1 rounded border border-[#2c5e5a] bg-[#1c2b2a] px-1.5 py-0.5 text-[10px] font-extrabold leading-none text-poke-gold" title={`Nº ${rank} entre as hunts que mais rendem para o Pokémon equipado`}>
               <Star className="size-2.5 fill-poke-gold" aria-hidden /> Top {rank}
             </span>
           ) : null}

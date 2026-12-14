@@ -9,7 +9,7 @@ function Ball({ size }: { size: number }) {
     <span
       aria-hidden
       className="inline-block rounded-full border-2 border-edge/70"
-      style={{ width: size * 0.6, height: size * 0.6, background: "linear-gradient(#ef6b5b 46%, #16100a 46% 54%, #f4e8cc 54%)" }}
+      style={{ width: size * 0.6, height: size * 0.6, background: "linear-gradient(#d98080 46%, #191e20 46% 54%, #e6edec 54%)" }}
     />
   );
 }

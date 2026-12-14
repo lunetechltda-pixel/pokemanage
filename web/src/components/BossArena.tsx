@@ -43,7 +43,7 @@ function DropTile({ t }: { t: Tile }) {
   return (
     <span
       className="relative inline-flex size-12 items-center justify-center rounded-lg border bg-tile"
-      style={{ borderColor: rare ? color : "#3b2b17", boxShadow: rare ? `0 0 12px -2px ${color}` : undefined }}
+      style={{ borderColor: rare ? color : "#2d3639", boxShadow: rare ? `0 0 12px -2px ${color}` : undefined }}
       title={got ? `${t.name}: ${pt.format(t.qty)} caíram` : `${t.name}: ainda não caiu`}
     >
       <span className={got ? "" : "opacity-40 grayscale"}>
@@ -76,11 +76,11 @@ export function SpendTile({ icon, label, spent, left }: { icon?: string | null; 
 }
 
 function phaseOf(a: BossAccount): { label: string; tone: string } {
-  if (a.run?.phase === "failed") return { label: PHASE_LABEL.failed, tone: "#ef6b5b" };
-  if (a.arena) return { label: a.auto ? "Lutando · repetindo" : "Lutando", tone: "#f3c04a" };
+  if (a.run?.phase === "failed") return { label: PHASE_LABEL.failed, tone: "#d98080" };
+  if (a.arena) return { label: a.auto ? "Lutando · repetindo" : "Lutando", tone: "#76b5ae" };
   if (a.run && !a.run.finished) return { label: PHASE_LABEL[a.run.phase], tone: VIOLET };
-  if (a.auto) return { label: "Repetindo · entre as lutas", tone: "#f3c04a" };
-  return { label: "Parado", tone: "#b39a6e" };
+  if (a.auto) return { label: "Repetindo · entre as lutas", tone: "#76b5ae" };
+  return { label: "Parado", tone: "#93a3a1" };
 }
 
 function ArenaCard({ a, data, onChanged, onSummary }: { a: BossAccount; data: BossOverview; onChanged: () => Promise<void>; onSummary: (id: number) => void }) {
@@ -237,7 +237,7 @@ export function SummaryModal({ data, forced, onClose }: { data: BossOverview; fo
   return createPortal(
     <AnimatePresence>
       {a && s && (
-        <motion.div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.15 } }} onClick={close} role="presentation">
+        <motion.div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.15 } }} onClick={close} role="presentation">
           <motion.div
             role="dialog"
             aria-modal="true"

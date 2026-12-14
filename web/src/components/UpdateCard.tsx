@@ -55,10 +55,13 @@ async function checkNow() {
 }
 
 /** Espera o bot voltar (ele reinicia sozinho) e recarrega o painel com a versão nova. */
+let restartWatch: ReturnType<typeof setInterval> | null = null;
+
 function waitForRestart() {
+  if (restartWatch) clearInterval(restartWatch);      // nunca dois verificadores ao mesmo tempo
   let down = false;
   let tries = 0;
-  const id = setInterval(async () => {
+  const id = (restartWatch = setInterval(async () => {
     tries++;
     try {
       const r = await fetch(`${httpBase()}/healthz`, { cache: "no-store" });
@@ -73,7 +76,7 @@ function waitForRestart() {
       clearInterval(id);
       set({ applying: false, message: { tone: "error", text: "O bot não voltou sozinho. Abra o iniciar.bat / iniciar.sh de novo." } });
     }
-  }, 2000);
+  }, 2000));
 }
 
 async function applyNow() {
@@ -176,14 +179,14 @@ export function UpdateBanner() {
 
   if (applying && message?.tone === "ok") {
     return (
-      <div className="mb-3 flex items-center gap-2 rounded-xl border border-[#2f6b3a] bg-[#16301c] px-3 py-2.5 text-sm text-poke-green" role="status">
+      <div className="mb-3 flex items-center gap-2 rounded-xl border border-[#47573f] bg-[#242a21] px-3 py-2.5 text-sm text-poke-green" role="status">
         <Loader2 className="size-4 shrink-0 animate-spin" aria-hidden /> {message.text}
       </div>
     );
   }
   if (finished) {
     return (
-      <div className="mb-3 flex items-start gap-2 rounded-xl border border-[#2f6b3a] bg-[#16301c] px-3 py-2.5 text-sm text-poke-green" role="status">
+      <div className="mb-3 flex items-start gap-2 rounded-xl border border-[#47573f] bg-[#242a21] px-3 py-2.5 text-sm text-poke-green" role="status">
         <CircleCheck className="mt-0.5 size-4 shrink-0" aria-hidden /> <span className="min-w-0 flex-1">{finished}</span>
       </div>
     );
@@ -195,7 +198,7 @@ export function UpdateBanner() {
       <motion.div
         initial={{ opacity: 0, y: -8 }}
         animate={{ opacity: 1, y: 0 }}
-        className="mb-3 rounded-xl border border-[#7a5a1c] bg-[#33260e] px-3 py-2.5 sm:mb-4 sm:px-4"
+        className="mb-3 rounded-xl border border-[#2c5e5a] bg-[#1c2b2a] px-3 py-2.5 sm:mb-4 sm:px-4"
         role="status"
       >
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -273,7 +276,7 @@ export function UpdateSection() {
             </div>
 
             {d.available && d.latest && (
-              <div className="space-y-2 rounded-lg border border-[#7a5a1c] bg-[#33260e] p-3">
+              <div className="space-y-2 rounded-lg border border-[#2c5e5a] bg-[#1c2b2a] p-3">
                 <div className="flex items-center gap-2 text-sm font-bold text-poke-gold">
                   <ArrowUpCircle className="size-4" aria-hidden /> Versão {d.latest} disponível
                 </div>

@@ -158,9 +158,9 @@ export function Board({
               onDragOver={(e) => { e.preventDefault(); setOver(h.house); }}
               onDragLeave={() => setOver((o) => (o === h.house ? null : o))}
               onDrop={(e) => { e.preventDefault(); setOver(null); const t = e.dataTransfer.getData("text/plain"); if (t) onDropTile(h.house, t); }}
-              className="relative aspect-square rounded-md outline-none focus-visible:ring-2 focus-visible:ring-[#f3c04a]"
+              className="relative aspect-square rounded-md outline-none focus-visible:ring-2 focus-visible:ring-[#76b5ae]"
             >
-              <span className="absolute inset-0 rounded-md border" style={{ background: lit ? "rgba(255,255,255,.42)" : isSel ? "rgba(255,230,140,.38)" : "rgba(255,255,255,.16)", borderColor: isSel ? "#f3c04a" : lit ? "#fff" : "rgba(255,255,255,.38)", boxShadow: isSel ? "0 0 0 2px #f3c04a" : undefined }} />
+              <span className="absolute inset-0 rounded-md border" style={{ background: lit ? "rgba(255,255,255,.42)" : isSel ? "rgba(255,230,140,.38)" : "rgba(255,255,255,.16)", borderColor: isSel ? "#76b5ae" : lit ? "#fff" : "rgba(255,255,255,.38)", boxShadow: isSel ? "0 0 0 2px #76b5ae" : undefined }} />
               {m && id != null && (
                 <span
                   draggable
@@ -182,7 +182,7 @@ export function Board({
           );
         })}
       </div>
-      <div className="relative z-10 mt-2 rounded-full bg-black/35 px-3 py-0.5 text-center text-[10px] font-bold uppercase tracking-wider text-[#f4e8cc]">Seu lado</div>
+      <div className="relative z-10 mt-2 rounded-full bg-black/35 px-3 py-0.5 text-center text-[10px] font-bold uppercase tracking-wider text-[#e6edec]">Seu lado</div>
     </div>
   );
 }

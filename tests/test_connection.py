@@ -201,3 +201,103 @@ def test_external_login_wait_is_configurable():
     cfg.set_external_login_wait_min(0)                     # nunca menos de 1 min (evita martelar o login)
     assert cfg.external_login_wait_s() == 60
     cfg.set_external_login_wait_min(5)
+
+
+# ---------------------------------------------------------------- navegador aberto, reconexão rápida e aviso
+from connection import AuthRejected, State  # noqa: E402
+
+
+def _fake_sessions(conn, monkeypatch, first=None):
+    calls = []
+
+    async def fake_session():
+        calls.append(1)
+        if len(calls) == 1 and first is not None:
+            raise first
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(conn, "_session", fake_session)
+    return calls
+
+
+def test_with_the_browser_open_the_bot_does_not_take_the_account_back(conn, monkeypatch):
+    calls = _fake_sessions(conn, monkeypatch)
+
+    async def scenario():
+        conn.hold_for_browser()
+        task = asyncio.create_task(conn.run_forever())
+        await asyncio.sleep(0.05)
+        assert calls == [] and conn.state == State.BROWSER           # não reconecta: derrubaria a janela
+        conn.release_browser()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert calls == [1]                                           # voltou na hora, sem esperar minutos
+
+    asyncio.run(scenario())
+
+
+def test_kicked_by_the_browser_the_bot_waits_for_it_instead_of_the_5_minute_pause(conn, monkeypatch):
+    calls = _fake_sessions(conn, monkeypatch, first=AuthRejected("close code 4001 (login externo)"))
+
+    async def scenario():
+        task = asyncio.create_task(conn.run_forever())
+        await asyncio.sleep(0.05)
+        conn.hold_for_browser()                                       # o navegador abriu e tomou a conta
+        await asyncio.sleep(0.05)
+        assert calls == [1] and conn.state == State.BROWSER
+        conn.release_browser()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert calls == [1, 1]
+
+    asyncio.run(scenario())
+
+
+def test_unexpected_external_login_is_retried_quickly_a_few_times_then_backs_off(conn, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(connection.time, "monotonic", lambda: now[0])
+    waits = [conn._pause_wait(externo=True) for _ in range(connection.QUICK_RETRIES + 1)]
+    assert waits[:-1] == [connection.QUICK_RETRY_S] * connection.QUICK_RETRIES
+    assert waits[-1] == connection.config.external_login_wait_s()    # passou do limite: volta à espera configurada
+    now[0] += connection.QUICK_WINDOW_S + 1
+    assert conn._pause_wait(externo=True) == connection.QUICK_RETRY_S  # a janela passou: pode tentar rápido de novo
+
+
+def test_other_pauses_keep_the_normal_wait(conn):
+    assert conn._pause_wait(externo=False) == connection.config.COOLDOWN_SECONDS
+
+
+def test_an_unexpected_drop_raises_a_30_second_notice(conn, monkeypatch):
+    clock = [5000.0]
+    monkeypatch.setattr(connection.time, "time", lambda: clock[0])
+    conn._set(State.ONLINE)
+    assert conn.reconnect_notice() is None
+    conn._set(State.DISCONNECTED, "caiu", "O jogo encerrou a conexão.")
+    notice = conn.reconnect_notice()
+    assert notice and ACC.nick in notice["text"] and "auto-refresh" in notice["text"]
+    assert notice["until"] == 5030 * 1000
+    clock[0] += 29
+    assert conn.reconnect_notice() is not None
+    clock[0] += 2
+    assert conn.reconnect_notice() is None                           # passaram os 30 s
+
+
+def test_no_notice_when_the_browser_took_the_account(conn):
+    conn._set(State.ONLINE)
+    conn.hold_for_browser()
+    conn._set(State.PAUSED_COOLDOWN, "x", "login externo")
+    assert conn.reconnect_notice() is None
+
+
+def test_no_notice_for_a_first_connection_that_never_worked(conn):
+    conn._set(State.DISCONNECTED, "falhou", "sem rede")
+    assert conn.reconnect_notice() is None
+
+
+def test_frames_read_through_the_browser_feed_the_same_handlers(conn):
+    conn.hold_for_browser()
+    new = "novo_" + "c" * 20
+    conn.tap_frame(json.dumps({"t": "sessao.renovada", "token": new}))
+    assert conn.acc.token == new                                       # o token renovado no navegador não se perde
+    conn.tap_frame("isto não é json")                                  # lixo é ignorado
+    conn.tap_frame(json.dumps({"t": "erro", "chave": "auth.contaBanida"}))   # nem derruba nada: só a sessão própria bloqueia

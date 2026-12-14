@@ -5,6 +5,7 @@ import { EASE, pt, VIOLET } from "@/components/bossUi";
 import { ItemSprite, PokemonSprite } from "@/components/Sprites";
 import { bossApi, raidClock, raidPhase, raidShort, type BossAccount, type BossEntry, type RaidInfo, type RaidPhase } from "@/lib/boss";
 import { TYPE_COLOR } from "@/lib/typeChart";
+import { useClockTick } from "@/lib/clock";
 import { everyWhileVisible } from "@/lib/visible";
 
 export const RAID_KEY = "@raid";
@@ -18,7 +19,8 @@ const TYPE_PT: Record<string, string> = {
 /** Hora do servidor, atualizada a cada `ms` enquanto a aba está visível. */
 function useServerNow(r: RaidInfo | null, ms: number) {
   const [, tick] = useState(0);
-  useEffect(() => everyWhileVisible(() => tick((n) => n + 1), ms), [ms]);
+  useClockTick(ms === 1000);                                                          // 1 s: o relógio único
+  useEffect(() => (ms === 1000 ? undefined : everyWhileVisible(() => tick((n) => n + 1), ms)), [ms]);
   return Date.now() + (r?.offset ?? 0);
 }
 
@@ -75,7 +77,7 @@ export function RaidListItem({ raid, selected, onSelect }: { raid: RaidInfo; sel
       type="button"
       onClick={onSelect}
       aria-pressed={selected}
-      className={`flex min-h-14 items-center gap-2 rounded-lg border-2 px-2 py-1 text-left transition-[background-color,border-color] duration-200 ${selected ? "border-[#f3c04a]" : "border-[#5a3d86] hover:border-[#8a5fd0]"}`}
+      className={`flex min-h-14 items-center gap-2 rounded-lg border-2 px-2 py-1 text-left transition-[background-color,border-color] duration-200 ${selected ? "border-[#76b5ae]" : "border-[#5a3d86] hover:border-[#8a5fd0]"}`}
       style={{ background: `linear-gradient(135deg, ${color}40, #2a1650 70%)` }}
     >
       <GmaxSprite r={raid} size={44} />
@@ -128,7 +130,7 @@ export function RaidFicha({ raid, a, token, onChanged }: { raid: RaidInfo; a: Bo
             <GmaxSprite r={raid} size={136} />
           </motion.span>
           <div className="min-w-0 flex-1 basis-56">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#f3c04a] bg-[#38290f] px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wide text-poke-gold">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#76b5ae] bg-[#1c2b2a] px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wide text-poke-gold">
               <Flame className="size-3.5" aria-hidden /> Semanal · Raid Gigantamax #{e.numero}
             </span>
             <h3 className="mt-1.5 text-2xl font-extrabold uppercase leading-tight sm:text-3xl">{g.nome}</h3>
@@ -204,7 +206,7 @@ export function RaidFicha({ raid, a, token, onChanged }: { raid: RaidInfo; a: Bo
             </div>
           </div>
           {enrolled ? (
-            <p className="flex items-center justify-center gap-2 rounded-lg border border-[#2f6b3a] bg-[#142b19] px-3 py-3 text-sm font-extrabold text-poke-green">
+            <p className="flex items-center justify-center gap-2 rounded-lg border border-[#47573f] bg-[#1f241c] px-3 py-3 text-sm font-extrabold text-poke-green">
               <Check className="size-4" aria-hidden /> {a.nick} está inscrito neste Raid
             </p>
           ) : (

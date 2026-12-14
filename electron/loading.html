@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'" />
+    <title>PokeIdle Manager</title>
+    <style>
+      html, body { height: 100%; margin: 0; background: #171b1d; color: #e6edec; font: 15px/1.5 Inter, Roboto, "Segoe UI", sans-serif; }
+      body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; }
+      img { width: 72px; height: 72px; animation: spin 1.6s linear infinite; }
+      p { margin: 0; color: #93a3a1; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { img { animation: none; } }
+    </style>
+  </head>
+  <body>
+    <img src="assets/icon.png" alt="" />
+    <p>Iniciando o bot…</p>
+  </body>
+</html>

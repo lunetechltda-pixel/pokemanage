@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import asyncio
+from tasks import spawn
 import time
 from dataclasses import replace
 from typing import TYPE_CHECKING
@@ -179,7 +180,7 @@ def register_boss_routes(app: FastAPI, manager: "AccountManager", store: "Store"
         ids |= {b["entry"]["itemId"] for b in catalog if b["entry"] and b["entry"]["itemId"] is not None}
         for c in conns:                                    # o Raid muda pouco: pede de novo só a cada 5 s
             if c.can_send:
-                asyncio.create_task(c.boss.request_raid())
+                spawn(c.boss.request_raid(), f"raid:{c.acc.name}")
         raid_src = next((c for c in conns if c.boss.raid), None)
         return {"ts": now, "nextRotation": next_rotation_ms(now), "catalog": catalog, "raid": raid_view(raid_src),
                 "revive": _item(src, REVIVE_ID) if src else None,

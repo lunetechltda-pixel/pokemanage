@@ -64,3 +64,16 @@ def test_snapshot_carries_pass_state(env):  # noqa: F811
     conn.estado["passe"] = {"ultimo": 7, "degrau": 3, "total": 12, "vipAte": 0, "extra": "x"}
     snap = account_snapshot(conn)["pass"]
     assert snap["degrau"] == 3 and snap["total"] == 12 and "extra" not in snap
+
+
+@pytest.mark.parametrize("vip_until", [0, HOJE_MS + 10 * DIA_MS])
+def test_after_the_game_confirms_the_account_knows_today_is_taken(env, monkeypatch, vip_until):  # noqa: F811
+    """O jogo confirma o resgate mas não manda o estado novo: sem anotar, o bot pediria o mesmo dia de novo."""
+    _, conn, _, _ = env
+    monkeypatch.setattr(type(conn), "server_now_ms", lambda self: HOJE_MS)
+    ontem = dia_do_passe(HOJE_MS) - 1
+    conn.estado["passe"] = {"ultimo": ontem, "degrau": 1, "ultimoVip": ontem, "vipAte": vip_until}
+    assert conn.pass_status() == "ok"
+    conn._on_pass({"t": "passe", "resgate": {"degrau": 2, "premios": []}})
+    assert conn.pass_status() == "ja_resgatado"
+    assert conn.estado["passe"]["degrau"] == 2

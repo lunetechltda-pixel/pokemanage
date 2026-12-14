@@ -50,7 +50,9 @@ DEFAULT_POTION_RESTOCK_THRESHOLD = 10
 DEFAULT_POTION_RESTOCK_QTY = 100
 DEFAULT_BALL_RESTOCK_THRESHOLD = 10
 DEFAULT_BALL_RESTOCK_QTY = 100
-POTION_CHECK_INTERVAL_S = 5   # intervalo do check de reposição (Potion e Ball)
+DEFAULT_REVIVE_RESTOCK_THRESHOLD = 5
+DEFAULT_REVIVE_RESTOCK_MAX = 20
+POTION_CHECK_INTERVAL_S = 1   # intervalo do check de reposição (Potion, Revive e Ball)
 
 VALID_SCHEMES = {"http", "https", "socks5", "socks5h", "socks4"}
 
@@ -98,6 +100,11 @@ class AccountConfig:
     ball_id: int | None = None       # qual Ball repor; None = automation.ballIds do jogo
     ball_restock_threshold: int = DEFAULT_BALL_RESTOCK_THRESHOLD
     ball_restock_qty: int = DEFAULT_BALL_RESTOCK_QTY
+    potion_restock_max: int = 0      # estoque máximo (alvo) da poção; 0 = comprar sempre `qty`
+    ball_restock_max: int = 0
+    auto_revive_restock: bool = False  # reposição automática de Revives (gasta gold: começa desligada)
+    revive_restock_threshold: int = DEFAULT_REVIVE_RESTOCK_THRESHOLD
+    revive_restock_max: int = DEFAULT_REVIVE_RESTOCK_MAX
     pvp_auto: bool = False           # entra sozinho na fila do PVP ranqueado
     boss_revive: bool = False        # na luta de boss: compra 100 Revives quando zerar e liga o auto-revive
 
@@ -126,6 +133,11 @@ OPTION_DEFAULTS: dict = {
     "ball_id": None,
     "ball_restock_threshold": DEFAULT_BALL_RESTOCK_THRESHOLD,
     "ball_restock_qty": DEFAULT_BALL_RESTOCK_QTY,
+    "potion_restock_max": 0,
+    "ball_restock_max": 0,
+    "auto_revive_restock": False,
+    "revive_restock_threshold": DEFAULT_REVIVE_RESTOCK_THRESHOLD,
+    "revive_restock_max": DEFAULT_REVIVE_RESTOCK_MAX,
     "pvp_auto": False,
     "boss_revive": False,
 }
@@ -158,6 +170,11 @@ def build_account_config(d: dict) -> AccountConfig:
         ball_id=int(o["ball_id"]) if o["ball_id"] not in (None, "") else None,
         ball_restock_threshold=int(o["ball_restock_threshold"]),
         ball_restock_qty=int(o["ball_restock_qty"]),
+        potion_restock_max=int(o["potion_restock_max"] or 0),
+        ball_restock_max=int(o["ball_restock_max"] or 0),
+        auto_revive_restock=bool(o["auto_revive_restock"]),
+        revive_restock_threshold=int(o["revive_restock_threshold"]),
+        revive_restock_max=int(o["revive_restock_max"]),
         pvp_auto=bool(o["pvp_auto"]),
         boss_revive=bool(o["boss_revive"]),
     )

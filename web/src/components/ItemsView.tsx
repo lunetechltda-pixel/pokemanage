@@ -7,17 +7,19 @@ import { useAccountIds, useAccountsMap } from "@/lib/telemetry";
 import { useItemLabel } from "@/lib/lang";
 import { fmtShort } from "@/lib/utils";
 
-type Group = "potions" | "balls" | "stones" | "others";
+type Group = "potions" | "balls" | "stones" | "tokens" | "fragments" | "others";
 const GROUPS: { id: Group; label: string }[] = [
   { id: "potions", label: "Potions" },
   { id: "balls", label: "Balls" },
   { id: "stones", label: "Stones" },
+  { id: "tokens", label: "Tokens" },
+  { id: "fragments", label: "Fragmentos" },
 ];
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
-const groupOf = (category: string): Group =>
-  category === "ball" ? "balls" : category === "heal" || category === "revive" ? "potions" : category === "stone" ? "stones" : "others";
+const groupOf = (category: string, name = ""): Group =>
+  /token/i.test(name) ? "tokens" : category === "fragment" || /fragment/i.test(name) ? "fragments" : category === "ball" ? "balls" : category === "heal" || category === "revive" ? "potions" : category === "stone" ? "stones" : "others";
 
 interface PerAccount {
   id: string;
@@ -120,7 +122,7 @@ function ItemTile({ row, showAccounts, index, settled }: { row: Row; showAccount
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.12 } }}
             transition={{ duration: 0.2, ease: EASE }}
-            className="absolute inset-x-0 top-0 z-10 flex min-h-full flex-col justify-center gap-0.5 rounded-[9px] border border-edge bg-[#1d140b] px-1.5 py-1.5 text-left shadow-[0_8px_24px_-6px_rgba(0,0,0,.8)] sm:gap-1 sm:px-3"
+            className="absolute inset-x-0 top-0 z-10 flex min-h-full flex-col justify-center gap-0.5 rounded-[9px] border border-edge bg-[#191e20] px-1.5 py-1.5 text-left shadow-[0_8px_24px_-6px_rgba(0,0,0,.8)] sm:gap-1 sm:px-3"
           >
             <div className="hidden truncate text-[10px] font-semibold uppercase tracking-wide text-mute sm:block sm:text-xs">{row.name}</div>
             {sorted.map((p, i) => (
@@ -169,7 +171,7 @@ export function ItemsView({ account, valuation }: { account: string; valuation?:
       if (!a?.inventory) continue;
       for (const b of a.inventory.balls) if (b.qty > 0) add(`b${b.id}`, b.name, "balls", false, b.icon, b.qty, id);
       for (const i of a.inventory.items)
-        if (i.qty > 0) add(`i${i.id}`, L(i.name, i.id), groupOf(i.category ?? "loot"), !!i.rare, i.icon, i.qty, id);
+        if (i.qty > 0) add(`i${i.id}`, L(i.name, i.id), groupOf(i.category ?? "loot", i.name), !!i.rare, i.icon, i.qty, id);
     }
     for (const r of map.values()) if (r.key.startsWith("i")) r.unit = r.rare ? valuation?.items[r.key.slice(1)]?.gems : undefined;
     return [...map.values()];

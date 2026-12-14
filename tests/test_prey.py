@@ -1,0 +1,247 @@
+"""Prey (caça diária com bônus): ler as cartelas, rolar, escolher e caçar com prioridade sobre a estratégia."""
+import datetime as dt
+import asyncio
+import json
+
+import pytest
+
+from config import AccountConfig, Settings
+from connection import AccountConnection, State
+from hunt_control import HuntControl
+from prey import PreyError, PreyManager, day_key, roll_cost
+
+ACC = AccountConfig(index=1, nick="Ash", token="tok_" + "a" * 20, device_id="dev-12345678", proxy=None)
+SET = Settings("wss://x.example", frozenset({4001}), [])
+NOW_MS = 1_797_160_000_000        # um instante qualquer; o "dia" sai dele
+DAY = day_key(NOW_MS)
+HUNTS = [{"slug": "forte", "nome": "Forte", "nivel": 200, "especies": [{"pokeId": 25}]},
+         {"slug": "fraca", "nome": "Fraca", "nivel": 20, "especies": [{"pokeId": 25}, {"pokeId": 16}]},
+         {"slug": "outra", "nome": "Outra", "nivel": 10, "especies": [{"pokeId": 19}]}]
+
+
+class Game:
+    """Faz o papel do jogo: guarda o que o bot manda e responde como o servidor."""
+
+    def __init__(self, conn, answers=True):
+        self.conn, self.answers, self.sent = conn, answers, []
+
+    async def send(self, raw):
+        frame = json.loads(raw)
+        self.sent.append(frame)
+        if not self.answers:
+            return
+        cartelas = self.conn.estado["automation"]["prey"]["cartelas"]
+        if frame["t"] == "prey.roletar":
+            c = dict(cartelas[frame["cartela"]] or {"n": [0, 0, 0]})
+            c.update(lista=[25, 16, 19], bonus="dano", est=3, pk=None)
+            asyncio.get_running_loop().call_soon(
+                self.conn._dispatch, {"t": "preyRoletou", "cartela": frame["cartela"], "categoria": frame["categoria"], "c": c})
+        elif frame["t"] == "prey.escolher":
+            c = {**cartelas[frame["cartela"]], "pk": frame["pk"]}
+            asyncio.get_running_loop().call_soon(
+                self.conn._dispatch, {"t": "preyEscolheu", "cartela": frame["cartela"], "c": c})
+
+
+def make(store, cartela=None, *, level=100, answers=True, **estado):
+    conn = AccountConnection(ACC, SET)
+    conn.estado.update({"level": level, "gold": 5_000_000, "huntSlug": "outra", "noCentro": False,
+                        "automation": {"prey": {"dia": DAY, "cartelas": [cartela, None]}}})
+    conn.estado.update(estado)
+    conn.hunts.extend(HUNTS)
+    conn.market.clock_offset_ms = 0
+    conn.market.server_now_ms = lambda: NOW_MS
+    conn.control = HuntControl(conn, store)
+    conn.prey = PreyManager(conn, store, timeout_s=0.3)
+    game = Game(conn, answers)
+    conn.hunt._ws = game
+    conn.state = State.ONLINE
+    return conn, game
+
+
+def chosen(pk=25, **extra):
+    return {"lista": [25, 16, 19], "pk": pk, "bonus": "dano", "est": 3, "n": [0, 0, 0], **extra}
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+def test_the_day_turns_three_hours_before_midnight_utc():
+    # o cliente do jogo: chave = data UTC de (agora + 3 h)
+    assert day_key(0) == "1970-01-01"
+    assert day_key(21 * 3_600_000) == "1970-01-02"
+
+
+def test_reroll_cost_doubles_each_time():
+    assert [roll_cost(0), roll_cost(1), roll_cost(3)] == [1_000_000, 2_000_000, 8_000_000]
+
+
+def test_view_shows_the_card_the_hunt_and_the_reroll_prices(store):
+    conn, _ = make(store, chosen(n=[0, 2, 0]))
+    v = conn.prey.view()
+    assert v["day"] == DAY and v["unlocked"] == 1
+    card = v["cards"][0]
+    assert card["pk"] == 25 and card["bonus"] == "dano" and card["stars"] == 3 and card["value"] == 30
+    assert card["hunt"] == {"slug": "fraca", "name": "Fraca", "level": 20, "allowed": True}
+    assert card["rollCost"] == {"pokemon": 1_000_000, "bonus": 4_000_000, "estrelas": 1_000_000}
+    assert [o["id"] for o in card["options"]] == [25, 16, 19]
+
+
+def test_yesterdays_card_does_not_count(store):
+    conn, _ = make(store, chosen())
+    conn.estado["automation"]["prey"]["dia"] = "2000-01-01"
+    assert conn.prey.view()["cards"][0] is None
+
+
+def test_first_roll_is_free_and_updates_the_card(store):
+    conn, game = make(store)
+    run(conn.prey.roll(0, "tudo"))
+    assert game.sent == [{"t": "prey.roletar", "cartela": 0, "categoria": "tudo", "dia": DAY, "n": 0}]
+    assert conn.prey.view()["cards"][0]["bonus"] == "dano"
+
+
+def test_paid_reroll_sends_how_many_were_done_and_checks_the_gold(store):
+    conn, game = make(store, chosen(pk=None, n=[2, 0, 0]))
+    run(conn.prey.roll(0, "pokemon"))
+    assert game.sent[-1]["n"] == 2
+    conn.estado["gold"] = 100
+    with pytest.raises(PreyError, match="ouro"):
+        run(conn.prey.roll(0, "bonus"))
+    assert len(game.sent) == 1
+
+
+@pytest.mark.parametrize("card,category,message", [
+    (None, "bonus", "Role a cartela"), (chosen(), "tudo", "já foi rolada"), (chosen(), "cor", "inválido")])
+def test_invalid_rolls_are_refused_before_sending(store, card, category, message):
+    conn, game = make(store, card)
+    with pytest.raises(PreyError, match=message):
+        run(conn.prey.roll(0, category))
+    assert game.sent == []
+
+
+def test_the_second_card_needs_to_be_unlocked_in_the_game(store):
+    conn, _ = make(store)
+    with pytest.raises(PreyError, match="bloqueada"):
+        run(conn.prey.roll(1, "tudo"))
+
+
+def test_a_silent_game_is_reported(store):
+    conn, _ = make(store, answers=False)
+    with pytest.raises(PreyError, match="não respondeu"):
+        run(conn.prey.roll(0, "tudo"))
+
+
+def test_choosing_only_from_the_list(store):
+    conn, game = make(store, chosen(pk=None))
+    with pytest.raises(PreyError, match="lista"):
+        run(conn.prey.choose(0, 150))
+    run(conn.prey.choose(0, 16))
+    assert game.sent[-1] == {"t": "prey.escolher", "cartela": 0, "dia": DAY, "pk": 16}
+    assert conn.prey.view()["cards"][0]["pk"] == 16
+
+
+def test_hunting_the_prey_queues_its_hunt_and_holds_the_account(store):
+    conn, _ = make(store, chosen())
+    conn.prey.start(0, back=True)
+    assert conn.pending_hunt == "fraca" and conn.control.prey_on
+    assert conn.queue_hunt("outra") is False          # o perfil de estratégia não tira a conta da Prey
+    assert conn.prey.badge()["pk"] == 25
+
+
+def test_hunting_needs_a_chosen_pokemon_and_a_hunt_within_the_level(store):
+    conn, _ = make(store, chosen(pk=None))
+    with pytest.raises(PreyError, match="Escolha o Pokémon"):
+        conn.prey.start(0)
+    conn, _ = make(store, chosen(), level=5)
+    with pytest.raises(PreyError, match="nível"):
+        conn.prey.start(0)
+
+
+def test_if_something_takes_the_account_out_the_prey_hunt_is_asked_again(store):
+    conn, _ = make(store, chosen())
+    conn.prey.start(0)
+    conn.pending_hunt = None
+    conn.estado.update(huntSlug="outra")
+    conn.prey.tick()
+    assert conn.pending_hunt == "fraca"
+
+
+def test_when_the_prey_changes_the_account_goes_back_to_the_strategy(store):
+    conn, _ = make(store, chosen())
+    conn.prey.start(0, back=True)
+    conn.pending_hunt = None
+    conn.estado.update(huntSlug="fraca")
+    conn.estado["automation"]["prey"]["cartelas"][0] = chosen(pk=16)      # trocou a Prey no jogo
+    conn.prey.tick()
+    assert not conn.control.prey_on and conn.pending_hunt == "outra"      # a hunt de antes da Prey
+
+
+def test_without_the_return_option_it_follows_the_new_prey(store):
+    conn, _ = make(store, chosen())
+    conn.prey.start(0, back=False)
+    conn.pending_hunt = None
+    conn.estado.update(huntSlug="fraca")
+    conn.estado["automation"]["prey"]["cartelas"][0] = chosen(pk=19)
+    conn.prey.tick()
+    assert conn.control.prey_on and conn.pending_hunt == "outra"          # "outra" é a hunt do Pokémon 19
+
+
+def test_the_day_ending_concludes_the_prey(store):
+    conn, _ = make(store, chosen())
+    conn.prey.start(0, back=False)
+    conn.pending_hunt = None
+    conn.estado.update(huntSlug="fraca")
+    conn.estado["automation"]["prey"]["dia"] = "2000-01-01"
+    conn.prey.tick()
+    assert not conn.control.prey_on and conn.pending_hunt == "outra"
+
+
+def test_stopping_by_hand_returns_to_the_hunt_from_before(store):
+    conn, _ = make(store, chosen())
+    conn.prey.start(0)
+    conn.pending_hunt = None
+    conn.estado.update(huntSlug="fraca")
+    conn.prey.stop()
+    assert not conn.control.prey_on and conn.pending_hunt == "outra"
+
+
+def test_prey_hunting_works_with_the_hunt_profile_set_to_none_and_goes_idle_after(store):
+    conn, _ = make(store, chosen(), huntSlug=None, noCentro=True)
+    conn.control.set_off(True)
+    conn.prey.start(0)
+    assert conn.pending_hunt == "fraca" and conn.control.off       # o perfil segue "Nenhum"
+    conn.pending_hunt = None
+    conn.estado.update(huntSlug="fraca", noCentro=False)
+    conn.prey.stop()
+    assert conn.pending_hunt is None and conn.pending_center is True   # volta a ficar parada
+
+
+def test_asking_to_hunt_the_prey_ends_the_manual_pause(store):
+    conn, _ = make(store, chosen())
+    conn.on_surrender()
+    conn.prey.start(0)
+    assert not conn.control.paused and conn.pending_hunt == "fraca"
+
+
+def test_a_second_paid_reroll_is_refused_while_the_first_is_waiting(store):
+    conn, game = make(store, chosen(pk=None), answers=False)
+
+    async def twice():
+        first = asyncio.create_task(conn.prey.roll(0, "bonus"))
+        await asyncio.sleep(0)
+        with pytest.raises(PreyError, match="Aguarde"):
+            await conn.prey.roll(0, "bonus")
+        with pytest.raises(PreyError):
+            await first                         # o jogo não respondeu
+
+    run(twice())
+    assert len(game.sent) == 1
+
+
+def test_the_view_says_when_the_cards_of_the_day_change():
+    import prey as prey_module
+
+    noon = dt.datetime(2026, 12, 13, 12, 0, tzinfo=dt.timezone.utc).timestamp() * 1000
+    until = prey_module.next_reset_ms(noon)
+    assert dt.datetime.fromtimestamp(until / 1000, dt.timezone.utc) == dt.datetime(2026, 12, 13, 21, 0, tzinfo=dt.timezone.utc)
+    assert prey_module.day_key(until - 1) == "2026-12-13" and prey_module.day_key(until) == "2026-12-14"

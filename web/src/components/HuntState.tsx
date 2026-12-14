@@ -1,0 +1,90 @@
+/**
+ * A faixa de aviso do cartão. Ela tem sempre a mesma altura e mostra o que mais importa agora:
+ * pausa por desistência, Prey ativa, Pokémon Foco caído, conta no Centro, perfil "Nenhum" ou a hunt normal.
+ */
+import { Crosshair, PauseCircle, Shield, TriangleAlert } from "lucide-react";
+import { useState } from "react";
+import { Fit } from "@/components/Fit";
+import { bonusText, preyApi } from "@/lib/prey";
+import { useClockTick } from "@/lib/clock";
+import { serverNow } from "@/lib/telemetry";
+import type { AccountSnapshot } from "@/lib/types";
+
+function Countdown({ until }: { until: number }) {
+  useClockTick();
+  const s = Math.max(0, Math.ceil((until - serverNow()) / 1000));
+  const p = (n: number) => String(n).padStart(2, "0");
+  return <b className="tnum">{`${p(Math.floor(s / 60))}:${p(s % 60)}`}</b>;
+}
+
+const TONE = {
+  plain: "border-line bg-tile text-mute",
+  warn: "border-poke-yellow/60 bg-poke-yellow/10 text-poke-yellow",
+  danger: "border-poke-red/70 bg-poke-red/10 text-poke-red",
+  prey: "border-poke-gold bg-poke-gold text-void",
+};
+
+export function HuntState({ acc, huntName }: { acc: AccountSnapshot; huntName: string }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const act = async (action: () => Promise<unknown>, fail: string) => {
+    setBusy(true);
+    setError("");
+    try {
+      await action();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : fail);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  let tone: keyof typeof TONE = "plain";
+  let icon: React.ReactNode = <Crosshair className="size-4 shrink-0" aria-hidden />;
+  let title: React.ReactNode = <>Hunt do perfil: <b className="text-fg">{huntName}</b></>;
+  let detail: React.ReactNode = null;
+  let action: React.ReactNode = null;
+  const focus = acc.focus;
+  const button = (label: string, run: () => Promise<unknown>, fail: string) => (
+    <button type="button" className="btn shrink-0 !px-2.5 !py-1" disabled={busy} onClick={() => void act(run, fail)}>
+      {label}
+    </button>
+  );
+
+  if (acc.huntPauseUntil) {
+    tone = "warn";
+    icon = <PauseCircle className="size-4 shrink-0" aria-hidden />;
+    title = <>Pausa manual ativa: retomando hunt em <Countdown until={acc.huntPauseUntil} /></>;
+    action = button("Retomar Agora", () => preyApi.resumeHunt(acc.id), "Não consegui retomar.");
+  } else if (acc.prey) {
+    tone = "prey";
+    icon = <Crosshair className="size-5 shrink-0" aria-hidden />;
+    title = <b className="font-extrabold">MODO PREY ATIVO: Caçando {acc.prey.name} (Prioridade)</b>;
+    detail = bonusText(acc.prey.bonus, acc.prey.value);
+    action = button("Voltar ao normal", () => preyApi.stop(acc.id), "Não consegui sair da Prey.");
+  } else if (focus && (focus.state !== "idle" || (focus.inTeam && focus.hp <= 0))) {
+    tone = "danger";
+    icon = <Shield className="size-4 shrink-0" aria-hidden />;
+    title = <b>Pokémon Foco {focus.inTeam && focus.hp <= 0 ? "caído" : "em proteção"}: {focus.name}</b>;
+    detail = { idle: "", waiting: "esperando o Revive", going: "voltando ao Center", healing: "curando" }[focus.state];
+  } else if (acc.huntOff) {
+    title = <>Perfil de Hunt: <b className="text-fg">Nenhum</b></>;
+    detail = "A conta não caça nem compra consumíveis.";
+  } else if (acc.inCenter && acc.status === "online") {
+    tone = "warn";
+    icon = <TriangleAlert className="size-4 shrink-0" aria-hidden />;
+    title = <b>No Centro Pokémon</b>;
+    detail = "Volta sozinha para a hunt depois de curar.";
+  }
+
+  return (
+    <div role="status" className={`flex h-12 min-w-0 items-center gap-2 overflow-hidden rounded-xl border px-2.5 text-xs ${TONE[tone]}`} onPointerDown={(e) => e.stopPropagation()}>
+      {icon}
+      <span className="min-w-0 flex-1 leading-tight" title={error || undefined}>
+        <Fit>{title}</Fit>
+        {(detail || error) && <span className={`block truncate text-[11px] ${error ? "text-poke-red" : "opacity-80"}`}>{error || detail}</span>}
+      </span>
+      {action}
+    </div>
+  );
+}

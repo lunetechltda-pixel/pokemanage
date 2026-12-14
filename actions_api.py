@@ -15,6 +15,8 @@ from fastapi import FastAPI, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from anti_wipe import pokemon_view, team_of
+import drop_table
 from auth import Auth
 from connection import AccountConnection
 from game_data import BALL_NAMES
@@ -47,6 +49,14 @@ class AutomationIn(BaseModel):
     autoPotion: bool | None = None
     hpLimiar: float | None = Field(None, ge=0.05, le=0.95)
     autoRevive: bool | None = None
+    autoBallAteCapturar: bool | None = None   # "Lançar até capturar" (VIP no jogo)
+    autoBallSemParar: bool | None = None      # "Lançar sem parar" (VIP no jogo)
+    autoVoltarHunt: bool | None = None        # "Voltar à hunt ao morrer/resetar" (nativo do jogo)
+    reviveIds: list[Literal[205, 206]] | None = Field(None, min_length=1, max_length=2)  # Revive / Max Revive
+
+
+class AutoSellIn(BaseModel):
+    on: bool
 
 
 def hunt_catalog(conn: AccountConnection) -> list[dict]:
@@ -55,13 +65,16 @@ def hunt_catalog(conn: AccountConnection) -> list[dict]:
     for h in conn.hunts:
         if not isinstance(h, dict) or not h.get("slug"):
             continue
-        out.append({
+        entry = {
             "slug": h["slug"], "nome": h.get("nome") or h["slug"], "area": h.get("area") or "kanto",
             "nivel": h.get("nivel") or 0, "regiao": h.get("regiao"), "pixel": h.get("pixel"),
             "looktype": h.get("looktype"), "totalSpawns": h.get("totalSpawns") or 0,
             "especies": [{"pokeId": e.get("pokeId"), "nome": e.get("nome"), "pontos": e.get("pontos", 0)}
                          for e in h.get("especies") or [] if isinstance(e, dict)],
-        })
+        }
+        if (egg := drop_table.egg_fragment_drop(entry)):
+            entry["drops"] = [egg]
+        out.append(entry)
     return out
 
 
@@ -109,7 +122,7 @@ def merge_creatures(parts: list[dict], lab: dict | None = None) -> list[dict]:
             base = by_name.get(name.lower())
         if base is not None and (base.get("looktype") or 0) > 1:
             c["looktype"] = base["looktype"]
-    return creatures
+    return drop_table.apply_loot(creatures)
 
 
 def merge_catalog(parts: list[dict], lab: dict | None = None) -> dict:
@@ -146,15 +159,27 @@ async def load_catalog() -> dict | None:
 
 
 def compact_creatures(raw: dict) -> dict:
-    """creatures.json do jogo -> {pokeId: {n: nome, t: [tipos], l: [nomes de loot], lk: looktype}} (leve para o navegador)."""
+    """creatures.json do jogo -> {pokeId: {n: nome, t: [tipos], l: [drops], lk: looktype}} (leve para o navegador)."""
     out: dict[str, dict] = {}
     for c in raw.get("creatures", []):
         if not isinstance(c, dict) or c.get("pokeId") is None:
             continue
         types = [t for t in (c.get("type1"), c.get("type2")) if t]
-        loot = [l.get("name") for l in c.get("loot") or [] if isinstance(l, dict) and l.get("name")]
+        loot = [drop_table.view(l) for l in c.get("loot") or [] if isinstance(l, dict) and l.get("name")]
         out[str(c["pokeId"])] = {"n": c.get("name"), "t": types, "l": loot, "lk": c.get("looktype")}
     return out
+
+
+LEAD_WAIT_S = 3.0           # o jogo pede 3 s entre trocas enquanto o Pokémon atual ainda luta
+LEVEL_SLACK = 5             # o Pokémon pode passar o nível do treinador em até 5 (shared/pokemon-nivel-treinador.mjs)
+
+
+def can_use(trainer_level: int, pokemon: dict) -> bool:
+    return bool(pokemon.get("starter")) or (pokemon.get("level") or 0) <= trainer_level + LEVEL_SLACK
+
+
+class LeadIn(BaseModel):
+    pokemonId: int | str
 
 
 def register_action_routes(app: FastAPI, manager: "AccountManager", store: Store, auth: Auth) -> None:
@@ -163,6 +188,48 @@ def register_action_routes(app: FastAPI, manager: "AccountManager", store: Store
 
     def conn_of(acc_id: int) -> AccountConnection | None:
         return manager.get(acc_id)
+
+    lead_asked: dict[int, float] = {}
+
+    @app.get("/api/accounts/{acc_id}/team")
+    async def team(acc_id: int, request: Request, tok: str | None = Query(None, alias="token")):
+        """A equipe da conta, para trocar o líder pela foto do cartão."""
+        if (r := guard(request, tok)):
+            return r
+        conn = conn_of(acc_id)
+        if conn is None:
+            return JSONResponse({"error": "conta não encontrada ou desligada"}, status_code=404)
+        active, level = conn.estado.get("activeId"), int(conn.estado.get("level") or 0)
+        return {"team": [{**pokemon_view(p), "active": p.get("id") == active, "usable": can_use(level, p)}
+                         for p in team_of(conn.estado)]}
+
+    @app.post("/api/accounts/{acc_id}/lead")
+    async def lead(acc_id: int, body: LeadIn, request: Request, tok: str | None = Query(None, alias="token")):
+        """Troca o Pokémon líder (o `team.active` do jogo, com as mesmas recusas do cliente oficial)."""
+        if (r := guard(request, tok)):
+            return r
+        conn = conn_of(acc_id)
+        if conn is None:
+            return JSONResponse({"error": "conta não encontrada ou desligada"}, status_code=404)
+        if not conn.can_send:
+            return JSONResponse({"error": "A conta está offline."}, status_code=409)
+        level = int(conn.estado.get("level") or 0)
+        mons = team_of(conn.estado)
+        chosen = next((p for p in mons if p.get("id") == body.pokemonId), None)
+        if chosen is None:
+            return JSONResponse({"error": "Esse Pokémon não está na equipe."}, status_code=409)
+        if not can_use(level, chosen):
+            return JSONResponse({"error": f"O nível dele está alto demais para o seu treinador (nível {level})."},
+                                status_code=409)
+        current = next((p for p in mons if p.get("id") == conn.estado.get("activeId")), None)
+        if body.pokemonId != conn.estado.get("activeId"):
+            wait = LEAD_WAIT_S - (time.monotonic() - lead_asked.get(acc_id, float("-inf")))
+            if wait > 0 and current and (current.get("hp") or 0) > 0 and can_use(level, current):
+                return JSONResponse({"error": f"Espere {int(wait) + 1} segundo(s) para trocar de novo."},
+                                    status_code=429)
+            lead_asked[acc_id] = time.monotonic()
+        await conn.hunt._ws.send(json.dumps({"t": "team.active", "pokemonId": body.pokemonId}))
+        return {"ok": True}
 
     @app.get("/api/hunts")
     async def hunts(request: Request, tok: str | None = Query(None, alias="token"), account: str | None = None):
@@ -202,15 +269,19 @@ def register_action_routes(app: FastAPI, manager: "AccountManager", store: Store
         # Em combate o jogo recusa a troca: entra na fila e o bot troca sozinho quando a trava acabar.
         wait = conn.combat_lock_ms()
         if wait > 0:
-            conn.queue_hunt(body.slug)
+            conn.queue_hunt(body.slug, source="manual")
             return {"ok": True, "confirmed": False, "queued": True, "waitMs": wait, "slug": body.slug}
         conn.queue_hunt(None)  # um pedido novo sem trava substitui qualquer fila antiga
+        if conn.control is not None:
+            conn.control.manual()     # escolher na mão vale mais que "Nenhum", pausa e Prey
+        conn.pending_center = conn.center_hold = False
+        before = conn.hunt.session
         await conn.hunt.select_hunt(body.slug)
         # O envio não prova nada: quem confirma é o evento `hunt` do jogo (recusa em combate/nível não responde).
         for _ in range(int(HUNT_CONFIRM_TIMEOUT_S / 0.25)):
             await asyncio.sleep(0.25)
             s = conn.hunt.session
-            if s is not None and s.slug == body.slug:
+            if (s is not before and s is not None and s.slug == body.slug) or conn.hunt.hunting(body.slug):
                 return {"ok": True, "confirmed": True, "slug": body.slug}
         return {"ok": True, "confirmed": False, "slug": body.slug}
 
@@ -316,8 +387,44 @@ def register_action_routes(app: FastAPI, manager: "AccountManager", store: Store
             return JSONResponse({"error": "Nenhuma opção enviada."}, status_code=400)
         if not conn.can_send:
             return JSONResponse({"error": "A conta está offline."}, status_code=409)
+        # No jogo os dois modos de bola são exclusivos: ligar um desliga o outro.
+        if patch.get("autoBallAteCapturar"):
+            patch["autoBallSemParar"] = False
+        elif patch.get("autoBallSemParar"):
+            patch["autoBallAteCapturar"] = False
         await conn.set_automation(patch)
         return {"ok": True, "sent": sorted(patch)}
+
+    @app.post("/api/accounts/{acc_id}/auto-sell")
+    async def auto_sell(acc_id: int, body: AutoSellIn, request: Request,
+                        tok: str | None = Query(None, alias="token")):
+        """Venda automática do jogo (shop.autoVendaDepot): vende capturas comuns por coins."""
+        if (r := guard(request, tok)):
+            return r
+        conn = conn_of(acc_id)
+        if conn is None:
+            return JSONResponse({"error": "conta não encontrada ou desligada"}, status_code=404)
+        if not conn.can_send:
+            return JSONResponse({"error": "A conta está offline."}, status_code=409)
+        await conn.hunt._ws.send(json.dumps({"t": "shop.autoVendaDepot", "ativo": body.on}))
+        return {"ok": True}
+
+    @app.post("/api/accounts/{acc_id}/center")
+    async def go_center(acc_id: int, request: Request, tok: str | None = Query(None, alias="token")):
+        """Voltar ao Center (centro.ir). Durante o combate o jogo recusa: avisa em vez de enviar."""
+        if (r := guard(request, tok)):
+            return r
+        conn = conn_of(acc_id)
+        if conn is None:
+            return JSONResponse({"error": "conta não encontrada ou desligada"}, status_code=404)
+        if not conn.can_send:
+            return JSONResponse({"error": "A conta está offline."}, status_code=409)
+        wait = conn.combat_lock_ms()
+        if wait > 0:
+            return JSONResponse({"error": f"Em combate: aguarde {wait // 1000 + 1}s para voltar ao Center."}, status_code=409)
+        conn.center_hold = True
+        await conn.hunt.go_to_center()
+        return {"ok": True}
 
     @app.post("/api/accounts/{acc_id}/equip")
     async def equip(acc_id: int, body: EquipIn, request: Request, tok: str | None = Query(None, alias="token")):

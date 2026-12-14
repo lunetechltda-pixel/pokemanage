@@ -2,6 +2,8 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Identidade: ardósia escura, bordas de 1px e verde-água pastel no que age. Uma fonte só (Inter), com números
+   de largura fixa para não dançarem. Botões em pílula; só o que é editável fica elevado (bg-raised). */
 @layer base {
   html,
   body,
@@ -10,11 +12,15 @@
   }
   body {
     @apply bg-void font-sans text-base text-fg antialiased;
-    background-image:
-      radial-gradient(ellipse 60% 35% at 50% 0%, rgba(200, 146, 58, 0.16), transparent 70%),
-      radial-gradient(ellipse 80% 50% at 50% 100%, rgba(120, 70, 20, 0.12), transparent 70%);
-    background-attachment: fixed;
     padding-bottom: env(safe-area-inset-bottom);
+    /* um brilho verde-água atrás do topo, para o vidro da barra ter o que desfocar */
+    background-image: radial-gradient(38rem 9rem at 22% 0, rgba(46, 235, 200, 0.13), transparent 72%), radial-gradient(30rem 8rem at 82% 0, rgba(74, 139, 132, 0.22), transparent 72%);
+    background-repeat: no-repeat;
+  }
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.01em;
   }
   .tnum {
     font-variant-numeric: tabular-nums;
@@ -39,17 +45,16 @@
     -webkit-user-drag: none;
   }
   ::selection {
-    background: rgba(243, 192, 74, 0.35);
+    background: rgba(118,181,174, 0.35);
     color: #fff;
   }
   :focus-visible {
-    outline: 2px solid #f3c04a;
+    outline: 2px solid #76b5ae;
     outline-offset: 2px;
   }
-  /* Barras de rolagem no tema */
   * {
     scrollbar-width: thin;
-    scrollbar-color: #6b4a1c #16100a;
+    scrollbar-color: #3a4548 transparent;
   }
   select,
   input {
@@ -58,58 +63,136 @@
 }
 
 @layer components {
-  /* Cartão de conta: moldura dourada, fundo marrom escuro e brilho suave. */
   .card {
-    @apply relative border-2 border-edge text-fg;
-    border-radius: 16px;
-    background: linear-gradient(160deg, #2c1f12 0%, #1d140b 100%);
-    box-shadow:
-      0 0 0 1px rgba(0, 0, 0, 0.55),
-      0 10px 28px -8px rgba(0, 0, 0, 0.6),
-      0 0 26px -6px rgba(200, 146, 58, 0.22),
-      inset 0 1px 0 rgba(255, 220, 150, 0.12);
+    @apply relative border border-line bg-surface text-fg;
+    border-radius: 20px;
   }
   .dialog {
     @apply card;
+    box-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.7);
   }
   .tile {
     @apply border border-line bg-tile text-fg;
-    border-radius: 10px;
-    box-shadow: inset 0 1px 0 rgba(255, 220, 150, 0.04);
+    border-radius: 14px;
   }
   .tile-green {
-    @apply border-[#2f6b3a] text-poke-green;
-    background: linear-gradient(180deg, #1b3a22, #142b19);
+    @apply text-poke-green;
   }
   .tile-gold {
-    @apply border-[#7a5a1c] text-poke-gold;
-    background: linear-gradient(180deg, #38290f, #2a1e0b);
+    @apply text-fg;
   }
   .label {
     @apply text-sm font-medium leading-none text-mute;
   }
+  .section-title {
+    @apply text-xl font-semibold text-fg;
+  }
   .btn {
-    @apply inline-flex items-center justify-center gap-2 border border-line bg-tile px-2.5 py-1.5 text-xs font-semibold sm:px-3.5 sm:py-2 sm:text-sm text-fg transition-[background-color,border-color,color,transform] duration-200;
-    border-radius: 10px;
+    @apply inline-flex items-center justify-center gap-2 border border-line bg-raised px-3 py-1.5 text-xs font-medium sm:px-4 sm:py-2 sm:text-sm text-fg transition-[background-color,border-color,color] duration-150;
+    border-radius: 9999px;
   }
   .btn:hover {
-    @apply border-edge/70 bg-[#241a0f];
-  }
-  .btn:active {
-    transform: scale(0.97);
+    border-color: #4a5a5c;
+    background: #2d3639;
   }
   .btn[data-active="true"] {
-    @apply border-edge bg-[#3a2a12] text-poke-gold;
+    @apply border-edge text-poke-gold;
   }
   .btn:disabled {
-    @apply opacity-40;
+    @apply cursor-not-allowed opacity-40;
+  }
+  .btn-primary,
+  .btn-open {
+    @apply btn border-teal-mid bg-teal-deep font-semibold text-fg;
+  }
+  .btn-primary:hover,
+  .btn-open:hover {
+    @apply border-teal-soft;
+    background: #376f6a;
+  }
+  /* Janela do navegador aberta: vermelho suave, para lembrar de devolver a conta ao bot. */
+  /* barra de cima: vidro fosco em forma de pílula, com um brilho fino na borda de cima */
+  .glass-bar {
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 999px;
+    background: rgba(15, 18, 20, 0.94);      /* opaco em vez de vidro fosco: desfocar a cada quadro pesava */
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 8px 24px rgba(0, 0, 0, 0.22);
+  }
+  /* entrada de uma tela: só opacidade (sem filtro nem transformação, que prenderiam janelas flutuantes) */
+  .screen-in {
+    animation: screen-in 0.14s ease-out;
+  }
+  @keyframes screen-in {
+    from { opacity: 0.3; }
+    to { opacity: 1; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .screen-in { animation: none; }
+  }
+  /* a cópia colorida do SlidePill, recortada por clip-path */
+  .slide-pill {
+    background: linear-gradient(180deg, #2eebc8, #1fa98a);
+    color: #0f1214;
+    clip-path: inset(0 100% 0 0);
+  }
+  .slide-pill > span {
+    color: inherit;
+  }
+
+  /* excluir: pílula vermelho-vinho */
+  .btn-delete {
+    @apply inline-flex shrink-0 items-center justify-center gap-2 px-3 py-1.5 text-xs font-semibold text-white transition-[filter] duration-150 sm:px-4 sm:py-2 sm:text-sm;
+    border-radius: 9999px;
+    background: linear-gradient(135deg, #b8324f, #7a1c32);
+  }
+  .btn-delete:hover:not(:disabled) {
+    filter: brightness(1.15);
+  }
+  .btn-delete:disabled:not([aria-label]) {
+    @apply cursor-not-allowed opacity-50;
+  }
+  /* anel de progresso enquanto a exclusão termina */
+  .bin-ring circle {
+    stroke-dashoffset: 94.25;
+    transform-origin: 50% 50%;
+    animation: bin-fill 0.9s ease-out forwards, bin-spin 1.1s linear infinite;
+  }
+  @keyframes bin-fill {
+    to {
+      stroke-dashoffset: 26;
+    }
+  }
+  @keyframes bin-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  /* botão redondo só com ícone */
+  .icon-btn {
+    @apply inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-line bg-tile text-mute transition-colors hover:border-edge hover:text-fg;
+  }
+  .btn-close {
+    @apply btn font-semibold text-white;
+    border-color: #b85c5c;
+    background: #9e4747;
+  }
+  .btn-close:hover {
+    border-color: #cf7a7a;
+    background: #b85c5c;
   }
   .field {
-    @apply h-9 border border-line bg-tile px-3 text-sm sm:h-10 text-fg outline-none transition-colors duration-200;
-    border-radius: 10px;
+    @apply h-9 border border-line bg-raised px-3 text-sm sm:h-10 text-fg outline-none transition-colors duration-150;
+    border-radius: 12px;
+  }
+  .field:hover:not(:disabled) {
+    border-color: #4a5a5c;
   }
   .field:focus {
     @apply border-edge;
+  }
+  .field:disabled {
+    @apply opacity-50;
   }
   .field::placeholder {
     @apply text-mute/60;
@@ -205,7 +288,7 @@
   border-radius: 3px; -webkit-tap-highlight-color: transparent;
 }
 .cm .cm-pk:hover { text-decoration-style: solid; filter: brightness(1.2); }
-.cm .cm-pk:focus-visible { outline: 2px solid #f3c04a; outline-offset: 1px; }
+.cm .cm-pk:focus-visible { outline: 2px solid #76b5ae; outline-offset: 1px; }
 .cm .cm-pk-ad { font-weight: inherit; text-align: left; }
 
 /* Mercado no celular: alvos de toque de pelo menos 40px (só em tela de toque, só nesta aba). */
@@ -279,3 +362,16 @@
 .selo.t3 { --selo: #1fa5f5; --selo-luz: #b6e6ff; --selo-esc: #0a5496; --selo-glint: #ffffff4d; }
 .selo.t4 { --selo: #be66ff; --selo-luz: #ebcaff; --selo-esc: #5c13a8; --selo-glint: #ffffff66; --selo-halo: 0 0 7px #be66ff99; }
 .selo.t5 { --selo: #ffc02e; --selo-luz: #fff0b4; --selo-esc: #7d5313; --selo-glint: #fffdf0a6; --selo-halo: 0 0 7px #ffc02e66; }
+
+/* Nota de dinheiro com asas (botão de apoio): ao passar o mouse ou focar, ela flutua e as asas batem. */
+.wing-fly { overflow: visible; }
+.wing-fly .wing { transform-box: view-box; }
+.wing-host:hover .wing-fly .bill, .wing-host:focus-visible .wing-fly .bill { animation: wing-bob 1.1s ease-in-out infinite; }
+.wing-host:hover .wing-fly .wing-l, .wing-host:focus-visible .wing-fly .wing-l { animation: wing-flap-l .34s ease-in-out infinite alternate; }
+.wing-host:hover .wing-fly .wing-r, .wing-host:focus-visible .wing-fly .wing-r { animation: wing-flap-r .34s ease-in-out infinite alternate; }
+@keyframes wing-bob { 0%, 100% { transform: translateY(1px); } 50% { transform: translateY(-3px); } }
+@keyframes wing-flap-l { from { transform: rotate(10deg); } to { transform: rotate(-24deg) translateY(-2px); } }
+@keyframes wing-flap-r { from { transform: rotate(-10deg); } to { transform: rotate(24deg) translateY(-2px); } }
+@media (prefers-reduced-motion: reduce) {
+  .wing-host:hover .wing-fly .bill, .wing-host:hover .wing-fly .wing, .wing-host:focus-visible .wing-fly .bill, .wing-host:focus-visible .wing-fly .wing { animation: none; }
+}

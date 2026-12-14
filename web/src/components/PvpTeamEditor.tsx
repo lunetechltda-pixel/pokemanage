@@ -232,7 +232,7 @@ export function PvpTeamEditor({ account, nick, levelMin, onClose, onSaved }: { a
   const vagas = TEAM_MAX - ids.length;
 
   return (
-    <motion.div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-0 backdrop-blur-sm sm:p-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} role="presentation">
+    <motion.div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-0 sm:p-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} role="presentation">
       <motion.div
         role="dialog"
         aria-modal="true"
@@ -290,7 +290,7 @@ export function PvpTeamEditor({ account, nick, levelMin, onClose, onSaved }: { a
           </div>
 
           <div className={`${view === "list" ? "flex" : "hidden"} min-w-0 flex-col gap-2 lg:flex lg:min-h-0`}>
-            <div className="sticky top-[-0.75rem] z-10 -mx-3 -mt-3 space-y-2 bg-[#1a1109] px-3 pb-2 pt-3 sm:-mx-4 sm:-mt-4 sm:px-4 sm:pt-4 lg:static lg:m-0 lg:bg-transparent lg:p-0">
+            <div className="sticky top-[-0.75rem] z-10 -mx-3 -mt-3 space-y-2 bg-[#0f1a19] px-3 pb-2 pt-3 sm:-mx-4 sm:-mt-4 sm:px-4 sm:pt-4 lg:static lg:m-0 lg:bg-transparent lg:p-0">
               <div className="flex items-center gap-2">
                 <label className="relative min-w-0 flex-1">
                   <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-mute" aria-hidden />
@@ -333,7 +333,7 @@ export function PvpTeamEditor({ account, nick, levelMin, onClose, onSaved }: { a
                 <span className={full ? "font-bold text-poke-gold" : ""}>{full ? "Equipe completa" : `${vagas} vaga${vagas > 1 ? "s" : ""}`}</span>
               </div>
             </div>
-            <div className="rounded-xl border border-line bg-[#16100a]/60 p-2 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+            <div className="rounded-xl border border-line bg-[#191e20]/60 p-2 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
               <div className="grid grid-cols-1 gap-2 min-[560px]:grid-cols-2 lg:min-[560px]:grid-cols-1 2xl:grid-cols-2">
                 {items.map((r) => <RosterCard key={r.id} r={{ ...r, inTeam: ids.includes(r.id) ? true : r.inTeam }} picked={ids.includes(r.id)} onToggle={() => toggle(r.id)} onInfo={() => setSheet(r.id)} />)}
               </div>
@@ -344,7 +344,7 @@ export function PvpTeamEditor({ account, nick, levelMin, onClose, onSaved }: { a
           </div>
         </div>
 
-        <footer className="border-t border-line bg-[#1a1109] px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:px-4">
+        <footer className="border-t border-line bg-[#0f1a19] px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:px-4">
           {/* celular: só o essencial; o resto fica na aba Tabuleiro */}
           <div className="flex items-center gap-2 lg:hidden">
             <div className="min-w-0 flex-1 leading-tight">

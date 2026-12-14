@@ -1,14 +1,11 @@
-import { useEffect, useState } from "react";
 import { useLink } from "@/lib/telemetry";
-import { everyWhileVisible } from "@/lib/visible";
+import { useClockTick } from "@/lib/clock";
 
 /** Saúde do link com a VPS: Ao vivo (<5s) / Atrasado (≤15s) / Sem dados / Reconectando. */
 export function ConnectionIndicator() {
   const link = useLink();
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    return everyWhileVisible(() => setNow(Date.now()), 1000);
-  }, []);
+  useClockTick();
+  const now = Date.now();
 
   const age = link.lastMessageAt ? (now - link.lastMessageAt) / 1000 : null;
   let dot = "bg-poke-green";

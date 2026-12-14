@@ -21,7 +21,7 @@ import {
   type PvpMatch,
 } from "@/lib/pvp";
 import { serverNow } from "@/lib/telemetry";
-import { everyWhileVisible } from "@/lib/visible";
+import { useClockTick } from "@/lib/clock";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 const pt = new Intl.NumberFormat("pt-BR");
@@ -29,11 +29,7 @@ const VIOLET = "#b66bff";
 
 /** Relógio de 1 s para as contagens (tempo na fila, espera entre partidas). */
 function useTick(active: boolean) {
-  const [, set] = useState(0);
-  useEffect(() => {
-    if (!active) return;
-    return everyWhileVisible(() => set((n) => n + 1), 1000);
-  }, [active]);
+  useClockTick(active);
 }
 
 function Switch({ on, onChange, disabled, label }: { on: boolean; onChange: (v: boolean) => void; disabled?: boolean; label: string }) {
@@ -46,11 +42,11 @@ function Switch({ on, onChange, disabled, label }: { on: boolean; onChange: (v: 
       disabled={disabled}
       onClick={() => onChange(!on)}
       className="relative h-6 w-11 shrink-0 rounded-full border transition-colors duration-200 disabled:opacity-40"
-      style={{ borderColor: on ? VIOLET : "#3b2b17", background: on ? "rgba(182,107,255,.35)" : "#16100a" }}
+      style={{ borderColor: on ? VIOLET : "#2d3639", background: on ? "rgba(182,107,255,.35)" : "#191e20" }}
     >
       <span
         className="absolute left-0.5 top-0.5 size-4 rounded-full transition-transform duration-200"
-        style={{ background: on ? VIOLET : "#b39a6e", transform: on ? "translateX(20px)" : "none" }}
+        style={{ background: on ? VIOLET : "#93a3a1", transform: on ? "translateX(20px)" : "none" }}
       />
     </button>
   );
@@ -58,7 +54,7 @@ function Switch({ on, onChange, disabled, label }: { on: boolean; onChange: (v: 
 
 function Emblem({ tier, size }: { tier: string; size: number }) {
   const [broken, setBroken] = useState(false);
-  const color = TIER_COLOR[tier] ?? "#b39a6e";
+  const color = TIER_COLOR[tier] ?? "#93a3a1";
   return (
     <span
       className="flex shrink-0 items-center justify-center rounded-full border-2"
@@ -79,7 +75,7 @@ function Chip({ match }: { match: PvpMatch }) {
     <span
       title={`${match.won ? "Vitória" : "Derrota"} contra ${match.opponent}`}
       className="tnum inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs font-bold"
-      style={{ borderColor: match.won ? "#2f6b3a" : "#7a3030", color: match.won ? "#6fd47c" : "#ef6b5b", background: match.won ? "#142b19" : "#2a1212" }}
+      style={{ borderColor: match.won ? "#47573f" : "#7a3030", color: match.won ? "#a3c99a" : "#d98080", background: match.won ? "#1f241c" : "#2a1212" }}
     >
       {match.won ? "V" : "D"}
       <span className="font-semibold opacity-80">{up ? "+" : ""}{match.delta}</span>
@@ -113,7 +109,7 @@ function RankBlock({ a }: { a: PvpAccount }) {
   const placing = r.partidas < PLACEMENT_MATCHES;
   const total = r.vitorias + r.derrotas;
   const rate = total ? Math.round((r.vitorias / total) * 100) : 0;
-  const color = TIER_COLOR[r.tierId] ?? "#b39a6e";
+  const color = TIER_COLOR[r.tierId] ?? "#93a3a1";
   const pct = placing ? (r.partidas / PLACEMENT_MATCHES) * 100 : r.progresso == null ? 100 : Math.round(r.progresso * 100);
   return (
     <div className="flex items-center gap-3">

@@ -34,21 +34,18 @@ import {
 } from "@/lib/pvpRewards";
 import { useScrollLock } from "@/lib/scrollLock";
 import { PLACEMENT_MATCHES, rankIcon, TIER_COLOR, TIER_NAME, type PvpAccount } from "@/lib/pvp";
+import { useClockTick } from "@/lib/clock";
 import { everyWhileVisible } from "@/lib/visible";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 const nf = new Intl.NumberFormat("pt-BR");
 const VIOLET = "#b66bff";
-const GOLD = "#f3c04a";
+const GOLD = "#76b5ae";
 
 /** Relógio de 1 s só enquanto alguém precisa dele. */
 function useClock(kind: ClockKind): Clock {
-  const [c, set] = useState(() => clockOf(kind));
-  useEffect(() => {
-    set(clockOf(kind));
-    return everyWhileVisible(() => set(clockOf(kind)), 1000);
-  }, [kind]);
-  return c;
+  useClockTick();
+  return clockOf(kind);
 }
 
 // ------------------------------------------------------------------ botões com contador
@@ -115,7 +112,7 @@ function Sheet({ title, icon, onClose, children, extra }: { title: string; icon:
   }, [onClose]);
   return createPortal(
     <motion.div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-0 backdrop-blur-sm sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-0 sm:p-4"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
@@ -542,7 +539,7 @@ function MyLine({ d, minMatches, minDays, prizeOf }: { d: MonthlyTop; minMatches
   else if (missing > 0 && (eu.motivo === "partidas" || valid > 0)) [text, tone] = [`Faltam ${missing} ${missing === 1 ? "partida válida" : "partidas válidas"} para entrar na disputa.`, "wait"];
   else if (!(Number(eu.pontos) > 0)) [text, tone] = ["Ganhe partidas ranqueadas para somar pontos no mês.", "out"];
   else [text, tone] = ["Fora das 2.000 vagas por enquanto: cada vitória conta.", "wait"];
-  const color = tone === "ok" ? "#6fd47c" : tone === "wait" ? GOLD : "#b39a6e";
+  const color = tone === "ok" ? "#a3c99a" : tone === "wait" ? GOLD : "#93a3a1";
   return (
     <section className="mt-3 rounded-xl border-2 bg-tile p-3" style={{ borderColor: `${color}88` }} aria-label="Sua posição no mês">
       <div className="grid grid-cols-3 gap-2 text-center sm:text-left">
@@ -550,7 +547,7 @@ function MyLine({ d, minMatches, minDays, prizeOf }: { d: MonthlyTop; minMatches
         <div><small className="block text-[11px] uppercase tracking-wide text-mute">Seus pontos</small><b className="tnum text-lg">{nf.format(eu.pontos ?? 0)}</b></div>
         <div>
           <small className="block text-[11px] uppercase tracking-wide text-mute">Válidas (mín. {minMatches})</small>
-          <b className="tnum text-lg">{nf.format(valid)}{missing > 0 ? <span className="text-sm text-mute">/{minMatches}</span> : <span style={{ color: "#6fd47c" }}> ✓</span>}</b>
+          <b className="tnum text-lg">{nf.format(valid)}{missing > 0 ? <span className="text-sm text-mute">/{minMatches}</span> : <span style={{ color: "#a3c99a" }}> ✓</span>}</b>
         </div>
       </div>
       <span className="mt-2 block h-1.5 overflow-hidden rounded-full bg-black/40" aria-hidden>

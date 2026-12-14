@@ -66,7 +66,7 @@ def _num(v, default=0):
     return v if isinstance(v, (int, float)) and not isinstance(v, bool) else default
 
 
-REVIVE_ID = 205              # Revive (600 gold); o Max Revive (206) custa 2.500: o mais barato é sempre o 205
+REVIVE_ID = 205              # Revive (600 gold); o Max Revive (206) custa 5.000: o mais barato é sempre o 205
 REVIVE_BATCH = 100           # compra de 100 em 100 quando o estoque zera
 REVIVE_RETRY_S = 30.0        # não repete a compra/ativação antes disso (ex.: gold insuficiente)
 TOKEN_ID = 70000             # Bronze Boss Token
@@ -465,7 +465,7 @@ class BossManager:
 
     async def _return_to_hunt(self, slug) -> None:
         c = self.conn
-        if c is None or not slug or not c.can_send:
+        if c is None or not slug or not c.can_send or not getattr(c, "may_hunt", lambda: True)():
             return
         for _ in range(2):
             if self.estado.get("huntSlug") == slug and not self.estado.get("noCentro"):

@@ -10,7 +10,7 @@ function banner(text: string) {
   const el = document.createElement("div");
   el.setAttribute("role", "alert");
   el.style.cssText =
-    "position:fixed;left:8px;right:8px;bottom:8px;z-index:99999;padding:10px 12px;border-radius:10px;background:#3a1212;color:#ffd9d2;border:1px solid #ef6b5b;font:12px/1.4 system-ui,sans-serif;cursor:pointer;white-space:pre-wrap;word-break:break-word;max-height:40vh;overflow:auto";
+    "position:fixed;left:8px;right:8px;bottom:8px;z-index:99999;padding:10px 12px;border-radius:10px;background:#3a1212;color:#ffd9d2;border:1px solid #d98080;font:12px/1.4 system-ui,sans-serif;cursor:pointer;white-space:pre-wrap;word-break:break-word;max-height:40vh;overflow:auto";
   el.textContent = `Erro na página (toque para fechar):\n${text}`;
   el.onclick = () => {
     el.remove();

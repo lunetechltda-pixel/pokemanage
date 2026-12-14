@@ -16,6 +16,7 @@ from battle_pass import passe_publico
 from maps import REGION_LABELS, region_of_hunt
 from session_stats import hunt_is_outland
 from sprite_outfit import look_of
+from xp_bonus import compute as xp_bonus_of
 
 import asyncio
 import json
@@ -25,12 +26,13 @@ from typing import TYPE_CHECKING, Callable
 
 from fastapi import FastAPI, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 import config
+import game_window
 from connection import State
 from game_data import ball_name, item_meta
-from item_labels import display_name, is_zmove_item, item_icon_path, item_name
+from item_labels import display_name, is_retired, is_zmove_item, item_icon_path, item_name
 
 if TYPE_CHECKING:
     from connection import AccountConnection
@@ -39,6 +41,7 @@ _STATUS = {
     State.ONLINE: "online",
     State.PAUSED_COOLDOWN: "paused_cooldown",
     State.BLOCKED: "blocked",
+    State.BROWSER: "online",   # aberta numa janela do navegador: o painel segue mostrando XP e ouro (lidos da janela)
 }  # o resto (DISCONNECTED/CONNECTING/AUTHENTICATING) -> "offline"
 
 
@@ -87,6 +90,8 @@ def item_rows(c: "AccountConnection") -> list[dict]:
             cat, rare = item_meta(iid)
             icon = item_icon_path(iid)
         name = PT_NAMES.get(iid, display_name(name))
+        if is_retired(name):
+            continue
         if is_zmove_item(iid):
             rare = True
         if cat in NOT_RARE_CATEGORIES:  # pedras e poções não contam como raros, mesmo que o jogo marque
@@ -200,6 +205,7 @@ def account_snapshot(c: "AccountConnection") -> dict:
     summary = inv.pokemon_summary()
     slug = s.slug if s else est.get("huntSlug")
     outland = hunt_is_outland(c.hunts, slug)
+    rates = s.stable_rates() if s else None
     return {
         "id": f"acc{c.acc.index}",
         "nick": c.acc.nick,
@@ -208,6 +214,12 @@ def account_snapshot(c: "AccountConnection") -> dict:
         "state": c.state.value,  # estado detalhado, p/ debug
         "blocked": c.block,      # {kind, detail} quando o jogo recusou a conta
         "lastReason": c.last_reason,
+        "reconnect": c.reconnect_notice(),   # {text, since, until}: aviso de queda e reconexão automática (30 s)
+        "browserOpen": game_window.is_open(c.acc.index),     # janela do jogo aberta no computador
+        "supplyAlert": c.shop.alert,                          # falta de ouro/recusa na reposição
+        "pokedex": c.pokedex.card() if getattr(c, "pokedex", None) is not None else None,
+        "bestiary": c.bestiary.card() if getattr(c, "bestiary", None) is not None else None,
+        "activities": c.activities.card() if getattr(c, "activities", None) is not None else None,
         "pokemon": {
             "name": pk.get("nome", "?"),
             "hp": pk.get("hp", 0),
@@ -217,11 +229,13 @@ def account_snapshot(c: "AccountConnection") -> dict:
             "looktype": look_of(pk),
             "shiny": bool(pk.get("shiny")),
         } if pk else None,
-        "xpPerHour": round(s.xp_por_hora) if s else 0,
-        "goldPerHour": round(s.gold_por_hora) if s else 0,
+        "xpPerHour": round(rates[0]) if rates else 0,
+        "goldPerHour": round(rates[1]) if rates else 0,
+        "ratesReady": rates is not None,     # False no 1º minuto da hunt: o painel mostra "medindo"
         "xp": {"atual": est.get("xp"), "nivel": est.get("xpNivel"), "proximo": est.get("xpProximo")},
         "hunt": {"slug": s.slug, "kills": s.kills, "minutes": round(s.elapsed_h * 60, 1)} if s else None,
         "vip": (est.get("loja") or {}).get("vipAte", 0) > (est.get("servidorAgora") or 0),
+        "xpBonus": xp_bonus_of(est, c.market.server_now_ms()),     # a tag do cartão: só o bônus em %, nunca o XP/h
         "huntName": s.nome if s else None,
         "map": _map_info(c, slug),
         "pass": passe_publico(est.get("passe")),
@@ -231,20 +245,45 @@ def account_snapshot(c: "AccountConnection") -> dict:
         "session": {
             "startedAt": int(c.session_started * 1000) if c.session_started else None,
             "items": dict(c.session_items.gained),
+            "drops": [{**d, "icon": _abs(d["icon"])} for d in c.drops.rows()],
             "shinies": {"seen": c.shinies.seen, "captured": c.shinies.captured},
             "outland": outland,   # o painel mostra shinies fora de Outland e itens raros em Outland
         },
         "equipped": equipped_rows(c),
         "route": c.route.status() if c.route is not None else None,
         "automation": _automation_public(est.get("automation")),
+        "autoEvolve": c.autoevo.card()["on"] if getattr(c, "autoevo", None) is not None else False,
+        "focus": c.antiwipe.card() if getattr(c, "antiwipe", None) is not None else None,
+        "huntMode": c.huntmode.config()["mode"] if getattr(c, "huntmode", None) is not None else "off",
+        "huntRev": c.huntmode.rev if getattr(c, "huntmode", None) is not None else 0,   # muda a cada troca de modo
+        "huntStatus": c.huntmode.status() if getattr(c, "huntmode", None) is not None else None,
+        "tower": _tower_public(getattr(c, "towerraid", None)),
+        "restock": {
+            "potion": {"on": bool(c.acc.auto_potion), "min": c.acc.potion_restock_threshold, "qty": c.acc.potion_restock_qty,
+                       "max": c.acc.potion_restock_max},
+            "ball": {"on": bool(c.acc.auto_ball_restock), "min": c.acc.ball_restock_threshold, "qty": c.acc.ball_restock_qty,
+                     "max": c.acc.ball_restock_max},
+            "revive": {"on": bool(c.acc.auto_revive_restock), "min": c.acc.revive_restock_threshold, "qty": c.acc.revive_restock_max,
+                       "max": c.acc.revive_restock_max},
+        },
         "returnToHunt": bool(c.return_to_hunt and c.return_to_hunt.enabled()),
+        # Perfil de Hunt "Nenhum", pausa por desistência (hora em que acaba, ms) e a Prey que está sendo caçada.
+        "huntOff": bool(c.control and c.control.off),
+        "sellAlerts": c.autosell.sell_alerts() if getattr(c, "autosell", None) is not None else [],
+        "huntPauseUntil": c.control.pause_until_ms() if c.control else None,
+        "inCenter": bool(est.get("noCentro")),                # parado no Centro Pokémon: não caça nada
+        "prey": c.prey.badge() if getattr(c, "prey", None) is not None else None,
         "gold": est.get("gold") or 0,
         "gems": est.get("orbs") or 0,
         "diamonds": est.get("diamonds") or 0,
         "potions": _count(est.get("items"), set(POTION_NAMES)),
         "balls": _count(est.get("balls")),
         "captured": {
-            "session": c.balls.caught,
+            "session": c.captures.counts()["total"],
+            "p4": c.captures.counts()["p4"],
+            "good": c.captures.counts()["good"],          # nota acima de 4
+            "p5": c.captures.counts()["p5"],
+            "top": c.captures.counts()["top"],            # nota máxima (8,5 ou mais)
             "failed": c.balls.failed,
             "total": summary["total"],
             "shiny": summary["shiny"],
@@ -257,13 +296,25 @@ def account_snapshot(c: "AccountConnection") -> dict:
     }
 
 
+def _tower_public(tower) -> dict | None:
+    """A próxima Torre da conta, para o card."""
+    if tower is None:
+        return None
+    return {**tower.schedule(), "target": tower.config()["target"]}
+
+
 def _automation_public(auto) -> dict:
-    """Só as opções do jogo que o painel edita (poção por HP e Revive)."""
+    """Só as opções do jogo que o painel edita (poção por HP, Revive, modos de bola, voltar à hunt, venda)."""
     auto = auto if isinstance(auto, dict) else {}
     hp = auto.get("hpLimiar")
     return {"autoPotion": bool(auto.get("autoPotion")),
             "hpLimiar": float(hp) if isinstance(hp, (int, float)) else None,
-            "autoRevive": bool(auto.get("autoRevive"))}
+            "autoRevive": bool(auto.get("autoRevive")),
+            "autoBallAteCapturar": bool(auto.get("autoBallAteCapturar")),
+            "autoBallSemParar": bool(auto.get("autoBallSemParar")),
+            "autoVoltarHunt": bool(auto.get("autoVoltarHunt")),
+            "autoVendaDepot": auto.get("autoVendaDepot") is True,
+            "reviveIds": [i for i in (auto.get("reviveIds") or []) if i in (205, 206)]}
 
 
 def build_snapshot(conns: "list[AccountConnection]") -> dict:
@@ -310,6 +361,12 @@ _SECURITY_HEADERS = {
 HUNT_HUB = "https://pokeidleguide.io"
 _WORKER_CSP = f"default-src 'none'; script-src {HUNT_HUB}; connect-src {HUNT_HUB}"
 _WORKER_PATH = "/hunt-worker.js"
+# Substitui o service worker no app: apaga o cache antigo e se desinstala.
+_SW_OFF = """self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (e) => e.waitUntil(
+  caches.keys().then((k) => Promise.all(k.map((n) => caches.delete(n)))).then(() => self.registration.unregister())
+));
+"""
 
 
 def _ws_origin_ok(ws: WebSocket) -> bool:
@@ -329,6 +386,7 @@ def create_app(
     manager=None,
     store=None,
     updater=None,
+    core=None,
 ) -> FastAPI:
     """`conns` pode ser uma lista fixa ou uma função (contas mudam em tempo de execução).
     `auth` (auth.Auth) protege tudo. Com `manager` e `store`, registra as rotas de gestão (admin_api.py)."""
@@ -344,6 +402,8 @@ def create_app(
             resp.headers["Content-Security-Policy"] = _WORKER_CSP
         if request.url.path.startswith("/api/"):
             resp.headers.setdefault("Cache-Control", "no-store")
+        elif os.getenv("POKEIDLE_DESKTOP") == "1" and not request.url.path.startswith("/assets/"):
+            resp.headers["Cache-Control"] = "no-cache"          # confere se o arquivo mudou antes de usar
         return resp
     if cors_origins:
         app.add_middleware(CORSMiddleware, allow_origins=cors_origins,
@@ -478,6 +538,28 @@ def create_app(
         register_action_routes(app, manager, store, auth)
         from routes_api import register_route_routes
         register_route_routes(app, manager, store, auth)
+        from focus_api import register_focus_routes
+        register_focus_routes(app, manager, store, auth)
+        from evolve_api import register_evolve_routes
+        register_evolve_routes(app, manager, auth)
+        from towerraid_api import register_towerraid_routes
+        register_towerraid_routes(app, manager, auth)
+        from hunt_mode_api import register_huntmode_routes
+        register_huntmode_routes(app, manager, auth)
+        from logs_api import register_log_routes
+        register_log_routes(app, manager, auth)
+        from marketsell_api import register_marketsell_routes
+        register_marketsell_routes(app, manager, auth)
+        from capture_filter_api import register_capture_filter_routes
+        register_capture_filter_routes(app, manager, auth)
+        from profiles_api import register_profile_routes
+        register_profile_routes(app, manager, store, auth)
+        from sales_api import register_sales_routes
+        register_sales_routes(app, manager, store, auth)
+        from prey_api import register_prey_routes
+        register_prey_routes(app, manager, auth)
+        from activity_api import register_activity_routes
+        register_activity_routes(app, manager, store, auth)
         from chat_api import register_chat_routes
         register_chat_routes(app, manager, auth)
         from pvp_api import register_pvp_routes
@@ -493,6 +575,16 @@ def create_app(
     if updater is not None:
         from updater import register_update_routes
         register_update_routes(app, updater, auth)
+    if core is not None:
+        from core_api import register_core_routes
+        register_core_routes(app, core, auth)
+
+    desktop = os.getenv("POKEIDLE_DESKTOP") == "1"
+    if desktop:
+        # No app, o cache do PWA só atrapalharia: depois de atualizar, a tela antiga continuaria aparecendo.
+        @app.get("/sw.js")
+        async def no_service_worker():
+            return Response(_SW_OFF, media_type="application/javascript", headers={"Cache-Control": "no-store"})
 
     # Dashboard estático (build do Vite) na raiz; rotas /api e /ws acima têm prioridade.
     web_dir = os.getenv("WEB_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "web_dist")

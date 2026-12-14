@@ -16,10 +16,12 @@ from dotenv import load_dotenv
 
 import notify
 from auth import Auth
+from core_api import Core
 from manager import AccountManager
 from notify import DailyStats, Notifier
 from store import Store
 from telemetry import create_app
+from cloud_users import CloudUsers
 from updater import Updater
 
 log = logging.getLogger("main")
@@ -42,7 +44,7 @@ async def amain() -> None:
     interval = float(os.getenv("TELEMETRY_INTERVAL_S", "1"))
     origins = [o.strip() for o in os.getenv("TELEMETRY_CORS_ORIGINS", "").split(",") if o.strip()]
     exposed = host not in LOOPBACK
-    auth = Auth(store, exposed=exposed, desktop=desktop)
+    auth = Auth(store, exposed=exposed, desktop=desktop, ip_gate=desktop, cloud=CloudUsers() if desktop else None)   # app do Windows: login por IP
 
     notifier = Notifier(store.get_setting("discord_webhook"))
     daily = DailyStats(report_hour=int(store.get_setting("report_hour") or 0),
@@ -53,7 +55,7 @@ async def amain() -> None:
     updater = Updater()
 
     app = create_app(manager.connections, auth, interval=interval, cors_origins=origins,
-                     manager=manager, store=store, updater=updater)
+                     manager=manager, store=store, updater=updater, core=Core())
     server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, log_level="warning"))
     server.install_signal_handlers = lambda: None  # o asyncio.run/KeyboardInterrupt cuida
 

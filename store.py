@@ -32,6 +32,7 @@ SETTING_DEFAULTS: dict[str, str] = {
     "alert_sell_pct": "30",  # quanto acima da média (%) para avisar
     "alert_sold": "1",       # Discord: um anúncio de uma das minhas contas foi vendido
     "external_login_wait_min": "5",   # min de espera antes de reconectar uma conta aberta em outro lugar
+    "surrender_pause_min": "3",       # min sem caçar depois de "Desistir do combate" na janela do jogo (0 desliga)
     "economy_mode": "0",     # modo economia (bateria/dados): painel só recebe o que mudou, aba oculta em repouso, laços por evento
 }
 SECRET_SETTINGS = {"discord_webhook"}
@@ -57,6 +58,17 @@ CREATE TABLE IF NOT EXISTS settings (
 CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
     expires REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ip_users (
+    ip TEXT PRIMARY KEY,
+    password_hash TEXT NOT NULL DEFAULT '',
+    role TEXT NOT NULL DEFAULT 'user',
+    created_at REAL NOT NULL,
+    last_login REAL
+);
+CREATE TABLE IF NOT EXISTS session_ip (
+    token_hash TEXT PRIMARY KEY,
+    ip TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS market_favs (
     item_id INTEGER PRIMARY KEY
@@ -298,11 +310,48 @@ class Store:
         return {k: self.get_setting(k) for k in SETTING_DEFAULTS}
 
     # ----------------------------------------------------------- sessões do painel
-    def add_session(self, token_hash: str, expires: float) -> None:
+    def add_session(self, token_hash: str, expires: float, ip: str | None = None) -> None:
         with self._lock:
             self._db.execute("DELETE FROM sessions WHERE expires < ?", (time.time(),))
+            self._db.execute("DELETE FROM session_ip WHERE token_hash NOT IN (SELECT token_hash FROM sessions)")
             self._db.execute("INSERT OR REPLACE INTO sessions(token_hash, expires) VALUES(?, ?)",
                              (token_hash, expires))
+            if ip:
+                self._db.execute("INSERT OR REPLACE INTO session_ip(token_hash, ip) VALUES(?, ?)", (token_hash, ip))
+            self._db.commit()
+
+    # ----------------------------------------------------------- usuários por IP (login do painel)
+    def ip_user(self, ip: str) -> dict | None:
+        with self._lock:
+            r = self._db.execute("SELECT * FROM ip_users WHERE ip=?", (ip,)).fetchone()
+        return dict(r) if r else None
+
+    def ip_users(self) -> list[dict]:
+        with self._lock:
+            rows = self._db.execute("SELECT * FROM ip_users ORDER BY created_at, ip").fetchall()
+        return [dict(r) for r in rows]
+
+    def ip_user_add(self, ip: str, password_hash: str, role: str = "user") -> None:
+        with self._lock:
+            self._db.execute("INSERT OR REPLACE INTO ip_users(ip, password_hash, role, created_at) VALUES(?, ?, ?, ?)",
+                             (ip, password_hash, role, time.time()))
+            self._db.commit()
+
+    def ip_user_set_hash(self, ip: str, password_hash: str) -> None:
+        with self._lock:
+            self._db.execute("UPDATE ip_users SET password_hash=? WHERE ip=?", (password_hash, ip))
+            self._db.commit()
+
+    def ip_user_touch(self, ip: str) -> None:
+        with self._lock:
+            self._db.execute("UPDATE ip_users SET last_login=? WHERE ip=?", (time.time(), ip))
+            self._db.commit()
+
+    def delete_sessions_of_ip(self, ip: str) -> None:
+        """Encerra todas as sessões abertas por esse IP (depois de um reset de senha)."""
+        with self._lock:
+            self._db.execute("DELETE FROM sessions WHERE token_hash IN (SELECT token_hash FROM session_ip WHERE ip=?)", (ip,))
+            self._db.execute("DELETE FROM session_ip WHERE ip=?", (ip,))
             self._db.commit()
 
     def session_valid(self, token_hash: str) -> bool:

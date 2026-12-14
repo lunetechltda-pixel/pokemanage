@@ -1,7 +1,8 @@
 import { AnimatePresence } from "framer-motion";
-import { Bell, Check, ChevronDown, Crosshair, Pencil, Plus, Trash2 } from "lucide-react";
+import { Bell, Check, ChevronDown, Crosshair, Pencil, Plus } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import { Check2, Labeled, Modal, Notice } from "@/components/SettingsView";
+import { DeleteTrigger } from "@/components/DeleteButton";
 import { TypeChip } from "@/components/HuntRow";
 import { ItemSprite, PokemonSprite } from "@/components/Sprites";
 import { Coin, ConfirmDialog } from "@/components/ui";
@@ -70,7 +71,7 @@ function ItemPicker({ items, loading, text, onText, selected, moeda, onPick }: {
             const f = floorOf(i, moeda);
             return (
               <li key={i.id}>
-                <button type="button" className="flex min-h-12 w-full items-center gap-2.5 px-3 py-1.5 text-left hover:bg-[#241a0f]" onClick={() => onPick(i)}>
+                <button type="button" className="flex min-h-12 w-full items-center gap-2.5 px-3 py-1.5 text-left hover:bg-[#21282a]" onClick={() => onPick(i)}>
                   <span className="grid size-8 shrink-0 place-items-center">
                     <ItemSprite icon={i.icon} size={28} />
                   </span>
@@ -124,7 +125,7 @@ function PokemonPicker({ creatures, value, onChange }: { creatures: Record<strin
         <ul className="tile divide-y divide-line overflow-hidden" aria-label="Pokémon encontrados">
           {matches.map((c) => (
             <li key={c.n}>
-              <button type="button" className="flex min-h-12 w-full items-center gap-2.5 px-3 py-1.5 text-left hover:bg-[#241a0f]" onClick={() => onChange(c.n)}>
+              <button type="button" className="flex min-h-12 w-full items-center gap-2.5 px-3 py-1.5 text-left hover:bg-[#21282a]" onClick={() => onChange(c.n)}>
                 <PokemonSprite looktype={c.lk} size={32} />
                 <span className="min-w-0 flex-1 truncate text-sm font-semibold">{c.n}</span>
                 <span className="flex shrink-0 gap-1">
@@ -139,7 +140,7 @@ function PokemonPicker({ creatures, value, onChange }: { creatures: Record<strin
       )}
       {exact && (
         <div className="tile flex items-center gap-3 px-3 py-2" aria-live="polite">
-          <span className="grid size-11 shrink-0 place-items-center rounded-full border-2 border-edge/70" style={{ background: "radial-gradient(circle at 50% 35%, #4a3519, #1a120a 75%)" }}>
+          <span className="grid size-11 shrink-0 place-items-center rounded-full border-2 border-edge/70" style={{ background: "radial-gradient(circle at 50% 35%, #2b3436, #191e20 75%)" }}>
             <PokemonSprite looktype={exact.lk} size={36} />
           </span>
           <p className="min-w-0 flex-1 truncate font-bold">{exact.n}</p>
@@ -229,7 +230,7 @@ export function RuleDialog({ kind: initialKind, rule, preset, onClose, onSaved }
               role="radio"
               aria-checked={kind === k.id}
               onClick={() => setKind(k.id)}
-              className={`flex min-h-[5.5rem] flex-col items-start gap-1 rounded-xl border p-3 text-left transition-colors ${kind === k.id ? "border-edge bg-[#3a2a12]" : "border-line bg-tile hover:bg-[#241a0f]"}`}
+              className={`flex min-h-[5.5rem] flex-col items-start gap-1 rounded-xl border p-3 text-left transition-colors ${kind === k.id ? "border-edge bg-[#1d302e]" : "border-line bg-tile hover:bg-[#21282a]"}`}
             >
               <span className={`flex items-center gap-1.5 text-sm font-extrabold ${kind === k.id ? "text-poke-gold" : ""}`}>
                 <k.icon className="size-4 shrink-0" aria-hidden /> {k.title}
@@ -449,7 +450,7 @@ function RuleSwitch({ on, busy, label, onToggle }: { on: boolean; busy: boolean;
   return (
     <button type="button" role="switch" aria-checked={on} aria-label={`Regra ${label}`} disabled={busy} onClick={onToggle} className="flex min-h-11 shrink-0 items-center gap-2 pl-2 disabled:opacity-60">
       <span className={`text-xs font-bold ${on ? "text-poke-green" : "text-mute"}`}>{on ? "Ligada" : "Desligada"}</span>
-      <span className={`relative h-6 w-11 rounded-full border transition-colors motion-reduce:transition-none ${on ? "border-[#2f6b3a] bg-[#16301c]" : "border-line bg-void"}`}>
+      <span className={`relative h-6 w-11 rounded-full border transition-colors motion-reduce:transition-none ${on ? "border-[#47573f] bg-[#242a21]" : "border-line bg-void"}`}>
         <span className={`absolute left-0.5 top-0.5 size-[18px] rounded-full transition-transform motion-reduce:transition-none ${on ? "translate-x-5 bg-poke-green" : "bg-mute"}`} />
       </span>
     </button>
@@ -534,14 +535,13 @@ function RuleRow({ r, onEdit, onChanged, buyers }: { r: Rule; onEdit: () => void
           <button className="btn !min-h-11 !text-xs" onClick={onEdit} aria-label={`Editar regra ${r.label}`}>
             <Pencil className="size-4" aria-hidden /> Editar
           </button>
-          <button className="btn !min-h-11 !text-xs" onClick={() => setConfirm(true)} aria-label={`Excluir regra ${r.label}`}>
-            <Trash2 className="size-4" aria-hidden /> Excluir
-          </button>
+          <DeleteTrigger className="!min-h-11 !text-xs" onClick={() => setConfirm(true)} aria-label={`Excluir regra ${r.label}`} />
         </div>
       </div>
       <ConfirmDialog
         open={confirm}
         title="Excluir regra?"
+        bin
         message={`A regra "${r.label}" será apagada.`}
         confirmLabel="Excluir"
         onCancel={() => setConfirm(false)}

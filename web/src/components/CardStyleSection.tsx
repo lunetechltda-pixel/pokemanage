@@ -20,7 +20,7 @@ export function CardStyleSection() {
                 aria-checked={on}
                 onClick={() => setCardStyle(s.id)}
                 className={`relative rounded-xl border px-3 py-2.5 text-left transition-[border-color,background-color] duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-edge ${
-                  on ? "border-poke-gold bg-[#2a1e0e]" : "border-line bg-void hover:border-edge/70"
+                  on ? "border-poke-gold bg-[#222a2c]" : "border-line bg-void hover:border-edge/70"
                 }`}
               >
                 <span className={`block text-sm font-bold ${on ? "text-poke-gold" : "text-fg"}`}>{s.label}</span>

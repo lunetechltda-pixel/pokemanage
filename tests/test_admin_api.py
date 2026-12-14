@@ -218,3 +218,131 @@ def test_centered_origin_accounts_for_screen_scaling():
     assert centered_origin(1000, 600, 1.5) == (round((1000 - WIN_W / 2) * 1.5), round((600 - WIN_H / 2) * 1.5))
     assert centered_origin(100, 100, 1) == (0, 0)              # nunca fora da tela
     assert centered_origin(1000, 600, 99) == centered_origin(1000, 600, 1)   # escala absurda é ignorada
+
+
+def test_patch_rejects_max_stock_below_min_and_saves_valid(client):
+    acc = post(client, {"nick": "Ash", "token": TOKEN}).json()["account"]
+    i = acc["numericId"]
+    bad = client.patch(f"/api/accounts/{i}", headers=H,
+                       json={"options": {"ball_restock_threshold": 50, "ball_restock_max": 20}})
+    assert bad.status_code == 400 and "máximo" in bad.json()["error"]
+    ok = client.patch(f"/api/accounts/{i}", headers=H,
+                      json={"options": {"ball_restock_threshold": 20, "ball_restock_max": 100}})
+    assert ok.status_code == 200
+    assert client.store.get_account(i)["options"]["ball_restock_max"] == 100
+
+
+def test_open_game_launches_window_with_the_account_session(client, monkeypatch):
+    import game_window
+    calls = []
+    monkeypatch.setattr(game_window, "launch", lambda nick, token, dev: calls.append((nick, token, dev)))
+    monkeypatch.setattr(admin_api.browser_choice, "executable", lambda store: None)      # janela do próprio app
+    monkeypatch.setattr(admin_api, "LOOPBACK_CLIENTS", ("testclient",))
+    i = post(client, {"text": GOOD_JSON}).json()["account"]["numericId"]
+    r = client.post(f"/api/accounts/{i}/open-game", headers=H)
+    assert r.status_code == 200 and r.json() == {"ok": True}
+    assert calls == [("ASH", TOKEN, "dev-12345678")]   # nick como o jogo o devolveu
+    assert TOKEN not in r.text
+
+
+def test_open_game_refuses_remote_clients_and_unknown_accounts(client, monkeypatch):
+    import game_window
+    calls = []
+    monkeypatch.setattr(game_window, "launch", lambda *a: calls.append(a))
+    i = post(client, {"text": GOOD_JSON}).json()["account"]["numericId"]
+    assert client.post(f"/api/accounts/{i}/open-game", headers=H).status_code == 400   # não é local
+    monkeypatch.setattr(admin_api, "LOOPBACK_CLIENTS", ("testclient",))
+    assert client.post("/api/accounts/9999/open-game", headers=H).status_code == 404
+    assert calls == []
+
+
+def test_open_game_uses_the_chosen_browser(client, monkeypatch):
+    import game_window
+    calls = []
+    monkeypatch.setattr(game_window, "launch", lambda *a: calls.append(a))
+    monkeypatch.setattr(admin_api.browser_choice, "executable", lambda store: r"C:\Brave\brave.exe")
+    monkeypatch.setattr(admin_api.login_window, "available", lambda: False)   # nem precisa do WebView2
+    monkeypatch.setattr(admin_api, "LOOPBACK_CLIENTS", ("testclient",))
+    i = post(client, {"text": GOOD_JSON}).json()["account"]["numericId"]
+    assert client.post(f"/api/accounts/{i}/open-game", headers=H).status_code == 200
+    assert calls == [("ASH", TOKEN, "dev-12345678", r"C:\Brave\brave.exe")]
+
+
+def test_browser_setting_is_saved_and_bad_paths_are_refused(client, monkeypatch):
+    monkeypatch.setattr(admin_api, "LOOPBACK_CLIENTS", ("testclient",))
+    assert client.get("/api/browser", headers=H).json()["kind"] == "brave"
+    r = client.put("/api/browser", headers=H, json={"kind": "embedded"})
+    assert r.status_code == 200 and r.json()["kind"] == "embedded"
+    assert client.get("/api/browser", headers=H).json()["kind"] == "embedded"
+    bad = client.put("/api/browser", headers=H, json={"kind": "custom", "custom": r"C:\nao\existe.exe"})
+    assert bad.status_code == 400 and bad.json()["error"]
+
+
+def test_only_this_computer_can_change_which_program_is_opened(client):
+    """O caminho escolhido é um programa que o bot executa: não pode ser trocado de fora."""
+    r = client.put("/api/browser", headers=H, json={"kind": "embedded"})
+    assert r.status_code == 400
+
+
+class _HeldConn:
+    """A conta como o bot a vê enquanto a janela do navegador está com ela."""
+    def __init__(self):
+        self.on_browser, self.released = True, 0
+
+    def release_browser(self):
+        self.on_browser, self.released = False, self.released + 1
+
+
+def _game_window_spies(monkeypatch, was_open: bool):
+    import game_window
+    closed, restarted = [], []
+
+    async def fake_restart(self, acc_id):
+        restarted.append(acc_id)
+        return True
+
+    monkeypatch.setattr(game_window, "close", lambda acc_id: closed.append(acc_id) or was_open)
+    monkeypatch.setattr(AccountManager, "restart", fake_restart)
+    return closed, restarted
+
+
+def test_close_game_closes_the_window_and_brings_the_account_back(client, local, monkeypatch):
+    i = post(client, {"text": GOOD_JSON}).json()["account"]["numericId"]
+    closed, restarted = _game_window_spies(monkeypatch, was_open=True)
+    held = _HeldConn()
+    monkeypatch.setattr(AccountManager, "get", lambda self, acc_id: held)
+    r = client.post(f"/api/accounts/{i}/close-game", headers=H)
+    assert r.status_code == 200 and r.json() == {"ok": True, "closed": True}
+    assert closed == [i] and held.released == 1 and restarted == []     # volta na hora, sem derrubar a conta
+
+
+def test_open_game_makes_the_bot_wait_for_the_window(client, local, monkeypatch):
+    import game_window
+    i = post(client, {"text": GOOD_JSON}).json()["account"]["numericId"]
+    calls = []
+
+    class Conn:
+        def hold_for_browser(self):
+            calls.append("hold")
+
+    monkeypatch.setattr(AccountManager, "get", lambda self, acc_id: Conn())
+    monkeypatch.setattr(game_window, "is_open", lambda acc_id: False)
+    monkeypatch.setattr(game_window, "launch", lambda *a, **k: calls.append("launch") or object())
+    monkeypatch.setattr(game_window, "track", lambda *a, **k: None)
+    monkeypatch.setattr("browser_choice.executable", lambda store: "C:/b.exe")
+    assert client.post(f"/api/accounts/{i}/open-game", headers=H).status_code == 200
+    assert calls == ["hold", "launch"]                      # o bot espera ANTES de a janela tomar a conta
+
+
+def test_close_game_with_no_window_leaves_the_account_alone(client, local, monkeypatch):
+    i = post(client, {"text": GOOD_JSON}).json()["account"]["numericId"]
+    closed, restarted = _game_window_spies(monkeypatch, was_open=False)
+    assert client.post(f"/api/accounts/{i}/close-game", headers=H).json() == {"ok": True, "closed": False}
+    assert restarted == []
+
+
+def test_close_game_refuses_remote_clients(client, monkeypatch):
+    i = post(client, {"text": GOOD_JSON}).json()["account"]["numericId"]
+    closed, _ = _game_window_spies(monkeypatch, was_open=True)
+    assert client.post(f"/api/accounts/{i}/close-game", headers=H).status_code == 400
+    assert closed == []

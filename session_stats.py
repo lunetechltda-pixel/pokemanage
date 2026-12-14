@@ -11,6 +11,8 @@ import os
 import tempfile
 import time
 
+from item_labels import display_name, is_retired, item_icon_path, item_name
+
 log = logging.getLogger(__name__)
 
 # chave exposta no snapshot -> itemIds somados
@@ -60,6 +62,103 @@ class SessionItems:
                 if v > self._last[k]:
                     self.gained[k] += v - self._last[k]
         self._last = now
+
+
+# Drops que valem Gemas: (chave, nome, ícone, itemId). Aparecem sempre na aba Sessão; os outros fragmentos,
+# só depois de caírem.
+GEM_DROPS: tuple[tuple[str, str, str | None, int | None], ...] = (
+    ("bronze", "Bronze Boss Token", "site/assets/items/bronze_boss_token.png", 70000),
+    ("bike", "Fragmento de Bicicleta", "/img/itens/fragmento-bicicleta.png", 70013),
+    ("key", "Fragmento de Chave", "/img/itens/fragmento-chave.png", 70011),
+    ("shinyStone", "Fragmento de Shiny Stone", "/img/itens/shiny-stone.png", 70012),
+)
+_FIXED_KEYS = frozenset(d[0] for d in GEM_DROPS)
+_OTHER_FRAGMENT_IDS = frozenset({70014, 70015, 59194})     # Mega, Mega Shiny e Z-Move
+_RETIRED_KEYS = frozenset({"silver", "gold"})              # contadores de versões anteriores
+_LEGACY_KEYS = {"boss": "bronze", "key": "key", "shinyStone": "shinyStone", "bike": "bike"}
+
+
+def drop_key(item_id: int, name: str) -> str | None:
+    """Em qual contador o item entra; None se não é um drop que vale Gemas."""
+    for key, _name, _icon, fixed_id in GEM_DROPS:
+        if fixed_id == item_id:
+            return key
+    low = name.casefold()
+    if is_retired(name):
+        return None
+    if "boss" in low and "token" in low:
+        return "bronze" if "bronze" in low else f"i{item_id}"
+    if item_id in _OTHER_FRAGMENT_IDS or "fragment" in low:
+        return f"i{item_id}"
+    return None
+
+
+class SessionDrops:
+    """Quanto de cada drop de Gemas entrou na mochila desde o início da sessão. Gastar ou vender não desconta."""
+
+    def __init__(self) -> None:
+        self.gained: dict[str, int] = {}
+        self.info: dict[str, dict] = {}             # chave -> {name, icon} como o jogo mandou
+        self._last: dict[str, int] | None = None
+
+    def _read(self, estado: dict, server_items: dict) -> dict[str, int]:
+        out: dict[str, int] = {}
+        for raw_id, qty in (estado.get("items") or {}).items():
+            try:
+                iid, qty = int(raw_id), int(qty)
+            except (TypeError, ValueError):
+                continue
+            server = server_items.get(iid) or {}
+            name = display_name(server.get("name")) or item_name(iid)
+            key = drop_key(iid, name)
+            if key is None:
+                continue
+            out[key] = out.get(key, 0) + qty
+            self.info[key] = {"name": name, "icon": server.get("icon") or item_icon_path(iid)}
+        return out
+
+    def reset(self, estado: dict, server_items: dict) -> None:
+        """Novo ponto de partida (welcome); mantém o acumulado."""
+        self._last = self._read(estado, server_items)
+
+    def clear(self, estado: dict, server_items: dict) -> None:
+        """Zera o acumulado e recomeça a contar a partir de agora."""
+        self.gained = {}
+        self.reset(estado, server_items)
+
+    def update(self, estado: dict, server_items: dict) -> bool:
+        """True se caiu alguma coisa nova."""
+        now = self._read(estado, server_items)
+        new = {k: v - (self._last or {}).get(k, 0) for k, v in now.items()} if self._last is not None else {}
+        self._last = now
+        dropped = {k: n for k, n in new.items() if n > 0}
+        for key, n in dropped.items():
+            self.gained[key] = self.gained.get(key, 0) + n
+        return bool(dropped)
+
+    def rows(self) -> list[dict]:
+        out = [{"key": key, "name": name, "icon": (self.info.get(key) or {}).get("icon") or icon,
+                "qty": self.gained.get(key, 0)} for key, name, icon, _id in GEM_DROPS]
+        extra = [{"key": key, "name": (self.info.get(key) or {}).get("name") or key,
+                  "icon": (self.info.get(key) or {}).get("icon"), "qty": qty}
+                 for key, qty in self.gained.items() if key not in _FIXED_KEYS and qty > 0]
+        return out + sorted(extra, key=lambda r: r["name"])
+
+    def dump(self) -> dict:
+        return {"gained": dict(self.gained), "info": {k: self.info[k] for k in self.gained if k in self.info}}
+
+    def load(self, data: dict | None, legacy: dict | None = None) -> None:
+        """Retoma o que foi salvo. `legacy` é o formato da versão anterior (só 4 itens)."""
+        if isinstance(data, dict):
+            self.info = {str(k): v for k, v in (data.get("info") or {}).items() if isinstance(v, dict)}
+            self.gained = {str(k): v for k, v in (data.get("gained") or {}).items()
+                           if type(v) is int and v > 0 and str(k) not in _RETIRED_KEYS
+                           and not is_retired((self.info.get(str(k)) or {}).get("name"))}
+            return
+        for old, new in _LEGACY_KEYS.items():
+            value = (legacy or {}).get(old)
+            if type(value) is int and value > 0:
+                self.gained[new] = value
 
 
 def hunt_is_outland(hunts: list, slug: str | None) -> bool | None:
@@ -144,8 +243,13 @@ class SessionStore:
         if self._data.pop(key, None) is not None:
             self._write()
 
-    def save(self, key: str, started_at: float | None, gained: dict[str, int], shinies: dict | None = None) -> None:
+    def save(self, key: str, started_at: float | None, gained: dict[str, int], shinies: dict | None = None,
+             drops: dict | None = None, captures: dict | None = None) -> None:
         self._data[key] = {"started_at": started_at, "gained": dict(gained), "shinies": dict(shinies or {})}
+        if captures is not None:
+            self._data[key]["captures"] = captures
+        if drops is not None:
+            self._data[key]["drops"] = drops
         self._write()
 
     def _write(self) -> None:

@@ -18,6 +18,9 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 import config
+from hunt_control import parse_pause_minutes
+import browser_choice
+import game_window
 import login_window
 from auth import Auth
 from config import ProxyConfig, build_account_config
@@ -55,6 +58,11 @@ class OptionsIn(BaseModel):
     ball_id: int | None = None
     ball_restock_threshold: int | None = Field(None, ge=0, le=100000)
     ball_restock_qty: int | None = Field(None, ge=1, le=100000)
+    potion_restock_max: int | None = Field(None, ge=0, le=100000)
+    ball_restock_max: int | None = Field(None, ge=0, le=100000)
+    auto_revive_restock: bool | None = None
+    revive_restock_threshold: int | None = Field(None, ge=0, le=100000)
+    revive_restock_max: int | None = Field(None, ge=1, le=100000)
     pvp_auto: bool | None = None
 
 
@@ -90,6 +98,11 @@ class ProxyTestIn(BaseModel):
     account_id: int | None = None      # p/ reaproveitar a senha salva se password=None
 
 
+class BrowserIn(BaseModel):
+    kind: str = Field(max_length=20)
+    custom: str = Field("", max_length=500)
+
+
 class SettingsIn(BaseModel):
     ws_url: str | None = Field(None, max_length=300)
     discord_webhook: str | None = Field(None, max_length=300)  # None = manter; "" = limpar
@@ -101,6 +114,7 @@ class SettingsIn(BaseModel):
     alert_sold: bool | None = None
     external_login_wait_min: int | None = Field(None, ge=1, le=1440)   # espera após login em outro lugar
     economy_mode: bool | None = None                                    # modo economia (bateria e dados)
+    surrender_pause_min: float | None = Field(None, ge=0, le=1440)      # pausa ao desistir do combate
 
 
 # ----------------------------------------------------------------- parser da importação
@@ -157,10 +171,20 @@ def _proxy_dict(p: ProxyIn | None, keep_password: str = "") -> dict | None:
             "password": keep_password if p.password is None else p.password}
 
 
+def _check_min_max(d: dict) -> None:
+    """Estoque máximo (alvo) não pode ficar abaixo do mínimo (gatilho), quando os dois são informados."""
+    for mn, mx, nome in (("potion_restock_threshold", "potion_restock_max", "poção"),
+                         ("ball_restock_threshold", "ball_restock_max", "ball"),
+                         ("revive_restock_threshold", "revive_restock_max", "Revive")):
+        if d.get(mx) and mn in d and d[mx] < d[mn]:
+            raise ValueError(f"O estoque máximo de {nome} não pode ser menor que o mínimo.")
+
+
 def _options_dict(o: OptionsIn | None) -> dict:
     if o is None:
         return {}
     d = o.model_dump(exclude_unset=True)
+    _check_min_max(d)
     if "hunt_slug" in d and d["hunt_slug"] is None:
         d["hunt_slug"] = ""
     return d
@@ -341,6 +365,61 @@ def register_admin_routes(app: FastAPI, manager: "AccountManager", store: Store,
             return JSONResponse({"error": "conta não encontrada"}, status_code=404)
         return {"ok": True, "account": _public(store.get_account(acc_id))}
 
+    @app.post("/api/accounts/{acc_id}/open-game")
+    async def open_game(acc_id: int, request: Request, tok: str | None = Query(None, alias="token")):
+        """Abre o jogo numa janela já logada nesta conta (só no computador onde o bot roda)."""
+        if (r := guard(request, tok)):
+            return r
+        if not _is_local(request):
+            return JSONResponse({"error": "A janela do jogo só abre no computador onde o bot roda."}, status_code=400)
+        row = store.get_account(acc_id)
+        if row is None:
+            return JSONResponse({"error": "conta não encontrada"}, status_code=404)
+        browser = browser_choice.executable(store)
+        if not browser and not login_window.available():
+            return JSONResponse({"error": "Nenhum navegador disponível. Escolha um em Configurações."}, status_code=400)
+        if not game_window.is_open(acc_id):
+            conn = manager.get(acc_id)
+            if conn is not None:        # o jogo só aceita uma sessão: o bot espera até a janela fechar
+                conn.hold_for_browser()
+            extra = (browser,) if browser else ()
+            game_window.track(acc_id, game_window.launch(row["nick"], row["token"], row["device_id"], *extra))
+        return {"ok": True}
+
+    @app.get("/api/browser")
+    async def get_browser(request: Request, tok: str | None = Query(None, alias="token")):
+        if (r := guard(request, tok)):
+            return r
+        return browser_choice.status(store)
+
+    @app.put("/api/browser")
+    async def put_browser(body: BrowserIn, request: Request, tok: str | None = Query(None, alias="token")):
+        if (r := guard(request, tok)):
+            return r
+        if not _is_local(request):          # o caminho é um programa que o bot executa
+            return JSONResponse({"error": "O navegador só pode ser trocado no computador onde o bot roda."},
+                                status_code=400)
+        try:
+            browser_choice.save(store, body.kind, body.custom)
+        except ValueError as e:
+            return JSONResponse({"error": str(e)}, status_code=400)
+        return browser_choice.status(store)
+
+    @app.post("/api/accounts/{acc_id}/close-game")
+    async def close_game(acc_id: int, request: Request, tok: str | None = Query(None, alias="token")):
+        """"Voltar ao background": fecha a janela do jogo e reconecta a conta no bot na hora."""
+        if (r := guard(request, tok)):
+            return r
+        if not _is_local(request):
+            return JSONResponse({"error": "A janela do jogo só fecha no computador onde o bot roda."}, status_code=400)
+        if store.get_account(acc_id) is None:
+            return JSONResponse({"error": "conta não encontrada"}, status_code=404)
+        closed = await asyncio.to_thread(game_window.close, acc_id)
+        conn = manager.get(acc_id)
+        if conn is not None and conn.on_browser:    # sem isto o bot esperaria alguns minutos antes de voltar
+            conn.release_browser()
+        return {"ok": True, "closed": closed}
+
     @app.post("/api/accounts/{acc_id}/test")
     async def test_account(acc_id: int, request: Request, tok: str | None = Query(None, alias="token")):
         """Conecta de verdade com o token. Em conta ligada, não testa (derrubaria o próprio bot):
@@ -386,6 +465,7 @@ def register_admin_routes(app: FastAPI, manager: "AccountManager", store: Store,
                 "alert_sell_pct": int(s["alert_sell_pct"] or 30),
                 "external_login_wait_min": int(s["external_login_wait_min"] or 5),
                 "economy_mode": s["economy_mode"] == "1",
+                "surrender_pause_min": parse_pause_minutes(s["surrender_pause_min"]),
                 "webhookHint": mask(hook, 6), "defaultWsUrl": config.DEFAULT_WS_URL}
 
     @app.get("/api/settings")
@@ -435,6 +515,8 @@ def register_admin_routes(app: FastAPI, manager: "AccountManager", store: Store,
             store.set_setting("external_login_wait_min", str(body.external_login_wait_min))
         if "economy_mode" in sent and body.economy_mode is not None:
             store.set_setting("economy_mode", "1" if body.economy_mode else "0")
+        if "surrender_pause_min" in sent and body.surrender_pause_min is not None:
+            store.set_setting("surrender_pause_min", str(body.surrender_pause_min))
         if "alert_sell_pct" in sent and body.alert_sell_pct is not None:
             store.set_setting("alert_sell_pct", str(body.alert_sell_pct))
         await manager.apply_global_settings()

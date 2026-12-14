@@ -44,3 +44,6 @@ node_modules/
 dist/
 build/
 *.spec
+atualizacoes/
+backups/
+dist_instalador/

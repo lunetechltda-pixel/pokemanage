@@ -16,9 +16,9 @@ export function Switch({ on, onChange, disabled, label }: { on: boolean; onChang
       disabled={disabled}
       onClick={() => onChange(!on)}
       className="relative h-6 w-11 shrink-0 rounded-full border transition-colors duration-200 disabled:opacity-40"
-      style={{ borderColor: on ? VIOLET : "#3b2b17", background: on ? "rgba(182,107,255,.35)" : "#16100a" }}
+      style={{ borderColor: on ? "#76b5ae" : "#44413c", background: on ? "#76b5ae" : "#262d30" }}
     >
-      <span className="absolute left-0.5 top-0.5 size-4 rounded-full transition-transform duration-200" style={{ background: on ? VIOLET : "#b39a6e", transform: on ? "translateX(20px)" : "none" }} />
+      <span className="absolute left-0.5 top-0.5 size-4 rounded-full transition-transform duration-200" style={{ background: on ? "#161a1c" : "#93a3a1", transform: on ? "translateX(20px)" : "none" }} />
     </button>
   );
 }
@@ -39,7 +39,7 @@ export function hms(ms: number) {
 /** Vida do boss em barra, com a cor do verde ao vermelho como no jogo. */
 export function HpBar({ hp, maxHp, label = "Vida do boss" }: { hp: number; maxHp: number; label?: string }) {
   const pct = maxHp ? Math.min(100, Math.max(0, (hp / maxHp) * 100)) : 0;
-  const color = pct > 50 ? "#6fd47c" : pct > 20 ? "#f3c04a" : "#ef6b5b";
+  const color = pct > 50 ? "#a3c99a" : pct > 20 ? "#76b5ae" : "#d98080";
   return (
     <div>
       <div className="h-3 overflow-hidden rounded-full bg-black/50 ring-1 ring-line" role="progressbar" aria-label={label} aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>

@@ -1,3 +1,5 @@
+import { accountStyle } from "@/components/AccountBar";
+import { useCardColors } from "@/lib/cardPrefs";
 import { motion } from "framer-motion";
 import { Check, Crown, Loader2, Lock, Timer, Trophy, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -28,26 +30,23 @@ import {
 } from "@/lib/pass";
 import { serverNow, useAccountIds, useAccountsMap } from "@/lib/telemetry";
 import type { AccountSnapshot } from "@/lib/types";
-import { everyWhileVisible } from "@/lib/visible";
+import { useClockTick } from "@/lib/clock";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
 /** Cor de cada raridade do dia (a borda dos cartões e o aro da medalha). */
 const TIER: Record<Tier, { color: string; label: string }> = {
-  comum: { color: "#7b6a56", label: "Comum" },
+  comum: { color: "#6b7886", label: "Comum" },
   incomum: { color: "#4f9a5b", label: "Incomum" },
   rara: { color: "#4a8fd0", label: "Rara" },
   mitica: { color: "#b05ad6", label: "Mítica" },
-  lendaria: { color: "#f3c04a", label: "Lendária" },
+  lendaria: { color: "#76b5ae", label: "Lendária" },
 };
 
 /** Relógio de 1 segundo (hora do servidor), para as contagens regressivas. */
 function useNow(): number {
-  const [now, setNow] = useState(() => serverNow());
-  useEffect(() => {
-    return everyWhileVisible(() => setNow(serverNow()), 1000);
-  }, []);
-  return now;
+  useClockTick();
+  return serverNow();
 }
 
 const pt = new Intl.NumberFormat("pt-BR");
@@ -75,17 +74,17 @@ function DayCard({ step, track, status, locked }: { step: Step; track: "free" | 
     <div
       role="group"
       aria-label={`Dia ${step.dia}, ${vip ? "premium" : "grátis"}: ${names}. ${done ? "Resgatado." : lost ? "Perdido." : today ? "Disponível hoje." : locked ? "Bloqueado." : ""}`}
-      className={`relative flex min-h-[3.75rem] flex-wrap items-center justify-center gap-x-2.5 gap-y-1 rounded-lg border-2 px-1.5 py-1.5 transition-[opacity,box-shadow] duration-200 sm:px-3 ${vip ? "bg-[#231a0b]" : "bg-[#1e1623]"} ${lost ? "opacity-45 grayscale" : done ? "opacity-80" : ""}`}
+      className={`relative flex min-h-[3.75rem] flex-wrap items-center justify-center gap-x-2.5 gap-y-1 rounded-lg border-2 px-1.5 py-1.5 transition-[opacity,box-shadow] duration-200 sm:px-3 ${vip ? "bg-[#0f171e]" : "bg-[#1e1623]"} ${lost ? "opacity-45 grayscale" : done ? "opacity-80" : ""}`}
       style={{
         borderColor: done ? "#3f8a4d" : tier.color,
-        boxShadow: today ? `0 0 0 2px ${vip ? "#f3c04a" : "#c46ae8"}, 0 0 16px -2px ${vip ? "#f3c04a" : "#c46ae8"}` : undefined,
+        boxShadow: today ? `0 0 0 2px ${vip ? "#76b5ae" : "#c46ae8"}, 0 0 16px -2px ${vip ? "#76b5ae" : "#c46ae8"}` : undefined,
       }}
     >
       {prizes.map((p, i) => (
         <PrizeIcon key={i} p={p} size={28} />
       ))}
       {done && (
-        <span className="absolute -right-1.5 -top-1.5 grid size-5 place-items-center rounded-full border border-[#2f6b3a] bg-[#16301c] text-poke-green" aria-hidden>
+        <span className="absolute -right-1.5 -top-1.5 grid size-5 place-items-center rounded-full border border-[#47573f] bg-[#242a21] text-poke-green" aria-hidden>
           <Check className="size-3" strokeWidth={3} />
         </span>
       )}
@@ -95,7 +94,7 @@ function DayCard({ step, track, status, locked }: { step: Step; track: "free" | 
         </span>
       )}
       {locked && !done && !lost && (
-        <span className="absolute -right-1.5 -top-1.5 grid size-5 place-items-center rounded-full border border-[#7a5a1c] bg-[#33260e] text-poke-gold" aria-hidden>
+        <span className="absolute -right-1.5 -top-1.5 grid size-5 place-items-center rounded-full border border-[#2c5e5a] bg-[#1c2b2a] text-poke-gold" aria-hidden>
           <Lock className="size-3" />
         </span>
       )}
@@ -109,7 +108,7 @@ function Node({ step, today }: { step: Step; today: boolean }) {
     <div className="relative z-10 grid place-items-center">
       <span
         className={`grid size-9 place-items-center rounded-full border-[3px] bg-void text-sm font-extrabold tnum sm:size-10 ${today ? "text-poke-gold" : "text-fg"}`}
-        style={{ borderColor: tier.color, boxShadow: today ? `0 0 0 3px rgba(243,192,74,.35), 0 0 18px -2px ${tier.color}` : undefined }}
+        style={{ borderColor: tier.color, boxShadow: today ? `0 0 0 3px rgba(118,181,174,.35), 0 0 18px -2px ${tier.color}` : undefined }}
         title={`Dia ${step.dia} · ${tier.label}${step.bau ? " · baú" : ""}`}
       >
         {step.dia}
@@ -134,7 +133,7 @@ function Trail({ st }: { st: PassState }) {
           Grátis
         </span>
         <span aria-hidden />
-        <span className={`flex items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-extrabold uppercase tracking-wide sm:text-sm ${st.vipAtivo ? "border-edge bg-[#3a2a12] text-poke-gold" : "border-[#7a5a1c] bg-[#2b200d] text-poke-gold/80"}`}>
+        <span className={`flex items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs font-extrabold uppercase tracking-wide sm:text-sm ${st.vipAtivo ? "border-edge bg-[#1d302e] text-poke-gold" : "border-[#2c5e5a] bg-[#222a2c] text-poke-gold/80"}`}>
           <img src={PASS_ICON.vip} alt="" width={28} height={19} className="shrink-0 [image-rendering:pixelated]" />
           Premium
           {st.vipAtivo ? <Check className="size-3.5" aria-hidden /> : <Lock className="size-3.5" aria-hidden />}
@@ -192,7 +191,7 @@ function Milestones({ feitos }: { feitos: number }) {
         return (
           <span
             key={d}
-            className={`absolute top-1/2 grid size-7 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-2 text-xs ${reached ? "border-poke-gold bg-[#3a2a12] text-poke-gold" : "border-line bg-void text-mute"}`}
+            className={`absolute top-1/2 grid size-7 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-2 text-xs ${reached ? "border-poke-gold bg-[#1d302e] text-poke-gold" : "border-line bg-void text-mute"}`}
             style={{ left: `${((i + 1) / MARCOS.length) * 100}%` }}
             title={`Dia ${d}`}
           >
@@ -205,7 +204,7 @@ function Milestones({ feitos }: { feitos: number }) {
 }
 
 function Chip({ children, tone = "plain", title }: { children: React.ReactNode; tone?: "plain" | "gold" | "premium"; title?: string }) {
-  const cls = tone === "gold" ? "border-[#7a5a1c] bg-[#33260e] text-poke-gold" : tone === "premium" ? "border-edge bg-[#3a2a12] text-poke-gold" : "border-line bg-void text-fg";
+  const cls = tone === "gold" ? "border-[#2c5e5a] bg-[#1c2b2a] text-poke-gold" : tone === "premium" ? "border-edge bg-[#1d302e] text-poke-gold" : "border-line bg-void text-fg";
   return (
     <span title={title} className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-xs font-bold leading-none ${cls}`}>
       {children}
@@ -230,7 +229,7 @@ function Header({ acc, st, now, busy, online, onClaim }: { acc: AccountSnapshot;
   else if (!st.jaPegouHoje)
     button = <button onClick={onClaim} className={`${base} border-[#c46ae8] bg-gradient-to-b from-[#b455dc] to-[#8a3fb0] text-white shadow-[0_0_18px_-4px_#c46ae8] hover:brightness-110 active:scale-[0.98]`}>Resgatar o dia {st.degrau}</button>;
   else if (st.vipPendenteHoje)
-    button = <button onClick={onClaim} className={`${base} border-poke-gold bg-gradient-to-b from-[#f3c04a] to-[#c8923a] text-void shadow-[0_0_18px_-4px_#f3c04a] hover:brightness-110 active:scale-[0.98]`}><Crown className="size-4" aria-hidden /> Resgatar o premium do dia {st.degrau}</button>;
+    button = <button onClick={onClaim} className={`${base} border-poke-gold bg-gradient-to-b from-[#76b5ae] to-[#23c4b0] text-void shadow-[0_0_18px_-4px_#76b5ae] hover:brightness-110 active:scale-[0.98]`}><Crown className="size-4" aria-hidden /> Resgatar o premium do dia {st.degrau}</button>;
   else button = <button disabled className={`${base} border-line bg-void text-mute`}><Timer className="size-4" aria-hidden /> Dia {nextDay} em <b className="tnum text-fg">{clock(st.viradaEm, now)}</b></button>;
 
   return (
@@ -342,6 +341,7 @@ export function PassView() {
   const accounts = useAccountsMap();
   const now = useNow();
   const [picked, setPicked] = useState("");
+  const cardColors = useCardColors();
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [reward, setReward] = useState<Reward>(null);
@@ -410,7 +410,7 @@ export function PassView() {
             const s = passState(a?.pass, now);
             const pending = a && a.status === "online" && a.level >= PASSE_NIVEL_MIN && (!s.jaPegouHoje || s.vipPendenteHoje);
             return (
-              <button key={id} type="button" role="radio" aria-checked={on} className="btn" data-active={on} onClick={() => { setPicked(id); setMsg(null); setReward(null); }}>
+              <button key={id} type="button" role="radio" aria-checked={on} className="btn h-12 min-w-40 !rounded-2xl !border-2 !text-sm font-semibold" style={accountStyle(cardColors[id], on)} onClick={() => { setPicked(id); setMsg(null); setReward(null); }}>
                 <span className={`size-2 rounded-full ${a?.status === "online" ? "bg-poke-green" : "bg-mute"}`} aria-hidden />
                 {a?.nick ?? id}
                 {pending && <span className="rounded-full bg-[#8a3fb0] px-1.5 py-0.5 text-[10px] font-extrabold leading-none text-white" title="Tem o dia para resgatar">resgatar</span>}
@@ -426,7 +426,7 @@ export function PassView() {
       </Reveal>
 
       {msg && (
-        <p className={`rounded-lg border px-3 py-2 text-sm ${msg.ok ? "border-[#2f6b3a] bg-[#16301c] text-poke-green" : "border-[#7a5a1c] bg-[#33260e] text-poke-gold"}`} role="status">
+        <p className={`rounded-lg border px-3 py-2 text-sm ${msg.ok ? "border-[#47573f] bg-[#242a21] text-poke-green" : "border-[#2c5e5a] bg-[#1c2b2a] text-poke-gold"}`} role="status">
           {msg.text}
         </p>
       )}

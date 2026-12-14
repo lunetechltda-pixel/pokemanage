@@ -1,9 +1,10 @@
 import { Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Switch } from "@/components/bossUi";
+import { StartHuntBox } from "@/components/StartHuntBox";
 import { useHuntCatalog } from "@/lib/actions";
 import { routeApi, validateSteps, type RouteData } from "@/lib/route";
-import { useAccount, useAccountIds } from "@/lib/telemetry";
+import { useAccount } from "@/lib/telemetry";
 import { everyWhileVisible } from "@/lib/visible";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : "Erro inesperado");
@@ -19,67 +20,7 @@ type Msg = { ok: boolean; text: string } | null;
 const inputCls = "rounded-lg border border-line bg-tile px-2 py-1.5 text-sm text-fg outline-none focus:border-poke-gold";
 const btnCls = "min-h-9 rounded-lg border border-line bg-tile px-3 py-1.5 text-sm font-bold hover:border-poke-gold disabled:opacity-50";
 
-/** Poção por HP, Revive ao desmaiar e voltar à hunt: opções por conta, aplicadas na hora. */
-function AutomationBox({ id, setMsg }: { id: string; setMsg: (m: Msg) => void }) {
-  const acc = useAccount(id);
-  const auto = acc?.automation;
-  const [hp, setHp] = useState<number | null>(null); // % que o usuário está arrastando (null = vale o do jogo)
-  const shown = hp ?? Math.round((auto?.hpLimiar ?? 0.4) * 100);
-
-  // Só envia depois que o controle para de mexer (evita uma ordem por pixel arrastado).
-  useEffect(() => {
-    if (hp === null) return;
-    const t = setTimeout(() => {
-      routeApi
-        .setAutomation(id, { hpLimiar: hp / 100 })
-        .then(() => setHp(null))
-        .catch((e) => {
-          setHp(null);
-          setMsg({ ok: false, text: errMsg(e) });
-        });
-    }, 600);
-    return () => clearTimeout(t);
-  }, [hp, id, setMsg]);
-
-  const send = (patch: Parameters<typeof routeApi.setAutomation>[1]) =>
-    routeApi.setAutomation(id, patch).catch((e) => setMsg({ ok: false, text: errMsg(e) }));
-
-  return (
-    <div className="space-y-2.5">
-      <div className="flex items-center justify-between gap-3">
-        <span className="text-sm font-bold">Usar poção quando o HP estiver baixo</span>
-        <Switch label="Usar poção por HP" on={!!auto?.autoPotion} onChange={(v) => void send({ autoPotion: v })} />
-      </div>
-      <label className="flex items-center gap-3 text-sm text-mute">
-        <span className="w-24 shrink-0">HP até {shown}%</span>
-        <input
-          type="range"
-          min={5}
-          max={95}
-          step={5}
-          value={shown}
-          aria-label="Limite de HP para usar poção"
-          onChange={(e) => setHp(Number(e.target.value))}
-          className="w-full accent-poke-gold"
-        />
-      </label>
-      <div className="flex items-center justify-between gap-3">
-        <span className="text-sm font-bold">Usar Revive ao desmaiar</span>
-        <Switch label="Revive ao desmaiar" on={!!auto?.autoRevive} onChange={(v) => void send({ autoRevive: v })} />
-      </div>
-      <div className="flex items-center justify-between gap-3">
-        <span className="text-sm font-bold">Voltar à hunt ao morrer ou resetar</span>
-        <Switch
-          label="Voltar à hunt"
-          on={!!acc?.returnToHunt}
-          onChange={(v) => void routeApi.setReturnToHunt(id, v).catch((e) => setMsg({ ok: false, text: errMsg(e) }))}
-        />
-      </div>
-    </div>
-  );
-}
-
-function AccountRoute({ id, others }: { id: string; others: string[] }) {
+export function AccountRoute({ id, others }: { id: string; others: string[] }) {
   const acc = useAccount(id);
   const { data: cat } = useHuntCatalog(id);
   const hunts = [...(cat?.hunts ?? [])].sort((a, b) => a.nivel - b.nivel);
@@ -153,9 +94,9 @@ function AccountRoute({ id, others }: { id: string; others: string[] }) {
   const next = status?.next;
 
   return (
-    <section className="card space-y-3 p-3 sm:p-4" aria-label={`Rota de ${acc?.nick ?? id}`}>
+    <section className="card space-y-3 p-3 sm:p-4" aria-label={`Automações de ${acc?.nick ?? id}`}>
       <header className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-extrabold">{acc?.nick ?? id}</h2>
+        <h2 className="text-base font-extrabold">Rota de evolução · {acc?.nick ?? id}</h2>
         <span className="text-xs text-mute">
           Pokémon Nv. {server?.pokemonLevel ?? "—"} · conta Nv. {acc?.level ?? "—"}
         </span>
@@ -250,7 +191,7 @@ function AccountRoute({ id, others }: { id: string; others: string[] }) {
       </div>
 
       <div className="rounded-xl border border-line bg-tile/40 p-3">
-        <AutomationBox id={id} setMsg={setMsg} />
+        <StartHuntBox accId={id} />
       </div>
 
       {msg && (
@@ -269,18 +210,5 @@ function CopyTarget({ id, checked, onToggle }: { id: string; checked: boolean; o
       <input type="checkbox" checked={checked} onChange={onToggle} className="accent-poke-gold" />
       {a?.nick ?? id}
     </label>
-  );
-}
-
-/** Aba "Rotas": rota de evolução, poção por HP, Revive e voltar à hunt, conta por conta. */
-export function RouteView() {
-  const ids = useAccountIds();
-  if (ids.length === 0) return <p className="card p-10 text-center text-mute">Aguardando dados das contas…</p>;
-  return (
-    <div className="grid grid-cols-1 gap-2.5 sm:gap-3 xl:grid-cols-2">
-      {ids.map((id) => (
-        <AccountRoute key={id} id={id} others={ids.filter((o) => o !== id)} />
-      ))}
-    </div>
   );
 }

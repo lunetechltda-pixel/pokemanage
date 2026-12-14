@@ -38,10 +38,19 @@ export interface EquippedItem {
   icon?: string | null;
 }
 
+export interface SessionDrop {
+  key: string;
+  name: string;
+  icon: string | null;
+  qty: number;
+}
+
 export interface SessionInfo {
   startedAt: number | null;
   items: { boss: number; key: number; shinyStone: number; bike: number };
   shinies?: { seen: number; captured: number } | null;
+  /** Boss Tokens e fragmentos que caíram na sessão. */
+  drops?: SessionDrop[];
   /** true/false se a hunt atual é de Outland; null se não dá para saber. */
   outland?: boolean | null;
 }
@@ -66,6 +75,22 @@ export interface AccountSnapshot {
   session?: SessionInfo;
   pokemon: ActivePokemon | null;
   xpPerHour: number;
+  /** Bônus de XP ativo (VIP, guilda, boost, Twitch, evento): a tag em cima do Pokémon mostra só `trainerPct`. */
+  xpBonus?: import("@/lib/xpBonus").XpBonus;
+  /** False no 1º minuto da hunt: as taxas ainda estão sendo medidas. */
+  ratesReady?: boolean;
+  /** A janela do jogo desta conta está aberta no computador. */
+  browserOpen?: boolean;
+  /** Queda inesperada: o bot já está refazendo a conexão. `until` (ms) marca o fim do aviso de 30 s. */
+  reconnect?: { text: string; since: number; until: number } | null;
+  /** Problema de reposição em aberto (ex.: sem ouro para a poção). */
+  supplyAlert?: string | null;
+  /** Modo Auto-Pokédex: alvo atual e quantas espécies faltam. */
+  pokedex?: { target: string | null; missing: number; skipped: number } | null;
+  /** Modo Bestiário: alvo atual, abates dele, a meta sorteada e quantas espécies faltam. */
+  bestiary?: { target: string | null; kills: number; goal: number | null; missing: number; skipped: number } | null;
+  /** Passe e Boss automáticos (perfil de atividades). */
+  activities?: { pass: boolean; boss: { key: string; done: number; perDay: number } | null } | null;
   /** Barra de XP do treinador (o do Pokémon equipado vem em `pokemon.xp`). */
   xp?: XpBar | null;
   goldPerHour: number;
@@ -80,9 +105,38 @@ export interface AccountSnapshot {
   /** Rota de evolução por nível (null se a conta não tem executor). */
   route?: import("./route").RouteStatus | null;
   /** Opções do jogo que o painel edita: poção por HP e Revive ao desmaiar. */
-  automation?: { autoPotion: boolean; hpLimiar: number | null; autoRevive: boolean };
+  automation?: {
+    autoPotion: boolean;
+    hpLimiar: number | null;
+    autoRevive: boolean;
+    autoBallAteCapturar: boolean;
+    autoBallSemParar: boolean;
+    autoVoltarHunt: boolean;
+    autoVendaDepot: boolean;
+    reviveIds: number[];
+  };
+  /** Pokémon Foco da conta e o modo da proteção anti-wipe (null = sem Foco). */
+  focus?: import("./focus").FocusCard | null;
+  /** Modo automático de hunt: sempre a melhor XP, ou a melhor área de Outland. */
+  huntMode?: import("./huntMode").HuntModeId;
+  /** Muda a cada troca de modo: o painel recalcula o ranking na hora. */
+  huntRev?: number;
+  /** O que a conta faz no modo automático (já em texto) e se está trocando de alvo. */
+  huntStatus?: { text: string; transition: boolean; mode: import("./huntMode").HuntModeId; target: string | null } | null;
+  /** Próxima Torre diária da conta (null = servidor antigo). */
+  tower?: (import("./towerRaid").TowerNext & { target: number }) | null;
+  /** Compra automática de poção e de ball (liga, mínimo e quantidade por compra). */
+  restock?: Record<"potion" | "ball" | "revive", { on: boolean; min: number; qty: number; max: number }>;
   /** Volta à última hunt quando a conta morre ou reseta. */
   returnToHunt?: boolean;
+  /** Perfil de Hunt em "Nenhum": a conta não caça. */
+  huntOff?: boolean;
+  /** Pausa por "Desistir do combate" na janela do jogo: hora (ms) em que a hunt volta. */
+  huntPauseUntil?: number | null;
+  /** A Prey que a conta está caçando (null = não está em modo Prey). */
+  prey?: { pk: number | null; name: string | null; bonus: "dano" | "defesa" | "captura" | "spawn" | null; stars: number | null; value: number | null } | null;
+  /** Vendas seguradas pela trava de 70% do mercado. */
+  sellAlerts?: import("./sales").SellAlert[];
   gold: number;
   gems: number;
   diamonds?: number;
@@ -94,7 +148,10 @@ export interface AccountSnapshot {
     /** Tudo que dá para equipar (com o estoque da conta): alimenta o seletor do card. */
     options?: { potion: EquippedItem[]; ball: EquippedItem[] };
   };
-  captured?: { session: number; failed: number; total: number; shiny: number };
+  /** `p4` = quatro IVs 32; `good` = nota acima de 4 (capturas da sessão). */
+  captured?: { session: number; p4?: number; p5?: number; top?: number; good?: number; failed: number; total: number; shiny: number };
+  /** Parado no Centro Pokémon (não está caçando nada). */
+  inCenter?: boolean;
   inventory?: {
     balls: { id: number; name: string; qty: number; icon?: string | null }[];
     items: InventoryItem[];

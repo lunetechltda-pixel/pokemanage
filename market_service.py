@@ -24,7 +24,7 @@ import re
 
 import market_stats
 from game_data import ITEM_NAMES, item_meta
-from item_labels import display_name, is_zmove_item, item_icon_path, item_name
+from item_labels import display_name, is_retired, is_zmove_item, item_icon_path, item_name
 from market import MarketError
 from notify import BLUE, GOLD, GREEN
 
@@ -255,6 +255,8 @@ class MarketService:
                 self._itens_at = time.time()
             return self._itens
 
+    _medias_failing = False
+
     async def refresh_medias(self, account_id: int | None = None) -> dict:
         async with self._ov_lock:
             if time.time() - self._medias_at > MEDIAS_TTL_S or not self._medias:
@@ -274,8 +276,12 @@ class MarketService:
         await self.refresh_itens(0 if force else OVERVIEW_TTL_S)
         try:
             await self.refresh_medias()
-        except MarketError:
-            pass  # sem médias o resto ainda serve
+            self._medias_failing = False
+        except MarketError as e:
+            # Sem médias o resto ainda serve, mas avisa uma vez por sequência de falhas (não a cada abertura da tela).
+            if not self._medias_failing:
+                log.warning("não consegui as médias do Market (%s); sigo sem elas", e)
+            self._medias_failing = True
         favs = set(self.store.market_favs())
         items = []
         for sid, r in self._itens.items():
@@ -284,6 +290,8 @@ class MarketService:
             except (TypeError, ValueError):
                 continue
             info = self.item_info(iid)
+            if is_retired(info["name"]):
+                continue
             row = {**info, "ads": r.get("anuncios", 0), "units": r.get("unidades", 0),
                    "minGold": r.get("minGold"), "minOrb": r.get("minOrb"), "fav": iid in favs}
             for moeda, key in (("gold", "Gold"), ("orb", "Orb")):

@@ -261,7 +261,7 @@ export function ChatPanel({ active = true, onClose, onPopout, popoutLabel }: { a
                 aria-selected={on}
                 onClick={() => pick(c.id)}
                 className={`relative flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg border px-1.5 py-1.5 text-xs font-bold transition-colors ${
-                  on ? "border-edge bg-[#3a2a12] text-poke-gold" : "border-line bg-tile text-mute hover:border-edge/60 hover:text-fg"
+                  on ? "border-edge bg-[#1d302e] text-poke-gold" : "border-line bg-tile text-mute hover:border-edge/60 hover:text-fg"
                 }`}
               >
                 <Icon className="size-3.5 shrink-0" aria-hidden />
@@ -319,7 +319,7 @@ export function ChatPanel({ active = true, onClose, onPopout, popoutLabel }: { a
           <button
             type="button"
             onClick={() => toBottom(true)}
-            className="absolute bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-edge bg-[#3a2a12] px-3 py-1 text-xs font-bold text-poke-gold shadow-lg"
+            className="absolute bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-edge bg-[#1d302e] px-3 py-1 text-xs font-bold text-poke-gold shadow-lg"
           >
             <ArrowDown className="size-3.5" aria-hidden /> {pending} {pending === 1 ? "nova" : "novas"}
           </button>

@@ -29,6 +29,11 @@ export interface AutomationPatch {
   /** Fração de 0,05 a 0,95: 0,4 = usar poção com HP ≤ 40%. */
   hpLimiar?: number;
   autoRevive?: boolean;
+  autoBallAteCapturar?: boolean;
+  autoBallSemParar?: boolean;
+  autoVoltarHunt?: boolean;
+  /** 205 = Revive, 206 = Max Revive. */
+  reviveIds?: number[];
 }
 
 export const routeApi = {
@@ -39,6 +44,8 @@ export const routeApi = {
     call<{ ok: boolean; copied: number }>("POST", `/api/accounts/${numId(accId)}/route/copy`, { targets: targets.map(numId) }),
   setAutomation: (accId: string, patch: AutomationPatch) =>
     call<{ ok: boolean; sent: string[] }>("POST", `/api/accounts/${numId(accId)}/automation`, patch),
+  setAutoSell: (accId: string, on: boolean) =>
+    call<{ ok: boolean }>("POST", `/api/accounts/${numId(accId)}/auto-sell`, { on }),
   setReturnToHunt: (accId: string, on: boolean) =>
     call<{ ok: boolean; on: boolean }>("PUT", `/api/accounts/${numId(accId)}/return-to-hunt`, { on }),
 };

@@ -7,9 +7,11 @@ import type { XpBar } from "@/lib/types";
 import { fmtShort } from "@/lib/utils";
 
 /** Treinador em dourado, Pokémon em azul: além da cor, cada barra diz de quem é. */
-export const XP_TRAINER = "#f3c04a";
-export const XP_MON = "#5cc8e8";
+export const XP_TRAINER = "#76b5ae";
+export const XP_MON = "#93b4d1";
 const EASE = [0.22, 1, 0.36, 1] as const;
+const RATE_STEP_MS = 60_000; // o ritmo (e a previsão "sobe em") só muda de 1 em 1 minuto
+const RATE_WINDOW_MS = 5 * 60_000;
 
 /** Quanto da barra do nível está cheio e quanto falta. Null quando o jogo não mandou os números. */
 export function xpProgress(bar?: XpBar | null) {
@@ -39,7 +41,7 @@ const pct = (v: number) => `${v >= 0.1 || v === 0 ? Math.floor(v * 100) : (Math.
 export interface XpTrack {
   /** Último ganho (some sozinho depois de uns segundos) ou, em `up`, a subida de nível. */
   ev: { key: number; gain: number; up: boolean } | null;
-  /** XP por hora medido aqui, nos últimos ~90 s (null até haver amostra suficiente). */
+  /** XP por hora medido aqui, nos últimos 5 min, atualizado 1 vez por minuto (null no primeiro minuto). */
   rate: number | null;
 }
 
@@ -49,6 +51,7 @@ export function useXpTrack(atual: number | null | undefined, level: number | nul
   const [rate, setRate] = useState<number | null>(null);
   const prev = useRef<{ x: number; lv: number | null } | null>(null);
   const samples = useRef<{ t: number; x: number }[]>([]);
+  const rateAt = useRef(0);
 
   useEffect(() => {
     if (atual == null) return;
@@ -64,10 +67,12 @@ export function useXpTrack(atual: number | null | undefined, level: number | nul
     if (p && lv !== p.lv) s.length = 0; // a barra recomeçou: a amostra antiga não vale
     prev.current = { x: atual, lv };
     s.push({ t: now, x: atual });
-    while (s.length > 1 && now - s[0].t > 90_000) s.shift();
+    while (s.length > 1 && now - s[0].t > RATE_WINDOW_MS) s.shift();
     const first = s[0];
-    const last = s[s.length - 1];
-    setRate(last.t - first.t >= 15_000 && last.x > first.x ? (last.x - first.x) / ((last.t - first.t) / 3_600_000) : null);
+    if (now - first.t >= RATE_STEP_MS && now - rateAt.current >= RATE_STEP_MS && atual > first.x) {
+      rateAt.current = now;
+      setRate((atual - first.x) / ((now - first.t) / 3_600_000));
+    }
   }, [atual, level]);
 
   useEffect(() => {
@@ -341,7 +346,7 @@ function Lane({ label, level, w, color, runner }: { label: string; level: number
           transition={reduce ? { duration: 0 } : { duration: 0.8, ease: EASE }}
         >
           <span
-            className="absolute right-0 top-1/2 flex size-9 translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 bg-[#1d140b]"
+            className="absolute right-0 top-1/2 flex size-9 translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 bg-[#191e20]"
             style={{ borderColor: color, boxShadow: `0 0 10px -2px ${color}99` }}
           >
             {runner}
@@ -366,7 +371,7 @@ export function XpRace({ trainer, mon, trainerRunner, monRunner }: { trainer: Xp
 }
 
 /** Mini gráfico do XP por hora nos últimos minutos (histórico que o painel já guarda). */
-export function XpSpark({ id, color = "#6fd47c" }: { id: string; color?: string }) {
+export function XpSpark({ id, color = "#a3c99a" }: { id: string; color?: string }) {
   const history = useHistory();
   const { d, area } = useMemo(() => {
     const pts = history.slice(-90).map((h) => Number(h[`${id}:xp`]) || 0);

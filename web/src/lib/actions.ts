@@ -47,6 +47,7 @@ export const actions = {
     call<{ ok: boolean; confirmed: boolean; tier: number }>("POST", `/api/accounts/${numId(accId)}/outland-tier`, { tier }),
   sheet: (accId: string) => call<PokemonSheet>("GET", `/api/accounts/${numId(accId)}/sheet`),
   resetSession: () => call<{ ok: boolean; reset: string[] }>("POST", "/api/session/reset"),
+  goToCenter: (accId: string) => call<{ ok: boolean }>("POST", `/api/accounts/${numId(accId)}/center`),
   cancelHuntQueue: (accId: string) => call<{ ok: boolean }>("DELETE", `/api/accounts/${numId(accId)}/hunt/queue`),
 };
 
@@ -65,6 +66,15 @@ export interface Hunt {
   looktype?: number | null;
   totalSpawns: number;
   especies: HuntSpecies[];
+  /** Drops que pertencem à área, e não a um Pokémon. */
+  drops?: Drop[];
+}
+/** Um item que pode cair: nome, chance em %, ícone e se é um raro (a Outland multiplica a chance). */
+export interface Drop {
+  n: string;
+  p: number;
+  i: string | null;
+  r?: boolean;
 }
 /** Um nível (tier) de Outland: `nivel` é o nível de treinador que libera, `mult` o multiplicador de itens raros. */
 export interface OutlandTier {
@@ -80,11 +90,11 @@ export interface HuntCatalog {
   hunts: Hunt[];
   outland?: { tiers: OutlandTier[]; tier: number };
 }
-/** Dados do jogo por espécie: nome, tipos, nomes do loot e looktype. */
+/** Dados do jogo por espécie: nome, tipos, drops e looktype. */
 export interface Creature {
   n: string;
   t: string[];
-  l: string[];
+  l: Drop[];
   lk: number | null;
 }
 

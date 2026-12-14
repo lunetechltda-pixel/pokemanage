@@ -54,7 +54,7 @@ export function matchup(defTypes: string[]) {
 
 /** Cores dos selos de tipo (as da tela do jogo). */
 export const TYPE_COLOR: Record<string, string> = {
-  NORMAL: "#8a8a6a", FIRE: "#e8622a", WATER: "#4a7fd6", ELECTRIC: "#d8b21a", GRASS: "#5aa83a", ICE: "#4fb4c2",
+  NORMAL: "#8a8a6a", FIRE: "#e8622a", WATER: "#4a7fd6", ELECTRIC: "#d8b21a", GRASS: "#5aa83a", ICE: "#93b4d1",
   FIGHTING: "#a8321e", POISON: "#8e3d9a", GROUND: "#b89a3e", FLYING: "#7d96dc", PSYCHIC: "#d8426a", BUG: "#8fa81c",
   ROCK: "#a08a3a", GHOST: "#5a4a8c", DRAGON: "#5a3ad0", DARK: "#4a3d36", STEEL: "#7a7a8e", FAIRY: "#d884b8",
 };

@@ -1,0 +1,4 @@
+# App de desktop rodando direto da pasta (instalar.bat): o bot, a janela e o ícone na bandeja.
+-r requirements.txt
+pystray>=0.19
+pillow>=10

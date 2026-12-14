@@ -17,7 +17,7 @@ export const TIER_NAME: Record<string, string> = {
 export const TIER_COLOR: Record<string, string> = {
   bronze: "#c98a55",
   prata: "#b9c4d0",
-  ouro: "#f3c04a",
+  ouro: "#76b5ae",
   platina: "#5fd6c8",
   diamante: "#7cb8ff",
   mestre: "#c48bff",

@@ -27,6 +27,9 @@ from dataclasses import dataclass, field
 
 log = logging.getLogger("hunt")
 
+RATE_STEP_S = 60            # a taxa mostrada na tela só muda de 1 em 1 minuto
+RATE_WINDOW_S = 5 * 60      # e é a média deste último trecho
+
 
 @dataclass
 class HuntSession:
@@ -42,6 +45,24 @@ class HuntSession:
     kills: int = 0
     xp_ganho: int = 0
     gold_ganho: int = 0
+    # (instante, xp, ouro) acumulados, um ponto por minuto
+    _samples: list = field(default_factory=list, repr=False)
+    _stable: tuple[float, float] | None = field(default=None, repr=False)
+
+    def stable_rates(self, now: float | None = None) -> tuple[float, float] | None:
+        """(XP/h, ouro/h) para a tela: média dos últimos minutos, recalculada no máximo 1 vez por minuto.
+        None no primeiro minuto da hunt, quando ainda não há o que medir."""
+        now = time.monotonic() if now is None else now
+        if not self._samples:
+            self._samples.append((self.started_at, 0, 0))
+        if now - self._samples[-1][0] >= RATE_STEP_S:
+            self._samples.append((now, self.xp_ganho, self.gold_ganho))
+            while len(self._samples) > 2 and now - self._samples[1][0] >= RATE_WINDOW_S:
+                self._samples.pop(0)
+            t0, xp0, gold0 = self._samples[0]
+            per_hour = 3600 / (now - t0)
+            self._stable = ((self.xp_ganho - xp0) * per_hour, (self.gold_ganho - gold0) * per_hour)
+        return self._stable
 
     @property
     def elapsed_h(self) -> float:
@@ -74,10 +95,22 @@ class HuntManager:
         self._wild_hp: dict[int, int] = {}  # slot -> hpAlvo mais recente do selvagem
         self._ws = None  # setado por bind() a cada nova sessão de WebSocket
         self.on_kill = None  # callback(xp, gold) opcional, chamado a cada kill
+        self.clock = time.monotonic
+        self.last_progress_at = self.clock()  # último abate, golpe ou hunt confirmada (vigia anti-travamento)
+        self._fields_logged = False  # o 1º abate deixa no log os nomes dos campos que o jogo mandou
 
     def bind(self, ws) -> None:
         """Associa a conexão WebSocket ativa (chamar a cada reconexão)."""
         self._ws = ws
+
+    def mark_progress(self) -> None:
+        self.last_progress_at = self.clock()
+
+    def hunting(self, slug: str | None) -> bool:
+        """A conta está mesmo caçando `slug`? A sessão guarda a última hunt confirmada e continua igual quando o
+        personagem vai ao Centro Pokémon (morte, visita, boss): lá ele não caça nada."""
+        s = self.session
+        return s is not None and s.slug == slug and not self.estado.get("noCentro")
 
     # ------------------------------------------------------------ comandos
     async def select_hunt(self, slug: str) -> None:
@@ -107,6 +140,7 @@ class HuntManager:
         (spec: "Duração da Hunt no Dashboard")."""
         self.session = HuntSession(slug=self.estado.get("huntSlug"))
         self._wild_hp.clear()
+        self.mark_progress()
 
     # ------------------------------------------------------------ frames
     def handle_frame(self, msg: dict) -> None:
@@ -130,13 +164,27 @@ class HuntManager:
         vez que o servidor para de enviar patches para esses IDs, mantê-los
         na lista local produz uma contagem de inventário errada)."""
         patch = dict(patch)  # não mutar o frame original
+        full = patch.pop("cheio", False)
         pk_mud = patch.pop("pkMud", None)
+        pk_parcial = patch.pop("pkParcial", None)
         pk_fora = patch.pop("pkFora", None)
+        dex_mud = patch.pop("dexMud", None)
+        dex_fora = patch.pop("dexFora", None)
+        if full:
+            self.estado.clear()
         self.estado.update(patch)
         if pk_mud:
             self._apply_pk_mud(pk_mud)
+        if pk_parcial:
+            self._apply_pk_partial(pk_parcial)
         if pk_fora:
             self._apply_pk_fora(pk_fora)
+        if dex_mud or dex_fora:
+            dex = dict(self.estado.get("pokedex") or {})
+            dex.update(dex_mud or {})
+            for key in dex_fora or []:
+                dex.pop(str(key), None)
+            self.estado["pokedex"] = dex
 
     def _apply_pk_mud(self, patches: list) -> None:
         pokemons = self.estado.setdefault("pokemons", [])
@@ -148,6 +196,14 @@ class HuntManager:
                 existing.update(patch)  # mescla campo a campo; ausentes mantêm valor anterior
             else:
                 pokemons.append(dict(patch))
+
+    def _apply_pk_partial(self, patches: list) -> None:
+        """Só os campos que mudaram, de Pokémon que a conta já tem (como o cliente do jogo)."""
+        by_id = {p.get("id"): p for p in self.estado.get("pokemons") or [] if isinstance(p, dict)}
+        for patch in patches:
+            existing = by_id.get(patch.get("id")) if isinstance(patch, dict) else None
+            if existing is not None:
+                existing.update(patch)
 
     def _apply_pk_fora(self, ids: list) -> None:
         out_ids = {i for i in ids if isinstance(i, int)}
@@ -167,9 +223,11 @@ class HuntManager:
             # Única confirmação que reinicia a duração/sessão (spec).
             self.session = HuntSession(slug=ev.get("slug"), nome=ev.get("nome"))
             self._wild_hp.clear()
+            self.mark_progress()
             log.info("[%s] Hunt confirmada: %s (%s)", self.account_name,
                      ev.get("nome"), ev.get("slug"))
         elif k == "ataque":
+            self.mark_progress()
             slot, hp_alvo = ev.get("slot"), ev.get("hpAlvo")
             if slot is not None and hp_alvo is not None:
                 self._wild_hp[slot] = hp_alvo
@@ -185,16 +243,21 @@ class HuntManager:
         if self.session is None:
             self.session = HuntSession(slug=self.estado.get("huntSlug"))
         s = self.session
+        if not self._fields_logged:
+            self._fields_logged = True        # só os nomes (sem valores): ajuda a achar bônus de XP que o jogo informe
+            log.info("[%s] campos do abate: %s", self.account_name, ", ".join(sorted(str(k) for k in ev)))
         s.kills += 1
+        self.mark_progress()
         s.xp_ganho += ev.get("xpTreinador", ev.get("xp", 0)) or 0
         s.gold_ganho += (ev.get("ouro", 0) or 0) + (ev.get("ouroVendaAuto", 0) or 0)
+        s.stable_rates()        # guarda o ponto do minuto mesmo com o painel fechado
         if self.on_kill:
             self.on_kill(ev.get("xpTreinador", ev.get("xp", 0)) or 0,
                          (ev.get("ouro", 0) or 0) + (ev.get("ouroVendaAuto", 0) or 0))
         slot = ev.get("slot")
         if slot is not None:
             self._wild_hp.pop(slot, None)
-        log.info("[%s] %s morreu (slot=%s) xp=%s gold=%s drops=%s",
+        log.debug("[%s] %s morreu (slot=%s) xp=%s gold=%s drops=%s",
                  self.account_name, ev.get("nome"), slot,
                  ev.get("xpTreinador", ev.get("xp")), ev.get("ouro"),
                  [d.get("nome") for d in ev.get("drops", [])])

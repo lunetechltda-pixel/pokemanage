@@ -127,8 +127,7 @@ class RouteRunner:
         self._blocked = None
         if d.action != "switch":
             return
-        s = self.conn.hunt.session
-        if s is not None and s.slug == d.slug:      # já está lá (reconexão, troca manual): só dá por feito
+        if self.conn.hunt.hunting(d.slug):          # já está lá (reconexão, troca manual): só dá por feito
             self.store.mark_route_done([*d.skipped, d.step_id])
             return
         self._attempt = _Attempt(d.step_id, d.slug, d.skipped, self._clock())
@@ -137,8 +136,7 @@ class RouteRunner:
 
     def _follow_attempt(self) -> None:
         a = self._attempt
-        s = self.conn.hunt.session
-        if s is not None and s.slug == a.slug:
+        if self.conn.hunt.hunting(a.slug):
             self.store.mark_route_done([*a.skipped, a.step_id])
             self._attempt = None
             return

@@ -47,41 +47,23 @@ function createStore<T>(initial: T) {
 const data = createStore<DataState>({ order: [], accounts: {}, history: [] });
 const link = createStore<LinkState>({ state: "connecting", lastMessageAt: null, attempts: 0 });
 
-const sameAccount = (a: AccountSnapshot, b: AccountSnapshot) =>
-  a.nick === b.nick &&
-  a.level === b.level &&
-  a.status === b.status &&
-  a.xpPerHour === b.xpPerHour &&
-  a.goldPerHour === b.goldPerHour &&
-  a.gold === b.gold &&
-  a.gems === b.gems &&
-  a.potions === b.potions &&
-  a.balls === b.balls &&
-  a.vip === b.vip &&
-  a.session?.startedAt === b.session?.startedAt &&
-  JSON.stringify(a.session?.items) === JSON.stringify(b.session?.items) &&
-  JSON.stringify(a.session?.shinies) === JSON.stringify(b.session?.shinies) &&
-  a.session?.outland === b.session?.outland &&
-  JSON.stringify(a.map) === JSON.stringify(b.map) &&
-  JSON.stringify(a.pass) === JSON.stringify(b.pass) &&
-  a.pokemon?.looktype === b.pokemon?.looktype &&
-  a.pokemon?.level === b.pokemon?.level &&
-  a.xp?.atual === b.xp?.atual &&
-  a.xp?.proximo === b.xp?.proximo &&
-  a.pokemon?.xp?.atual === b.pokemon?.xp?.atual &&
-  a.pokemon?.xp?.proximo === b.pokemon?.xp?.proximo &&
-  a.huntName === b.huntName &&
-  a.hunt?.kills === b.hunt?.kills &&
-  a.hunt?.minutes === b.hunt?.minutes &&
-  a.diamonds === b.diamonds &&
-  a.captured?.session === b.captured?.session &&
-  a.captured?.failed === b.captured?.failed &&
-  a.captured?.total === b.captured?.total &&
-  a.captured?.shiny === b.captured?.shiny &&
-  JSON.stringify(a.inventory) === JSON.stringify(b.inventory) &&
-  a.pokemon?.name === b.pokemon?.name &&
-  a.pokemon?.hp === b.pokemon?.hp &&
-  a.pokemon?.maxHp === b.pokemon?.maxHp;
+/** Igualdade profunda de valores vindos de JSON. Não depende de uma lista de campos: campo novo do servidor já conta. */
+function deepEqual(x: unknown, y: unknown): boolean {
+  if (x === y) return true;
+  if (typeof x !== "object" || typeof y !== "object" || x === null || y === null) return false;
+  if (Array.isArray(x) !== Array.isArray(y)) return false;
+  if (Array.isArray(x) && Array.isArray(y)) {
+    return x.length === y.length && x.every((v, i) => deepEqual(v, y[i]));
+  }
+  const ox = x as Record<string, unknown>;
+  const oy = y as Record<string, unknown>;
+  const kx = Object.keys(ox);
+  if (kx.length !== Object.keys(oy).length) return false;
+  return kx.every((k) => k in oy && deepEqual(ox[k], oy[k]));
+}
+
+/** Verdadeiro só se NADA na conta mudou (qualquer campo, em qualquer profundidade): aí a mesma referência é mantida. */
+export const sameAccount = (a: AccountSnapshot, b: AccountSnapshot) => deepEqual(a, b);
 
 export function applySnapshot(msg: SnapshotMessage) {
   if (typeof msg.economy === "boolean") setEconomyMode(msg.economy);
@@ -110,7 +92,7 @@ export function applySnapshot(msg: SnapshotMessage) {
   }
   const orderChanged = order.length !== prev.order.length || order.some((id, i) => id !== prev.order[i]);
 
-  // Historico para os graficos: um ponto por snapshot.
+  // Historico para os graficos: um ponto cada vez que alguma taxa muda (elas mudam de minuto em minuto).
   const point: HistoryPoint = { t: msg.ts };
   for (const id of order) {
     const acc = accounts[id];
@@ -118,7 +100,9 @@ export function applySnapshot(msg: SnapshotMessage) {
     point[`${id}:gold`] = acc.goldPerHour;
     point[`${id}:xp`] = acc.xpPerHour;
   }
-  const history = [...prev.history, point].slice(-HISTORY_MAX);
+  const last = prev.history[prev.history.length - 1];
+  const moved = !last || Object.keys(point).some((k) => k !== "t" && point[k] !== last[k]);
+  const history = moved ? [...prev.history, point].slice(-HISTORY_MAX) : prev.history;
 
   data.set({
     order: orderChanged ? order : prev.order,
@@ -205,6 +189,17 @@ export const useAccountIds = () =>
 
 export const useAccountsMap = () =>
   useSyncExternalStore(data.subscribe, () => data.get().accounts);
+
+/** Leitura pontual do mapa atual (para temporizadores): não assina nem re-renderiza. */
+export const getAccountsNow = () => data.get().accounts;
+
+/**
+ * Assina só um valor derivado das contas. O componente re-renderiza apenas quando o resultado muda,
+ * não a cada snapshot. `select` deve devolver um valor primitivo (número, texto, booleano): é ele que o React compara.
+ */
+export function useAccountsSelect<T extends string | number | boolean | null>(select: (accounts: Record<string, AccountSnapshot>) => T): T {
+  return useSyncExternalStore(data.subscribe, () => select(data.get().accounts));
+}
 
 export function useAccount(id: string): AccountSnapshot | undefined {
   return useSyncExternalStore(data.subscribe, () => data.get().accounts[id]);

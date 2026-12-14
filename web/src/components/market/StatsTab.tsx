@@ -10,9 +10,9 @@ const PERIODS: { id: StatsPeriod; label: string }[] = [
   { id: "7d", label: "7 dias" },
   { id: "30d", label: "30 dias" },
 ];
-const BLUE = "#5cc8e8";
-const GOLD = "#f3c04a";
-const GRID = "#3b2b17";
+const BLUE = "#93b4d1";
+const GOLD = "#76b5ae";
+const GRID = "#2d3639";
 const SHOW_FIRST = 10;
 
 // ------------------------------------------------------------------ formatação
@@ -46,7 +46,7 @@ function Spark({ values, tone }: { values: number[]; tone: "up" | "down" | "flat
   const W = 64;
   const H = 22;
   const pts = values.map((v, i) => `${(i / (values.length - 1)) * W},${H - 2 - ((v - lo) / span) * (H - 4)}`).join(" ");
-  const color = tone === "up" ? "#6fd47c" : tone === "down" ? "#ef6b5b" : "#b39a6e";
+  const color = tone === "up" ? "#a3c99a" : tone === "down" ? "#d98080" : "#93a3a1";
   return (
     <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="shrink-0" aria-hidden>
       <polyline points={pts} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
@@ -203,13 +203,13 @@ function IndexChart({ index }: { index: NonNullable<MarketStats["index"]> }) {
   return (
     <div>
       <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full touch-manipulation" role="img" aria-label={`Preços dos itens: ${fmtPct(index.change)} no período`}>
-        <line x1={pad} x2={W - pad} y1={y(100)} y2={y(100)} stroke="#b39a6e" strokeWidth="1" strokeDasharray="4 4" />
+        <line x1={pad} x2={W - pad} y1={y(100)} y2={y(100)} stroke="#93a3a1" strokeWidth="1" strokeDasharray="4 4" />
         <polygon points={`${x(0)},${H - pad} ${line} ${x(pts.length - 1)},${H - pad}`} fill={GOLD} opacity="0.1" />
         <polyline points={line} fill="none" stroke={GOLD} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
         {pts.map((p, i) => (
           <g key={p.day} onMouseEnter={() => setPick(i)} onClick={() => setPick(i)}>
             <rect x={x(i) - (W - pad * 2) / (pts.length - 1) / 2} y={0} width={(W - pad * 2) / (pts.length - 1)} height={H} fill="transparent" />
-            {pick === i && <circle cx={x(i)} cy={y(p.index)} r="5" fill={GOLD} stroke="#0e0a06" strokeWidth="2" />}
+            {pick === i && <circle cx={x(i)} cy={y(p.index)} r="5" fill={GOLD} stroke="#161a1c" strokeWidth="2" />}
           </g>
         ))}
       </svg>
@@ -281,7 +281,7 @@ function HoursChart({ hours, from, now }: { hours: MarketStats["hours"]; from: n
             >
               <span
                 className="block w-full rounded-t-sm transition-opacity"
-                style={{ height: `${d.sales ? Math.max((d.sales / max) * 100, 6) : 3}%`, background: pick === d.h ? "#fff3c4" : peak.has(d.h) ? GOLD : d.sales ? "#8a6d3f" : "#3b2b17", opacity: pick != null && pick !== d.h ? 0.55 : 1 }}
+                style={{ height: `${d.sales ? Math.max((d.sales / max) * 100, 6) : 3}%`, background: pick === d.h ? "#fff3c4" : peak.has(d.h) ? GOLD : d.sales ? "#8a6d3f" : "#2d3639", opacity: pick != null && pick !== d.h ? 0.55 : 1 }}
               />
             </button>
           ))}
@@ -351,7 +351,7 @@ function PriceChart({ detail }: { detail: StatsDetail }) {
         {pts.map((p, i) => (
           <g key={p.k} onMouseEnter={() => setPick(i)} onClick={() => setPick(i)}>
             <rect x={x(i) - step / 2} y={0} width={step} height={H} fill="transparent" />
-            {pick === i && <circle cx={x(i)} cy={y(p.avg as number)} r="5" fill={BLUE} stroke="#0e0a06" strokeWidth="2" />}
+            {pick === i && <circle cx={x(i)} cy={y(p.avg as number)} r="5" fill={BLUE} stroke="#161a1c" strokeWidth="2" />}
           </g>
         ))}
       </svg>

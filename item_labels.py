@@ -39,6 +39,12 @@ def is_zmove_item(item_id) -> bool:
         return False
 
 
+def is_retired(name) -> bool:
+    """Silver e Gold Boss Token não são mais negociáveis no jogo: o painel não conta, não lista e não vende."""
+    low = str(name or "").casefold()
+    return "boss" in low and "token" in low and any(w in low for w in ("silver", "gold", "prata", "ouro", "dourad"))
+
+
 def display_name(text: str | None) -> str:
     """"TM Disk Piece" -> "Fragmento de Z-Move"; "Fire-Type TM Disk" -> "Z-Move FIRE"; o resto passa igual.
     Aceita também uma descrição inteira ("6× TM Disk Piece")."""

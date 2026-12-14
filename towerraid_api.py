@@ -1,0 +1,52 @@
+"""Raid e Torre automáticos: ler o estado/log e ajustar as regras de uma conta."""
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from fastapi import FastAPI, Query, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+
+if TYPE_CHECKING:
+    from auth import Auth
+    from manager import AccountManager
+
+
+class TowerRaidIn(BaseModel):
+    raid: bool
+    tower: bool
+    target: int
+    hour: int
+    keepRaidToken: bool = True
+    minute: int = 0
+    jitter: int = 20
+    onShortage: str = "skip"
+    maxTokenPrice: int = 0
+
+
+def register_towerraid_routes(app: FastAPI, manager: "AccountManager", auth: "Auth") -> None:
+    def tr_of(acc_id: int):
+        conn = manager.get(acc_id)
+        return getattr(conn, "towerraid", None) if conn is not None else None
+
+    @app.get("/api/accounts/{acc_id}/tower-raid")
+    async def get_tr(acc_id: int, request: Request, tok: str | None = Query(None, alias="token")):
+        if (r := auth.guard(request, tok)):
+            return r
+        tr = tr_of(acc_id)
+        if tr is None:
+            return JSONResponse({"error": "conta não encontrada ou desligada"}, status_code=404)
+        return tr.card()
+
+    @app.put("/api/accounts/{acc_id}/tower-raid")
+    async def put_tr(acc_id: int, body: TowerRaidIn, request: Request, tok: str | None = Query(None, alias="token")):
+        if (r := auth.guard(request, tok)):
+            return r
+        tr = tr_of(acc_id)
+        if tr is None:
+            return JSONResponse({"error": "conta não encontrada ou desligada"}, status_code=404)
+        try:
+            tr.configure(**body.model_dump(exclude_unset=True))      # o que não veio fica como estava
+        except ValueError as e:
+            return JSONResponse({"error": str(e)}, status_code=400)
+        return {"ok": True, **tr.card()}

@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field, model_validator
 from auth import Auth
 import market_hub
 import market_stats
+import arbitrage
 from market import MarketError
 from market_hub import HubClient, HubError
 from market_service import MarketService, today_key
@@ -118,6 +119,31 @@ def register_market_routes(app: FastAPI, manager: "AccountManager", store: "Stor
             return await svc.overview(force)
         except MarketError as e:
             return fail(e)
+
+    # ---------------------------------------------------------------- arbitragem ouro → Gema
+    @app.get("/api/market/arbitrage")
+    async def arbitrage_view(request: Request, tok: str | None = Query(None, alias="token"), force: bool = False):
+        """Ranking do menor custo por Gema, a configuração do bot e o registro do que ele fez."""
+        if (r := guard(request, tok)):
+            return r
+        try:
+            ov = await svc.overview(force)
+        except MarketError as e:
+            return fail(e)
+        rows = arbitrage.rank(ov.get("items") or [])
+        accounts = [{"id": c.acc.index, "nick": c.acc.nick, "gold": int(c.estado.get("gold") or 0),
+                     "online": bool(getattr(c, "can_send", False))} for c in manager.connections()]
+        return {"ts": ov.get("ts"), "rows": rows, "accounts": accounts, **manager.arbitrage.card_view()}
+
+    @app.put("/api/market/arbitrage")
+    async def arbitrage_save(body: dict, request: Request, tok: str | None = Query(None, alias="token")):
+        if (r := guard(request, tok)):
+            return r
+        try:
+            cfg = manager.arbitrage.configure(body)
+        except (ValueError, TypeError) as e:
+            return JSONResponse({"error": str(e)}, status_code=400)
+        return {"ok": True, "config": cfg, "log": list(manager.arbitrage.events)[-25:]}
 
     _pokemon_names: list[dict] = []
 

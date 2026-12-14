@@ -1,0 +1,71 @@
+{
+  "name": "pokeidle-manager",
+  "productName": "PokeIdle Manager",
+  "version": "6.8.0",
+  "private": true,
+  "description": "Painel do PokeIdle Manager em janela própria",
+  "author": "PokeIdle Manager",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test electron/test/backend.test.js electron/test/main.test.js electron/test/package.test.js electron/test/updates.test.js electron/test/deliver.test.js electron/test/installer.test.js",
+    "backend": "venv\\Scripts\\python.exe scripts\\build_backend.py",
+    "dist": "npm run backend && electron-builder --win nsis --publish never && node scripts/deliver-installer.js",
+    "publicar": "node scripts/publish-release.js"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "io.pokeidle.manager.desktop",
+    "productName": "PokeIdle Manager",
+    "directories": {
+      "output": "dist_instalador",
+      "buildResources": "electron/assets"
+    },
+    "files": [
+      "electron/**/*",
+      "!electron/test/**",
+      "!electron/installer.nsh",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "build/backend/PokeIdleBackend",
+        "to": "backend"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "electron/assets/icon.ico",
+      "artifactName": "PokeIdleManager-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "shortcutName": "PokeIdle Manager",
+      "include": "electron/installer.nsh",
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "brandieditor-beep",
+        "repo": "pokeidle-manager",
+        "releaseType": "release"
+      }
+    ]
+  }
+}

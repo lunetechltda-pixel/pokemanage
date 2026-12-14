@@ -15,6 +15,7 @@ ligada, entra na fila assim que a espera entre partidas acaba. Nada disso mexe n
 from __future__ import annotations
 
 import asyncio
+from tasks import spawn
 import json
 import logging
 import time
@@ -240,7 +241,7 @@ class PvpManager:
         log.info("[%s] pvp: %s contra %s (%+d)", self.account_name, "vitória" if won else "derrota", nick, delta)
         # O cliente do jogo confirma a partida e atualiza o rank logo depois; sem isso o jogo a trata como não vista.
         if p.get("id") is not None:
-            asyncio.get_running_loop().create_task(self._after_match(p["id"]))
+            spawn(self._after_match(p["id"]), f"pvp-after:{self.account_name}")
 
     async def _after_match(self, match_id) -> None:
         await self._send({"t": "pvp.partida.vista", "id": match_id})

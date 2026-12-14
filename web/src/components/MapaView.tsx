@@ -1,11 +1,14 @@
+import { AccountBar } from "@/components/AccountBar";
 import { AnimatePresence, motion } from "framer-motion";
 import { ChevronDown, Loader2, Lock, Search, Swords, Timer, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BestHuntCard } from "@/components/BestHuntCard";
+import { DropList } from "@/components/Drops";
 import { HuntRow, TypeChip } from "@/components/HuntRow";
-import { PokemonSprite } from "@/components/Sprites";
+import { ItemSprite, PokemonSprite } from "@/components/Sprites";
 import { Reveal } from "@/components/ui";
-import { actions, useCreatures, useHuntCatalog, type Creature, type Hunt, type OutlandTier } from "@/lib/actions";
+import { actions, useCreatures, useHuntCatalog, type Creature, type Drop, type Hunt, type OutlandTier } from "@/lib/actions";
+import { allDrops, dropHits, fmtChance, type DropHit } from "@/lib/drops";
 import { type HuntOrder, rankLines, useBestHunts } from "@/lib/huntAdvisor";
 import { inRegion, REGIONS, regionOfHunt } from "@/lib/regions";
 import { useAccountIds, useAccountsMap } from "@/lib/telemetry";
@@ -13,6 +16,8 @@ import { effectiveness, matchup, TYPE_COLOR, TYPES } from "@/lib/typeChart";
 import { fmtInt } from "@/lib/utils";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
+/** Quantas áreas a busca por drop mostra de uma vez. */
+const DROP_LIMIT = 80;
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 
@@ -86,7 +91,7 @@ type Status = { slug: string; state: "sending" | "ok" | "ignored" | "err" | "que
 const secs = (ms: number) => `${Math.max(1, Math.ceil(ms / 1000))} s`;
 
 /** Painel de análise da área: espécies, fraquezas, resistências e drops (dados públicos do jogo). */
-function Analyser({ hunt, creatures }: { hunt: Hunt | null; creatures: Record<string, Creature> | null }) {
+function Analyser({ hunt, creatures, outlandMult }: { hunt: Hunt | null; creatures: Record<string, Creature> | null; outlandMult: number }) {
   if (!hunt) {
     return (
       <div className="flex h-full min-h-40 flex-col items-center justify-center gap-2 px-4 text-center text-sm text-mute">
@@ -96,8 +101,11 @@ function Analyser({ hunt, creatures }: { hunt: Hunt | null; creatures: Record<st
     );
   }
   const species = [...hunt.especies].sort((a, b) => b.pontos - a.pontos);
-  const drops = new Set<string>();
-  for (const e of species) for (const d of creatures?.[String(e.pokeId)]?.l ?? []) drops.add(d);
+  // Os raros caem de qualquer Pokémon da área: aparecem uma vez só, no fim.
+  const rare = new Map<string, Drop>();
+  for (const e of species) for (const d of creatures?.[String(e.pokeId)]?.l ?? []) if (d.r) rare.set(d.n, d);
+  const areaDrops = [...rare.values(), ...(hunt.drops ?? [])];
+  const mult = hunt.area === "outland" ? outlandMult : 1;
   return (
     <motion.div key={hunt.slug} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.22, ease: EASE }} className="space-y-3">
       <div>
@@ -110,6 +118,7 @@ function Analyser({ hunt, creatures }: { hunt: Hunt | null; creatures: Record<st
       {species.map((e) => {
         const c = creatures?.[String(e.pokeId)];
         const m = c ? matchup(c.t) : null;
+        const own = c?.l.filter((d) => !d.r) ?? [];
         return (
           <section key={e.pokeId} className="border-t border-line pt-2">
             <div className="flex items-center gap-2">
@@ -119,6 +128,12 @@ function Analyser({ hunt, creatures }: { hunt: Hunt | null; creatures: Record<st
                 <div className="mt-0.5 flex gap-1">{c?.t.map((t) => <TypeChip key={t} type={t} />)}</div>
               </div>
             </div>
+            {own.length > 0 && (
+              <div className="mt-2">
+                <div className="mb-1 text-xs font-bold uppercase tracking-wide text-mute">Dropa</div>
+                <DropList drops={own} />
+              </div>
+            )}
             {m && (
               <dl className="mt-2 space-y-1.5 text-xs">
                 <div>
@@ -134,19 +149,32 @@ function Analyser({ hunt, creatures }: { hunt: Hunt | null; creatures: Record<st
           </section>
         );
       })}
-      {drops.size > 0 && (
+      {areaDrops.length > 0 && (
         <section className="border-t border-line pt-2">
-          <div className="mb-1.5 text-xs font-bold uppercase tracking-wide text-mute">Pode dropar</div>
-          <ul className="flex flex-wrap gap-1">
-            {[...drops].slice(0, 24).map((d) => (
-              <li key={d} className="rounded border border-line bg-void px-1.5 py-0.5 text-xs">
-                {d}
-              </li>
-            ))}
-          </ul>
+          <div className="mb-1.5 text-xs font-bold uppercase tracking-wide text-mute">Raros desta área (qualquer Pokémon)</div>
+          <DropList drops={areaDrops} mult={mult} />
+          {mult > 1 && <p className="mt-1 text-xs text-mute">Chances já com o multiplicador ×{String(mult).replace(".", ",")} do nível de Outland da conta.</p>}
         </section>
       )}
     </motion.div>
+  );
+}
+
+/** Embaixo da área, na busca por drop: o item, a chance e qual Pokémon larga. */
+function DropMatches({ hunt, hits }: { hunt: Hunt; hits: DropHit[] }) {
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-1.5 pl-2">
+      <span className="rounded-full bg-[#e6edec]/[0.08] px-2 py-1 text-xs text-mute">{regionOfHunt(hunt)?.label ?? cap(hunt.area)}</span>
+      {hits.slice(0, 4).map((hit) => (
+        <span key={hit.drop.n} className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-line bg-tile py-0.5 pl-1 pr-2.5 text-xs">
+          <ItemSprite icon={hit.drop.i} size={20} />
+          <span className="shrink-0 font-medium">{hit.drop.n}</span>
+          <span className="tnum shrink-0 text-poke-gold">{fmtChance(hit.chance)}</span>
+          <span className="truncate text-mute">{hit.species.length ? hit.species.join(", ") : "qualquer Pokémon"}</span>
+        </span>
+      ))}
+      {hits.length > 4 && <span className="text-xs text-mute">+{hits.length - 4}</span>}
+    </div>
   );
 }
 
@@ -162,6 +190,7 @@ export function MapaView() {
 
   const [area, setArea] = useState("");
   const [query, setQuery] = useState("");
+  const [dropQuery, setDropQuery] = useState("");
   const [types, setTypes] = useState<string[]>([]);
   const [mode, setMode] = useState<Mode>("own");
   const [onlyOpen, setOnlyOpen] = useState(false);
@@ -187,13 +216,24 @@ export function MapaView() {
   const region = REGIONS.find((r) => r.id === area) ?? REGIONS[0];
 
   const q = query.trim().toLowerCase();
-  const list = useMemo(
-    () =>
-      (cat?.hunts ?? [])
-        .filter((h) => inRegion(h, region) && (!onlyOpen || h.nivel <= level) && matches(h, creatures, q, types, mode))
-        .sort((a, b) => a.nivel - b.nivel || a.nome.localeCompare(b.nome)),
-    [cat, region, onlyOpen, level, creatures, q, types, mode],
-  );
+  const dropQ = dropQuery.trim();
+  const tierNow = acc?.map?.outland?.tier ?? cat?.outland?.tier;
+  const outlandMult = cat?.outland?.tiers.find((t) => t.tier === tierNow)?.mult ?? 1;
+  const dropNames = useMemo(() => allDrops(cat?.hunts ?? [], creatures), [cat, creatures]);
+  // A busca por drop olha todas as regiões e põe na frente onde o item cai mais.
+  const { list, found, total } = useMemo(() => {
+    const base = (cat?.hunts ?? [])
+      .filter((h) => (dropQ || inRegion(h, region)) && (!onlyOpen || h.nivel <= level) && matches(h, creatures, q, types, mode))
+      .sort((a, b) => a.nivel - b.nivel || a.nome.localeCompare(b.nome));
+    const found = new Map<string, DropHit[]>();
+    if (!dropQ) return { list: base, found, total: base.length };
+    const ranked = base
+      .map((h) => ({ h, ...dropHits(h, creatures, dropQ, outlandMult) }))
+      .filter((x) => x.hits.length)
+      .sort((a, b) => b.perKill - a.perKill || a.h.nivel - b.h.nivel);
+    for (const x of ranked) found.set(x.h.slug, x.hits);
+    return { list: ranked.slice(0, DROP_LIMIT).map((x) => x.h), found, total: ranked.length };
+  }, [cat, region, onlyOpen, level, creatures, q, types, mode, dropQ, outlandMult]);
   const focused = useMemo(() => cat?.hunts.find((h) => h.slug === (focus ?? currentSlug)) ?? null, [cat, focus, currentSlug]);
 
   const hunt = useCallback(
@@ -285,31 +325,17 @@ export function MapaView() {
     <div className="space-y-3 sm:space-y-4">
       {/* Conta que vai caçar */}
       <Reveal index={0}>
-        <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="Conta que vai caçar">
-          <span className="label mr-1">Conta</span>
-          {ids.map((id) => {
-            const a = accounts[id];
-            const on = id === selected;
-            return (
-              <button
-                key={id}
-                type="button"
-                role="radio"
-                aria-checked={on}
-                className="btn"
-                data-active={on}
-                onClick={() => {
-                  setPicked(id);
-                  setStatus(null);
-                  setTierMsg(null);
-                  setFocus(null);
-                }}
-              >
-                <span className={`size-2 rounded-full ${a?.status === "online" ? "bg-poke-green" : "bg-mute"}`} aria-hidden />
-                {a?.nick ?? id}
-              </button>
-            );
-          })}
+        <div className="flex flex-wrap items-center gap-2">
+          <AccountBar
+            value={selected}
+            label="Conta que vai caçar"
+            onChange={(id) => {
+              setPicked(id);
+              setStatus(null);
+              setTierMsg(null);
+              setFocus(null);
+            }}
+          />
           {acc && (
             <span className="ml-auto text-sm text-mute">
               Caçando em <b className="font-semibold text-fg">{acc.huntName ?? cat?.hunts.find((h) => h.slug === currentSlug)?.nome ?? "—"}</b>
@@ -319,7 +345,7 @@ export function MapaView() {
       </Reveal>
 
       {!online && acc && (
-        <p className="rounded-lg border border-[#7a5a1c] bg-[#33260e] px-3 py-2 text-sm text-poke-gold" role="status">
+        <p className="rounded-lg border border-[#2c5e5a] bg-[#1c2b2a] px-3 py-2 text-sm text-poke-gold" role="status">
           {acc.nick} não está online agora: dá para ver o mapa, mas só dá para trocar de hunt com a conta conectada.
         </p>
       )}
@@ -396,6 +422,17 @@ export function MapaView() {
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-mute" aria-hidden />
               <input className="field w-full !pl-9" type="search" placeholder="Buscar área ou Pokémon…" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Buscar área ou Pokémon" />
             </label>
+            <label className="relative block sm:w-60">
+              <span className="pointer-events-none absolute left-2.5 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center text-mute">
+                <ItemSprite icon={dropNames.find((d) => d.n.toLowerCase() === dropQ.toLowerCase())?.i ?? "/img/itens/boss-token.png"} size={18} />
+              </span>
+              <input className="field w-full !pl-9" type="search" list="drops-do-mapa" placeholder="Filtrar por drop…" value={dropQuery} onChange={(e) => setDropQuery(e.target.value)} aria-label="Filtrar por item de drop" />
+              <datalist id="drops-do-mapa">
+                {dropNames.map((d) => (
+                  <option key={d.n} value={d.n} />
+                ))}
+              </datalist>
+            </label>
             <div className="flex gap-2 [&>button]:flex-1 sm:[&>button]:flex-none">
             <button type="button" className="btn" data-active={types.length > 0} aria-expanded={filtersOpen} onClick={() => setFiltersOpen((v) => !v)}>
               Tipo{types.length ? `: ${types.length}` : ""}
@@ -406,7 +443,7 @@ export function MapaView() {
             </button>
             </div>
             <span className="text-xs text-mute sm:ml-auto" aria-live="polite">
-              {fmtInt(list.length)} áreas em {region.label}
+              {dropQ ? `${fmtInt(total)} áreas dropam isso, em todas as regiões` : `${fmtInt(total)} áreas em ${region.label}`}
             </span>
           </div>
           <AnimatePresence initial={false}>
@@ -466,7 +503,7 @@ export function MapaView() {
               transition={{ duration: 0.2, ease: EASE }}
               className="overflow-hidden"
             >
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-edge bg-[#3a2a12] px-3 py-2 text-sm text-poke-gold">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-edge bg-[#1d302e] px-3 py-2 text-sm text-poke-gold">
                 <Timer className="size-4 shrink-0" aria-hidden />
                 <span className="min-w-0 flex-1">
                   {acc?.nick ?? "A conta"} está em combate. Assim que puder sair, troca para <b>{pendingName || pendingSlug}</b>
@@ -502,14 +539,16 @@ export function MapaView() {
       {cat && cat.hunts.length > 0 && (
         <Reveal index={3}>
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
-            <ul key={area} className="min-w-0 space-y-1.5 lg:max-h-[calc(100vh-22rem)] lg:overflow-y-auto lg:pr-1">
+            <ul key={dropQ ? "drop" : area} className="min-w-0 space-y-1.5 lg:max-h-[calc(100vh-22rem)] lg:overflow-y-auto lg:pr-1">
               {list.length === 0 && (
                 <li className="card p-8 text-center text-sm text-mute">
-                  {query || types.length || onlyOpen ? "Nenhuma área com esses filtros." : `${region.label} ainda não tem áreas no jogo.`}
+                  {dropQ ? `Nenhuma área dropa "${dropQ}" com esses filtros.` : query || types.length || onlyOpen ? "Nenhuma área com esses filtros." : `${region.label} ainda não tem áreas no jogo.`}
                 </li>
               )}
               {list.map((h, i) => {
+                const hits = found.get(h.slug);
                 const row = (
+                  <>
                   <HuntRow
                     h={h}
                     creatures={creatures}
@@ -523,6 +562,8 @@ export function MapaView() {
                     onFocus={setFocus}
                     onHunt={hunt}
                   />
+                  {hits && <DropMatches hunt={h} hits={hits} />}
+                  </>
                 );
                 // Só as primeiras linhas animam a entrada (listas de 100+ áreas não ficam pesadas).
                 return i < 14 ? (
@@ -533,10 +574,11 @@ export function MapaView() {
                   <li key={h.slug}>{row}</li>
                 );
               })}
+              {total > list.length && <li className="p-2 text-center text-xs text-mute">Mostrando as {list.length} melhores de {fmtInt(total)}. Use "Liberadas" ou a busca para afinar.</li>}
             </ul>
             <aside className="card p-3 lg:sticky lg:top-16 lg:max-h-[calc(100vh-22rem)] lg:overflow-y-auto" aria-label="Análise da área">
               <div className="mb-2 text-xs font-bold uppercase tracking-wide text-mute">Análise da área</div>
-              <Analyser hunt={focused} creatures={creatures} />
+              <Analyser hunt={focused} creatures={creatures} outlandMult={outlandMult} />
             </aside>
           </div>
         </Reveal>

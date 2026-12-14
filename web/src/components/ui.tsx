@@ -1,3 +1,4 @@
+import { DeleteButton } from "@/components/DeleteButton";
 import { AnimatePresence, animate, motion, useMotionValue, useTransform } from "framer-motion";
 import { Component, useEffect } from "react";
 import { fmtShort } from "@/lib/utils";
@@ -5,9 +6,9 @@ import { fmtShort } from "@/lib/utils";
 const EASE = [0.22, 1, 0.36, 1] as const;
 
 /** Número que "rola" até o novo valor (ease-out exponencial), sem re-render do React por frame. */
-export function AnimatedNumber({ value, format = fmtShort }: { value: number; format?: (n: number) => string }) {
+export function AnimatedNumber({ value, format = fmtShort, precise = false }: { value: number; format?: (n: number) => string; precise?: boolean }) {
   const mv = useMotionValue(value);
-  const text = useTransform(mv, (v) => format(Math.round(v)));
+  const text = useTransform(mv, (v) => format(precise ? v : Math.round(v)));
   useEffect(() => {
     const c = animate(mv, value, { duration: 0.8, ease: [0.22, 1, 0.36, 1] });
     return () => c.stop();
@@ -15,31 +16,9 @@ export function AnimatedNumber({ value, format = fmtShort }: { value: number; fo
   return <motion.span className="tnum">{text}</motion.span>;
 }
 
-const CORNER = "M2 2 L2 26 Q2 30 6 30 M2 2 L26 2 Q30 2 30 6 M8 8 L8 16 M8 8 L16 8";
-
-/** Moldura do painel: borda dourada dupla + ornamentos nos 4 cantos. */
+/** Moldura do painel: borda fina fria e marcas de canto em "L", no estilo central de comando. */
 export function Frame({ children }: { children: React.ReactNode }) {
-  const corner = (cls: string) => (
-    <svg aria-hidden viewBox="0 0 32 32" className={`pointer-events-none absolute size-5 text-edge sm:size-8 ${cls}`} fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
-      <path d={CORNER} />
-      <path d="M12 12 l3 3 l-3 3 l-3 -3 z" fill="currentColor" stroke="none" />
-    </svg>
-  );
-  return (
-    <div
-      className="relative w-full rounded-2xl border-[3px] border-[#8a5f22] px-2.5 pb-4 pt-3 sm:rounded-[22px] sm:px-8 sm:pb-4 sm:pt-5"
-      style={{
-        background: "linear-gradient(180deg, rgba(36,26,15,.75), rgba(18,12,7,.85))",
-        boxShadow: "inset 0 0 0 1px #3b2b17, inset 0 0 60px rgba(0,0,0,.45), 0 20px 60px -20px rgba(0,0,0,.8)",
-      }}
-    >
-      {corner("left-1 top-1")}
-      {corner("right-1 top-1 rotate-90")}
-      {corner("bottom-1 right-1 rotate-180")}
-      {corner("bottom-1 left-1 -rotate-90")}
-      {children}
-    </div>
-  );
+  return <div className="w-full px-1 pb-4 pt-2 sm:px-2 sm:pt-4">{children}</div>;
 }
 
 /**
@@ -56,6 +35,7 @@ export function ConfirmDialog({
   busy = false,
   busyLabel = "Enviando…",
   danger = true,
+  bin = false,
   onConfirm,
   onCancel,
 }: {
@@ -67,6 +47,8 @@ export function ConfirmDialog({
   busy?: boolean;
   busyLabel?: string;
   danger?: boolean;
+  /** Confirmar uma exclusão: o botão vermelho com a lixeira que "come" o texto. */
+  bin?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -81,7 +63,7 @@ export function ConfirmDialog({
     <AnimatePresence>
       {open && (
         <motion.div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0, transition: { duration: 0.15 } }}
@@ -108,13 +90,17 @@ export function ConfirmDialog({
               <button className="btn" onClick={onCancel} disabled={busy}>
                 {cancelLabel}
               </button>
-              <button
-                className={`btn border-0 font-bold text-void ${danger ? "bg-poke-red hover:bg-[#f4806f]" : "bg-poke-gold hover:bg-[#f6ca5e]"}`}
-                onClick={onConfirm}
-                disabled={busy}
-              >
-                {busy ? busyLabel : confirmLabel}
-              </button>
+              {bin ? (
+                <DeleteButton onDelete={onConfirm} busy={busy} />
+              ) : (
+                <button
+                  className={`btn border-0 font-bold text-void ${danger ? "bg-poke-red hover:bg-[#f4806f]" : "bg-poke-gold hover:bg-[#a6d3ce]"}`}
+                  onClick={onConfirm}
+                  disabled={busy}
+                >
+                  {busy ? busyLabel : confirmLabel}
+                </button>
+              )}
             </div>
           </motion.div>
         </motion.div>

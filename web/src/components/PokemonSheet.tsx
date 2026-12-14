@@ -1,4 +1,5 @@
 import { motion } from "framer-motion";
+import { SpeciesDrops } from "@/components/Drops";
 import { useScrollLock } from "@/lib/scrollLock";
 import { Loader2, X } from "lucide-react";
 import { Component, useEffect, useMemo, useState, type ReactNode } from "react";
@@ -35,7 +36,7 @@ const STAT_LABEL: [key: string, label: string, ivKey: string][] = [
 ];
 const BASE_KEY: Record<string, keyof Species> = { hp: "baseHp", atk: "baseAtk", def: "baseDef", spAtk: "baseSpAtk", spDef: "baseSpDef", speed: "baseSpeed" };
 const GRADE_BANDS = ["Extremamente fraco", "Fraco", "Mediano", "Razoável", "Bom", "Forte", "Poderoso", "Mítico", "Lendário", "Divino"];
-const GRADE_COLORS = ["#8a8a8a", "#ef6b5b", "#f08a3c", "#6fd47c", "#4fb4c2", "#4a8fd0", "#b05ad6", "#f3c04a", "#ffd56b", "#ff7ac8"];
+const GRADE_COLORS = ["#8a8a8a", "#d98080", "#f08a3c", "#a3c99a", "#93b4d1", "#4a8fd0", "#b05ad6", "#76b5ae", "#ffd56b", "#ff7ac8"];
 /** Chance de cada potência na captura e o bônus que ela dá em todos os stats (as tabelas do jogo). */
 const POTENCY = [
   { p: 1, chance: "74,5%", bonus: "—" },
@@ -44,12 +45,12 @@ const POTENCY = [
   { p: 4, chance: "0,50%", bonus: "+25%" },
   { p: 5, chance: "0,0050%", bonus: "+100%" },
 ];
-const POTENCY_COLOR = ["#d9b8c4", "#6fd47c", "#5cc8e8", "#c48bff", "#f3c04a"];
+const POTENCY_COLOR = ["#d9b8c4", "#a3c99a", "#93b4d1", "#c48bff", "#76b5ae"];
 
 // ---------------------------------------------------------------- peças
 function Card({ title, children, className = "" }: { title?: string; children: React.ReactNode; className?: string }) {
   return (
-    <section className={`rounded-xl border border-line bg-[#1b1209] p-3 ${className}`}>
+    <section className={`rounded-xl border border-line bg-[#191e20] p-3 ${className}`}>
       {title && <h4 className="mb-2 text-xs font-extrabold uppercase tracking-wide" style={{ color: VIOLET }}>{title}</h4>}
       {children}
     </section>
@@ -77,13 +78,13 @@ function Radar({ values, max, size = 170 }: { values: number[]; max: number; siz
   return (
     <svg viewBox={`0 0 ${size} ${size}`} width={size} height={size} role="img" aria-label="Gráfico dos stats" className="shrink-0">
       {[0.33, 0.66, 1].map((k) => (
-        <polygon key={k} points={poly(Array(6).fill(k))} fill="none" stroke="#3b2b17" strokeWidth="1" />
+        <polygon key={k} points={poly(Array(6).fill(k))} fill="none" stroke="#2d3639" strokeWidth="1" />
       ))}
       {STAT_LABEL.map(([, label], i) => {
         const [x, y] = pt(i, 1.2);
-        return <text key={label} x={x} y={y} fill="#b39a6e" fontSize="8.5" fontWeight="700" textAnchor="middle" dominantBaseline="middle">{label}</text>;
+        return <text key={label} x={x} y={y} fill="#93a3a1" fontSize="8.5" fontWeight="700" textAnchor="middle" dominantBaseline="middle">{label}</text>;
       })}
-      <polygon points={poly(values.map((v) => Math.max(0.04, v / max)))} fill="rgba(111,212,124,.22)" stroke="#6fd47c" strokeWidth="1.6" />
+      <polygon points={poly(values.map((v) => Math.max(0.04, v / max)))} fill="rgba(157,186,143,.22)" stroke="#a3c99a" strokeWidth="1.6" />
     </svg>
   );
 }
@@ -95,7 +96,7 @@ function StatBars({ rows }: { rows: { label: string; value: number; iv?: number;
         <li key={r.label} className="flex items-center gap-2 text-xs">
           <span className="w-12 shrink-0 font-bold text-mute">{r.label}</span>
           <span className="h-2 flex-1 overflow-hidden rounded-full bg-tile ring-1 ring-line">
-            <span className="block h-full rounded-full" style={{ width: `${Math.max(2, Math.min(100, (r.value / r.max) * 100))}%`, background: r.color ?? "#6fd47c" }} />
+            <span className="block h-full rounded-full" style={{ width: `${Math.max(2, Math.min(100, (r.value / r.max) * 100))}%`, background: r.color ?? "#a3c99a" }} />
           </span>
           <span className="tnum w-14 shrink-0 text-right font-bold">{nf.format(r.value)}</span>
           {r.iv !== undefined && <span className="tnum w-12 shrink-0 text-right text-[11px] font-bold" style={{ color: ivStatColor(r.iv).color, textShadow: `0 0 6px ${ivStatColor(r.iv).glow}` }} title="IV sorteado na captura (1 a 32)">IV {r.iv}</span>}
@@ -107,7 +108,7 @@ function StatBars({ rows }: { rows: { label: string; value: number; iv?: number;
 
 function EvoBox({ e, current, note }: { e: EvolutionBrief; current?: boolean; note?: string }) {
   return (
-    <div className={`flex w-24 flex-col items-center rounded-lg border-2 bg-tile px-1 py-1.5 text-center ${current ? "" : "opacity-80"}`} style={{ borderColor: current ? VIOLET : "#3b2b17" }}>
+    <div className={`flex w-24 flex-col items-center rounded-lg border-2 bg-tile px-1 py-1.5 text-center ${current ? "" : "opacity-80"}`} style={{ borderColor: current ? VIOLET : "#2d3639" }}>
       <PokemonSprite looktype={e.looktype} size={44} />
       <span className="w-full truncate text-xs font-bold">{e.name}</span>
       {note && <span className="tnum text-[10px] text-mute">{note}</span>}
@@ -172,8 +173,8 @@ function PokemonTab({ d }: { d: PokemonSheetPayload }) {
           <p className="text-xs text-mute">Alcance no PVP: <b className="text-fg">{rangeBadge(d.range)} {rangeText(d.range)}</b>{p.tmElemental ? ` · Z-Move ${p.tmElemental}` : ""}</p>
           <div className="grid grid-cols-3 gap-2">
             <Fact label="Potência" value={`P${p.potencia}`} tone={POTENCY_COLOR[p.potencia - 1]} />
-            <Fact label="Qualidade" value={dec(p.quality, 3)} tone="#f3c04a" />
-            <Fact label="IV somado" value={<>{ivSum}<span className="text-sm text-mute">/192</span></>} tone="#5cc8e8" />
+            <Fact label="Qualidade" value={dec(p.quality, 3)} tone="#76b5ae" />
+            <Fact label="IV somado" value={<>{ivSum}<span className="text-sm text-mute">/192</span></>} tone="#93b4d1" />
           </div>
           <div className="grid grid-cols-3 gap-2">
             <Fact label="Poder no PVE" value={`⚔ ${compact(d.pvePower)}`} sub={`Ranking: ⚔ ${nf.format(p.poder)}`} />
@@ -181,12 +182,12 @@ function PokemonTab({ d }: { d: PokemonSheetPayload }) {
             <Fact label="Poder no PVP" value={`⚔ ${nf.format(d.pvpPower)}`} sub={`conta como Nv ${nf.format(d.pvpLevel)}`} tone={VIOLET} />
           </div>
         </div>
-        <div className="flex flex-col items-center justify-center rounded-xl border border-line px-3 py-2" style={{ background: "radial-gradient(ellipse at 50% 0%, rgba(182,107,255,.16), #1b1209 70%)" }}>
+        <div className="flex flex-col items-center justify-center rounded-xl border border-line px-3 py-2" style={{ background: "radial-gradient(ellipse at 50% 0%, rgba(182,107,255,.16), #191e20 70%)" }}>
           <PokemonSprite looktype={p.shiny && p.lookShiny ? p.lookShiny : p.looktype} size={96} />
           <div className="tnum text-3xl font-extrabold" style={{ color: GRADE_COLORS[gradeIdx] }}>{dec(p.nota, 3)}<span className="text-sm text-mute"> / 10,0</span></div>
           <div className="text-[11px] font-extrabold uppercase tracking-wide" style={{ color: GRADE_COLORS[gradeIdx] }}>{GRADE_BANDS[gradeIdx]}</div>
           <div className="mt-1.5 flex w-full gap-0.5" aria-hidden>
-            {GRADE_COLORS.map((c, i) => <span key={c} className="h-1.5 flex-1 rounded-sm" style={{ background: i <= gradeIdx ? c : "#2a1e12" }} />)}
+            {GRADE_COLORS.map((c, i) => <span key={c} className="h-1.5 flex-1 rounded-sm" style={{ background: i <= gradeIdx ? c : "#222a2c" }} />)}
           </div>
         </div>
       </div>
@@ -202,7 +203,7 @@ function PokemonTab({ d }: { d: PokemonSheetPayload }) {
       {d.bases && (
         <Card title="Stats-base da espécie">
           <StatBars
-            rows={STAT_LABEL.map(([k, label]) => ({ label, value: bases[k] ?? 0, max: maxBase, color: refino[k] ? "#6fd47c" : VIOLET }))}
+            rows={STAT_LABEL.map(([k, label]) => ({ label, value: bases[k] ?? 0, max: maxBase, color: refino[k] ? "#a3c99a" : VIOLET }))}
           />
           {(p.refinoTotal ?? 0) > 0 && <p className="mt-2 text-[11px] text-mute">Em verde, os stats refinados com pedras (+{p.refinoTotal} no total).</p>}
         </Card>
@@ -215,7 +216,7 @@ function PokemonTab({ d }: { d: PokemonSheetPayload }) {
           {hasXpBar && (
             <>
               <div className="h-2.5 overflow-hidden rounded-full bg-tile ring-1 ring-line">
-                <div className="h-full rounded-full bg-[#5cc8e8]" style={{ width: `${Math.min(100, ((p.xp - xpNivel) / Math.max(1, xpProximo - xpNivel)) * 100)}%` }} />
+                <div className="h-full rounded-full bg-[#93b4d1]" style={{ width: `${Math.min(100, ((p.xp - xpNivel) / Math.max(1, xpProximo - xpNivel)) * 100)}%` }} />
               </div>
               <div className="tnum mt-1 text-right text-[11px] text-mute">{nf.format(p.xp - xpNivel)} / {nf.format(xpProximo - xpNivel)} xp</div>
             </>
@@ -240,7 +241,7 @@ function PokemonTab({ d }: { d: PokemonSheetPayload }) {
           {POTENCY.map((x) => {
             const mine = x.p === p.potencia;
             return (
-              <div key={x.p} className="rounded-lg border-2 bg-tile px-1 py-2 text-center" style={{ borderColor: mine ? POTENCY_COLOR[x.p - 1] : "#3b2b17" }}>
+              <div key={x.p} className="rounded-lg border-2 bg-tile px-1 py-2 text-center" style={{ borderColor: mine ? POTENCY_COLOR[x.p - 1] : "#2d3639" }}>
                 {mine && <div className="text-[9px] font-extrabold uppercase text-mute">é este</div>}
                 <div className="text-base font-extrabold" style={{ color: POTENCY_COLOR[x.p - 1] }}>P{x.p}</div>
                 <div className="tnum text-[11px] font-bold">{x.chance}</div>
@@ -269,7 +270,7 @@ function Axis({ label, pct, right, lead }: { label: string; pct: number; right: 
         <span className="tnum text-[10px] text-mute">{pctTxt(pct)}</span>
       </span>
       <span className="h-2 flex-1 overflow-hidden rounded-full bg-tile ring-1 ring-line">
-        <span className="block h-full rounded-full" style={{ width: `${Math.max(2, pct * 100)}%`, background: lead ? "#6fd47c" : VIOLET }} />
+        <span className="block h-full rounded-full" style={{ width: `${Math.max(2, pct * 100)}%`, background: lead ? "#a3c99a" : VIOLET }} />
       </span>
       <span className="tnum w-14 shrink-0 text-right font-bold">{right}</span>
     </li>
@@ -317,17 +318,17 @@ function CalcTab({ d, calc }: { d: PokemonSheetPayload; calc: CalcPayload }) {
               </div>
               <p className="tnum mt-1 text-right text-[11px] text-mute">IV somado {calc.ivTotal}/192</p>
               <div className="mt-2 grid grid-cols-3 gap-2">
-                <Fact label="Qualidade" value={dec(p.quality, 3)} tone="#f3c04a" />
+                <Fact label="Qualidade" value={dec(p.quality, 3)} tone="#76b5ae" />
                 <Fact label="Potência" value={`P${p.potencia}`} tone={POTENCY_COLOR[p.potencia - 1]} />
-                <Fact label="Shiny" value={p.shiny ? "✨ ×3" : "Não"} tone={p.shiny ? "#f3c04a" : undefined} />
+                <Fact label="Shiny" value={p.shiny ? "✨ ×3" : "Não"} tone={p.shiny ? "#76b5ae" : undefined} />
               </div>
             </Card>
-            <div className="flex flex-col items-center justify-center rounded-xl border border-line px-3 py-3 text-center" style={{ background: `radial-gradient(ellipse at 50% 0%, ${color}2b, #1b1209 72%)` }}>
+            <div className="flex flex-col items-center justify-center rounded-xl border border-line px-3 py-3 text-center" style={{ background: `radial-gradient(ellipse at 50% 0%, ${color}2b, #191e20 72%)` }}>
               <PokemonSprite looktype={p.shiny && p.lookShiny ? p.lookShiny : p.looktype} size={84} />
               <div className="tnum text-4xl font-extrabold leading-none" style={{ color }}>{dec(calc.nota, 3)}<span className="text-sm text-mute"> / 10,0</span></div>
               <div className="mt-1 text-[11px] font-extrabold uppercase tracking-wide" style={{ color }}>{GRADE_BANDS[idx]}</div>
               <div className="mt-1.5 flex w-full gap-0.5" aria-hidden>
-                {GRADE_COLORS.map((cc, i) => <span key={cc} className="h-1.5 flex-1 rounded-sm" style={{ background: i <= idx ? cc : "#2a1e12" }} />)}
+                {GRADE_COLORS.map((cc, i) => <span key={cc} className="h-1.5 flex-1 rounded-sm" style={{ background: i <= idx ? cc : "#222a2c" }} />)}
               </div>
               <p className="mt-1.5 text-[11px] font-semibold text-mute">
                 {prox ? (
@@ -413,10 +414,10 @@ function SpeciesTab({ d }: { d: SpeciesPayload }) {
           <div className="flex flex-wrap gap-1.5">{types.map((t) => <TypeChip key={t} type={t} />)}</div>
           <div className="grid grid-cols-2 gap-2">
             <Fact label="Derrotados" value={d.pokedex.defeated != null ? nf.format(d.pokedex.defeated) : "—"} />
-            <Fact label="Capturados" value={d.pokedex.captured != null ? nf.format(d.pokedex.captured) : "—"} tone="#f3c04a" />
+            <Fact label="Capturados" value={d.pokedex.captured != null ? nf.format(d.pokedex.captured) : "—"} tone="#76b5ae" />
           </div>
         </div>
-        <div className="flex items-center justify-center rounded-xl border border-line" style={{ background: "radial-gradient(ellipse at 50% 0%, rgba(182,107,255,.16), #1b1209 70%)" }}>
+        <div className="flex items-center justify-center rounded-xl border border-line" style={{ background: "radial-gradient(ellipse at 50% 0%, rgba(182,107,255,.16), #191e20 70%)" }}>
           <PokemonSprite looktype={s.looktype} size={104} />
         </div>
       </div>
@@ -424,7 +425,7 @@ function SpeciesTab({ d }: { d: SpeciesPayload }) {
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Fact label="Nível na hunt" value={nf.format(s.huntLevel)} />
         <Fact label="XP por derrota" value={nf.format(s.experience)} />
-        <Fact label="O NPC paga" value={s.sellValue != null ? nf.format(s.sellValue) : "—"} tone="#f3c04a" />
+        <Fact label="O NPC paga" value={s.sellValue != null ? nf.format(s.sellValue) : "—"} tone="#76b5ae" />
         <Fact label="Alcance no PVP" value={rangeBadge(d.range)} sub={rangeText(d.range)} />
       </div>
 
@@ -468,14 +469,7 @@ function SpeciesTab({ d }: { d: SpeciesPayload }) {
 
       <div className="grid gap-3 sm:grid-cols-2">
         <Card title="Drops">
-          <ul className="space-y-1 text-sm">
-            {s.loot.filter((l) => l.chance > 0).map((l) => (
-              <li key={l.name} className="flex justify-between gap-2 border-b border-line/60 pb-1 last:border-0">
-                <span className="truncate font-semibold">{l.name}</span>
-                <span className="tnum shrink-0 text-mute">{l.minCount === l.maxCount ? l.minCount : `${l.minCount}–${l.maxCount}`}</span>
-              </li>
-            ))}
-          </ul>
+          <SpeciesDrops pokeId={s.pokeId} />
         </Card>
         <Card title="Onde encontrar">
           {d.foundIn.length ? (
@@ -546,7 +540,7 @@ export function PokemonSheet({ source, onClose }: { source: SheetSource; onClose
 
   const tabs = [["pokemon", "Pokémon"], ["species", "Espécie"], ...(data?.calc ? [["calc", "Calculadora"] as const] : [])] as const;
   return (
-    <motion.div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/70 p-0 backdrop-blur-sm sm:items-center sm:p-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} role="presentation">
+    <motion.div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/70 p-0 sm:items-center sm:p-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} role="presentation">
       <motion.div
         role="dialog"
         aria-modal="true"

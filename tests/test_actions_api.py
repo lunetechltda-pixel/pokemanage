@@ -138,7 +138,8 @@ def test_snapshot_lists_equip_options(env):
 def test_compact_creatures():
     raw = {"creatures": [{"pokeId": 1, "name": "Bulbasaur", "type1": "GRASS", "type2": "POISON",
                           "loot": [{"name": "Leaf", "chance": 5}]}, {"name": "sem id"}]}
-    assert actions_api.compact_creatures(raw) == {"1": {"n": "Bulbasaur", "t": ["GRASS", "POISON"], "l": ["Leaf"], "lk": None}}
+    assert actions_api.compact_creatures(raw) == {"1": {"n": "Bulbasaur", "t": ["GRASS", "POISON"],
+                                                        "l": [{"n": "Leaf", "p": 0.005, "i": None}], "lk": None}}
 
 
 # ------------------------------------------------------------ fila de hunt (trava de combate)
@@ -174,6 +175,7 @@ def test_queue_sends_when_lock_ends_and_clears_on_confirmation(env):
     import asyncio
 
     _, conn, _, _ = env
+    conn.estado["items"]["200"] = 500          # estoque cheio: aqui só a fila interessa
     _lock(conn, 600)
     conn.queue_hunt("lapras")
 
@@ -232,6 +234,7 @@ def test_queue_survives_a_failed_send(env):
     import asyncio
 
     _, conn, _, _ = env
+    conn.estado["items"]["200"] = 500
     conn.market.clock_offset_ms = 0
     conn.estado["centroLivreEm"] = 0
     calls = []
@@ -365,3 +368,80 @@ def test_automation_offline_409_and_unknown_404(env):
 def test_automation_requires_login(env):
     c, _, acc_id, _ = env
     assert c.post(f"/api/accounts/{acc_id}/automation", json={"autoRevive": True}).status_code == 401
+
+
+# ------------------------------------------------------------ automações do print (Manager 1)
+def test_ball_modes_are_mutually_exclusive(env):
+    c, conn, acc_id, _ = env
+    conn.estado.update({"loja": {"vipAte": 9_999_999}, "servidorAgora": 1_000})     # os modos de bola do jogo são do VIP
+    c.post(f"/api/accounts/{acc_id}/automation", json={"autoBallAteCapturar": True}, headers=H)
+    (frame,) = _auto_frames(conn)
+    assert frame["autoBallAteCapturar"] is True and frame["autoBallSemParar"] is False
+
+
+def test_ball_without_stop_turns_other_off_and_back_to_hunt_flag(env):
+    c, conn, acc_id, _ = env
+    conn.estado.update({"loja": {"vipAte": 9_999_999}, "servidorAgora": 1_000})     # os modos de bola do jogo são do VIP
+    c.post(f"/api/accounts/{acc_id}/automation", json={"autoBallSemParar": True, "autoVoltarHunt": True}, headers=H)
+    (frame,) = _auto_frames(conn)
+    assert frame["autoBallSemParar"] is True and frame["autoBallAteCapturar"] is False and frame["autoVoltarHunt"] is True
+
+
+def test_ball_mode_off_does_not_touch_the_other(env):
+    c, conn, acc_id, _ = env
+    c.post(f"/api/accounts/{acc_id}/automation", json={"autoBallSemParar": False}, headers=H)
+    (frame,) = _auto_frames(conn)
+    assert frame["autoBallSemParar"] is False and "autoBallAteCapturar" not in frame
+
+
+def test_auto_sell_sends_shop_frame(env):
+    c, conn, acc_id, _ = env
+    assert c.post(f"/api/accounts/{acc_id}/auto-sell", json={"on": True}, headers=H).json() == {"ok": True}
+    assert {"t": "shop.autoVendaDepot", "ativo": True} in conn.hunt._ws.sent
+    c.post(f"/api/accounts/{acc_id}/auto-sell", json={"on": False}, headers=H)
+    assert conn.hunt._ws.sent[-1] == {"t": "shop.autoVendaDepot", "ativo": False}
+
+
+def test_auto_sell_offline_409(env):
+    c, conn, acc_id, _ = env
+    conn.state = State.DISCONNECTED
+    assert c.post(f"/api/accounts/{acc_id}/auto-sell", json={"on": True}, headers=H).status_code == 409
+
+
+def test_go_to_center_sends_frame(env):
+    c, conn, acc_id, _ = env
+    assert c.post(f"/api/accounts/{acc_id}/center", headers=H).json() == {"ok": True}
+    assert conn.hunt._ws.sent[-1] == {"t": "centro.ir"}
+
+
+def test_go_to_center_blocked_by_combat_lock(env):
+    c, conn, acc_id, _ = env
+    _lock(conn, 5000)
+    r = c.post(f"/api/accounts/{acc_id}/center", headers=H)
+    assert r.status_code == 409 and "combate" in r.json()["error"]
+    assert conn.hunt._ws.sent == []
+
+
+def test_revive_choice_is_sent_and_validated(env):
+    c, conn, acc_id, _ = env
+    assert c.post(f"/api/accounts/{acc_id}/automation", json={"reviveIds": [206]}, headers=H).json()["ok"]
+    (frame,) = _auto_frames(conn)
+    assert frame["reviveIds"] == [206]
+    assert c.post(f"/api/accounts/{acc_id}/automation", json={"reviveIds": [999]}, headers=H).status_code == 422
+
+
+def test_no_vip_wall_on_the_ball_settings_of_the_game(env):
+    c, conn, acc_id, _ = env
+    conn.estado["loja"] = {"vipAte": 0}
+    conn.estado["servidorAgora"] = 1_000
+    r = c.post(f"/api/accounts/{acc_id}/automation", json={"autoBallSemParar": False}, headers=H)
+    assert r.status_code == 200 and "VIP" not in json.dumps(r.json())
+
+
+def test_game_ball_modes_are_sent_for_an_account_with_vip(env):
+    c, conn, acc_id, _ = env
+    conn.estado["loja"] = {"vipAte": 9_999_999}
+    conn.estado["servidorAgora"] = 1_000
+    r = c.post(f"/api/accounts/{acc_id}/automation", json={"autoBallAteCapturar": True}, headers=H)
+    assert r.status_code == 200
+    assert conn.hunt._ws.sent[-1]["autoBallAteCapturar"] is True

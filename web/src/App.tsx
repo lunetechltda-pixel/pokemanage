@@ -1,53 +1,62 @@
-import { AnimatePresence, LayoutGroup, MotionConfig, motion } from "framer-motion";
-import { LayoutDashboard, Map as MapIcon, MessagesSquare, Package, RotateCcw, Route, Settings, Store, Skull, Swords, Ticket } from "lucide-react";
+import { MotionConfig } from "framer-motion";
+import { ArrowLeftRight, Crosshair, LayoutDashboard, Map as MapIcon, Maximize2, MessagesSquare, Minimize2, Package, RotateCcw, Settings, SlidersHorizontal } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AccountCard, type CardDrag, type CardMode } from "@/components/AccountCard";
-import { BossView } from "@/components/BossView";
+import { ArbitrageView } from "@/components/ArbitrageView";
+import { GlobalLossAlert } from "@/components/GlobalLossAlert";
+import { PreyView } from "@/components/PreyView";
 import { ConnectionIndicator } from "@/components/ConnectionIndicator";
+import { GlassNav } from "@/components/GlassNav";
+import { ReconnectToasts } from "@/components/ReconnectToasts";
+import { SlidePill } from "@/components/SlidePill";
 import { AccountSelect, InventoryView } from "@/components/InventoryView";
 import { MapaView } from "@/components/MapaView";
-import { MarketView } from "@/components/market/MarketView";
-import { PassView } from "@/components/PassView";
-import { PvpView } from "@/components/PvpView";
-import { RouteView } from "@/components/RouteView";
+import { AutomationTabs, AutomationView, useAutomationPage } from "@/components/AutomationView";
 import { SettingsView } from "@/components/SettingsView";
-import { SummaryBar } from "@/components/SummaryBar";
+import { GlobalBar } from "@/components/GlobalBar";
+import { TotalDrops } from "@/components/SessionDrops";
+import { HuntAutopilot } from "@/components/HuntAutopilot";
+import { CoreUpdate } from "@/components/CoreUpdate";
+import { KamiPanel } from "@/components/KamiPanel";
+import { desktopBridge } from "@/lib/desktop";
+import { AllAccountSelectors } from "@/components/AccountSelectors";
+import { LogsBox } from "@/components/LogsBox";
 import { UpdateBanner } from "@/components/UpdateCard";
 import { ChatDock, ChatPopoutHost, ChatView, CommunityColumn, CommunityStrip, useDockMode } from "@/components/Sidebars";
-import { SupportPopup, SupportStrip } from "@/components/SupportCard";
-import { ConfirmDialog, Frame, TabBoundary } from "@/components/ui";
+import { ConfirmDialog, TabBoundary } from "@/components/ui";
 import { actions } from "@/lib/actions";
 import { startChat, totalUnread, useChat } from "@/lib/chat";
-import { useAccountIds, useAccountsMap } from "@/lib/telemetry";
+import { CARD_STYLES, setCardStyle, useCardStyle } from "@/lib/cardStyle";
+import { setAllCompact, useAllCompact } from "@/lib/cardPrefs";
+import { useAccountIds, useAccountsSelect } from "@/lib/telemetry";
 import { useCardOrder } from "@/lib/useCardOrder";
 
-type Tab = "dashboard" | "inventario" | "mapa" | "mercado" | "passe" | "pvp" | "boss" | "rotas" | "config" | "chat";
-const TABS: { id: Tab; label: string; Icon: typeof Package }[] = [
+type Tab = "dashboard" | "automacao" | "prey" | "arbitragem" | "mapa" | "inventario" | "config" | "chat";
+type TabDef = { id: Tab; label: string; Icon: typeof Package };
+/** As abas principais, sempre no topo. */
+const TABS: TabDef[] = [
   { id: "dashboard", label: "Dashboard", Icon: LayoutDashboard },
-  { id: "inventario", label: "Inventários", Icon: Package },
+  { id: "automacao", label: "Automação", Icon: SlidersHorizontal },
+  { id: "prey", label: "Prey", Icon: Crosshair },
+  { id: "arbitragem", label: "Arbitragem", Icon: ArrowLeftRight },
   { id: "mapa", label: "Mapa", Icon: MapIcon },
-  { id: "mercado", label: "Mercado", Icon: Store },
-  { id: "passe", label: "Passe", Icon: Ticket },
-  { id: "pvp", label: "Pvp", Icon: Swords },
-  { id: "boss", label: "Boss", Icon: Skull },
-  { id: "rotas", label: "Rotas", Icon: Route },
+  { id: "inventario", label: "Inventário", Icon: Package },
   { id: "config", label: "Configurações", Icon: Settings },
-];
-/** Barra de baixo do celular, em duas fileiras de 5: Mapa, Mercado, PVP, Boss e Chat em cima; Dashboard, Inventários, Passe, Rotas e Configurações embaixo. */
-const MOBILE_TABS: { id: Tab; label: string; Icon: typeof Package }[] = [
-  ...(["mapa", "mercado", "pvp", "boss"] as Tab[]).map((id) => TABS.find((t) => t.id === id)!),
-  { id: "chat", label: "Chat", Icon: MessagesSquare },
-  ...(["dashboard", "inventario", "passe", "rotas", "config"] as Tab[]).map((id) => TABS.find((t) => t.id === id)!),
 ];
 const MODES: { id: CardMode; label: string }[] = [
   { id: "resumo", label: "Resumo" },
   { id: "sessao", label: "Sessão" },
 ];
 
-const EASE = [0.22, 1, 0.36, 1] as const;
-const readTab = (): Tab =>
-  location.hash === "#inventario" ? "inventario" : location.hash === "#mapa" ? "mapa" : location.hash === "#mercado" ? "mercado" : location.hash === "#passe" ? "passe" : location.hash === "#pvp" ? "pvp" : location.hash === "#boss" ? "boss" : location.hash === "#rotas" ? "rotas" : location.hash === "#config" ? "config" : location.hash === "#chat" ? "chat" : "dashboard";
-const TITLES: Record<Tab, string> = { dashboard: "Painel de Contas", inventario: "Inventários", mapa: "Mapa", mercado: "Mercado", passe: "Passe de Batalha", pvp: "Pvp", boss: "Bosses", rotas: "Rotas", config: "Configurações", chat: "Chat" };
+const TITLES: Record<Tab, string> = { dashboard: "Dashboard", automacao: "Automação", prey: "Prey", arbitragem: "Arbitragem (Ouro → Gema)", mapa: "Mapa", inventario: "Inventário", config: "Configurações", chat: "Chat" };
+/** Endereços das abas que mudaram de lugar. */
+const OLD_LINKS: Record<string, string> = { perfis: "automacao", vendas: "automacao", rotas: "automacao", mercado: "automacao", passe: "automacao", pvp: "automacao", boss: "automacao" };
+const readTab = (): Tab => {
+  if (location.hash.startsWith("#automacao/venda/arbitragem")) return "arbitragem";   // a sub-aba virou aba própria
+  const first = location.hash.slice(1).split("/")[0];
+  const name = OLD_LINKS[first] ?? first;
+  return name in TITLES ? (name as Tab) : "dashboard";
+};
 
 function UnreadBadge() {
   const u = totalUnread(useChat());
@@ -59,60 +68,16 @@ function UnreadBadge() {
   );
 }
 
-/** Aba "Chat" do menu do celular, com o contador de não lidas. Mora à parte para o App não re-renderizar a cada mensagem. */
-function MobileTabButton({ id, label, Icon, active, onGo, span }: { id: Tab; label: string; Icon: typeof Package; active: boolean; onGo: (t: Tab) => void; span: string }) {
+function MobileTabButton({ id, label, Icon, active, onGo }: TabDef & { active: boolean; onGo: (t: Tab) => void }) {
   return (
     <button
       onClick={() => onGo(id)}
       aria-current={active ? "page" : undefined}
-      className={`relative flex min-w-0 flex-col items-center gap-0.5 py-1.5 text-xs font-bold transition-colors ${span} ${active ? "bg-[#2a1e0e] text-poke-gold" : "text-mute"}`}
+      className={`relative flex min-w-0 flex-col items-center gap-0.5 py-1.5 text-xs font-medium transition-colors ${active ? "bg-surface text-poke-gold" : "text-mute"}`}
     >
-      <span className="relative">
-        <Icon className="size-5" aria-hidden />
-        {id === "chat" && !active && <UnreadBadge />}
-      </span>
-      <span className="max-w-full truncate px-0.5 text-[11px] min-[380px]:text-xs">{label}</span>
+      <Icon className="size-5" aria-hidden />
+      <span className="max-w-full truncate px-0.5 text-[11px]">{label}</span>
     </button>
-  );
-}
-
-/** Seletor segmentado com "pílula" que desliza entre as opções. */
-function Segmented<T extends string>({
-  id,
-  className = "",
-  options,
-  value,
-  onChange,
-}: {
-  id: string;
-  className?: string;
-  options: { id: T; label: string }[];
-  value: T;
-  onChange: (v: T) => void;
-}) {
-  return (
-    <div className={`relative flex gap-0.5 rounded-xl border border-line bg-tile p-0.5 sm:gap-1 sm:p-1 ${className}`} role="tablist">
-      {options.map((o) => (
-        <button
-          key={o.id}
-          role="tab"
-          aria-selected={value === o.id}
-          onClick={() => onChange(o.id)}
-          className={`relative min-w-0 flex-1 rounded-lg px-2.5 py-1 text-xs font-semibold sm:flex-none sm:px-3.5 sm:py-1.5 sm:text-sm transition-colors duration-200 ${
-            value === o.id ? "text-void" : "text-mute hover:text-fg"
-          }`}
-        >
-          {value === o.id && (
-            <motion.span
-              layoutId={`${id}-pill`}
-              className="absolute inset-0 rounded-lg bg-poke-gold"
-              transition={{ type: "spring", stiffness: 420, damping: 34 }}
-            />
-          )}
-          <span className="relative">{o.label}</span>
-        </button>
-      ))}
-    </div>
   );
 }
 
@@ -127,6 +92,34 @@ const useFinePointer = () => {
   }, []);
   return fine;
 };
+
+/** Controles do Dashboard, no topo fixo: Resumo/Sessão e o modelo dos cartões. */
+function DashboardControls({ mode, onMode, onReset }: { mode: CardMode; onMode: (m: CardMode) => void; onReset: () => void }) {
+  const style = useCardStyle();
+  const compact = useAllCompact();
+  return (
+    <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+      <SlidePill label="O que os cartões mostram" options={MODES} value={mode} onChange={onMode} layout="flex gap-0.5 p-0.5" item="px-2.5 py-1 text-xs font-medium sm:py-1.5 sm:text-sm" />
+      <SlidePill
+        kind="radio"
+        label="Modelo dos cartões"
+        options={CARD_STYLES.map((s) => ({ id: s.id, label: s.label, title: s.desc }))}
+        value={style}
+        onChange={setCardStyle}
+        layout="flex gap-0.5 p-0.5"
+        item="px-2.5 py-1 text-xs font-medium sm:py-1.5 sm:text-sm"
+      />
+      <button type="button" aria-pressed={compact} className="btn" data-active={compact} onClick={() => setAllCompact(!compact)} title="Mostrar todos os cartões em faixas compactas">
+        {compact ? <Maximize2 className="size-4" aria-hidden /> : <Minimize2 className="size-4" aria-hidden />}
+        <span>{compact ? "Expandir todos" : "Compactar todos"}</span>
+      </button>
+      <button type="button" aria-label="Zerar sessão" className="btn ml-auto" onClick={onReset} title="Zerar o tempo, os itens e os shinies da sessão de todas as contas">
+        <RotateCcw className="size-4" aria-hidden />
+        <span className="hidden sm:inline">Zerar sessão</span>
+      </button>
+    </div>
+  );
+}
 
 function Dashboard({ mode }: { mode: CardMode }) {
   const ids = useAccountIds();
@@ -156,17 +149,26 @@ function Dashboard({ mode }: { mode: CardMode }) {
   const drag: CardDrag = { canDrag, onDragOver };
 
   return (
-    <div className="space-y-2.5 sm:space-y-3">
-      <SummaryBar />
+    <div className="space-y-3 sm:space-y-4">
+      {mode === "sessao" && <TotalDrops />}
+      {ids.length > 1 && (
+        <div className="card flex flex-wrap items-end gap-x-6 gap-y-2 px-4 py-3">
+          <p className="pb-2 text-sm font-semibold">Aplicar em todas as contas</p>
+          <div className="w-full sm:w-[30rem]">
+            <AllAccountSelectors accIds={ids} />
+          </div>
+        </div>
+      )}
       {ids.length === 0 ? (
-        <p className="card p-10 text-center text-mute">Aguardando dados da VPS…</p>
+        <p className="card p-10 text-center text-mute">Aguardando as contas… Para adicionar uma, abra Configurações.</p>
       ) : (
-        <div className="grid grid-cols-1 gap-2.5 sm:gap-3 lg:grid-cols-2">
+        <div className="grid grid-cols-1 items-start gap-3 sm:gap-4 lg:grid-cols-2">
           {order.map((id, i) => (
             <AccountCard key={id} id={id} mode={mode} index={i} drag={drag} />
           ))}
         </div>
       )}
+      {ids.length > 0 && <LogsBox />}
     </div>
   );
 }
@@ -175,6 +177,7 @@ export default function App() {
   const [tab, setTab] = useState<Tab>(readTab);
   const [mode, setMode] = useState<CardMode>("resumo");
   const [resetOpen, setResetOpen] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
   const [resetBusy, setResetBusy] = useState(false);
   const [resetErr, setResetErr] = useState("");
   const doReset = async () => {
@@ -190,9 +193,9 @@ export default function App() {
     }
   };
   const [account, setAccount] = useState("all");
+  const [autoPage, goAutoPage] = useAutomationPage();
   const ids = useAccountIds();
-  const accounts = useAccountsMap();
-  const online = ids.filter((i) => accounts[i]?.status === "online").length;
+  const online = useAccountsSelect((m) => ids.filter((i) => m[i]?.status === "online").length);
 
   useEffect(() => {
     const on = () => setTab(readTab());
@@ -210,14 +213,12 @@ export default function App() {
     }
   }, [tab, dock]);
 
-  // Toda troca de aba começa no topo (inclusive voltar/avançar do navegador).
-  const toTop = () => {
-    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
-  };
+  // Só a área de baixo rola; toda troca de aba começa no topo dela.
+  const area = useRef<HTMLDivElement>(null);
+  const toTop = () => area.current?.scrollTo({ top: 0 });
   useEffect(() => {
-    toTop();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab]);
+    toTop();      // em bloco: scrollTo devolve uma promessa no Chrome novo, e o React a chamaria como limpeza
+  }, [tab, autoPage]);
 
   const go = (t: Tab) => {
     location.hash = t === "dashboard" ? "" : t;
@@ -226,128 +227,85 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-screen px-1.5 py-2 pb-32 pt-[max(0.5rem,env(safe-area-inset-top))] sm:px-6 sm:py-4 sm:pb-4">
-        {/* Barra de abas: fica sempre no mesmo lugar, acima da janela principal (só no computador). */}
-        <div className="frame-w sticky top-2 z-30 mx-auto mb-3 hidden w-full items-center justify-between gap-3 sm:flex">
-          <LayoutGroup id="nav">
-            <Segmented id="tab" options={TABS} value={tab} onChange={go} />
-          </LayoutGroup>
-          <ConnectionIndicator />
-        </div>
-        {/* A trilha dá a largura ao painel e é a âncora das colunas laterais (Comunidade à esquerda, Chat à direita). */}
-        <div className="frame-w relative mx-auto w-full">
-        {dock === "wide" && <CommunityColumn />}
-        {dock === "wide" && <ChatDock mode="wide" />}
-        <Frame>
-          <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 sm:gap-y-4">
-            <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-start">
-            <div className="flex items-center gap-2 sm:gap-3.5">
-              <img
-                src="/icon-192.png"
-                alt=""
-                aria-hidden
-                className="size-8 shrink-0 rounded-lg sm:size-12 sm:rounded-xl"
-                style={{ filter: "drop-shadow(0 0 10px rgba(200,146,58,.45))" }}
-              />
-              <div>
-                <h1 className="text-base font-extrabold uppercase leading-none tracking-wide sm:text-3xl">
-                  {TITLES[tab]}
-                </h1>
-                <p className="mt-1 text-xs text-mute sm:mt-1.5 sm:text-sm">
-                  <span className="tnum">
-                    {online}/{ids.length}
-                  </span>{" "}
-                  Contas Conectadas
-                </p>
+      <HuntAutopilot />
+      <div className="flex h-dvh flex-col overflow-hidden">
+        {/* Topo fixo: menu, totais de todas as contas e os controles da aba. */}
+        <header className="z-30 shrink-0 px-2 pt-[max(0.5rem,env(safe-area-inset-top))] sm:px-6">
+          <div className="frame-w mx-auto w-full space-y-2">
+            <div className="glass-bar flex items-center gap-2 py-1.5 pl-2 pr-2 sm:gap-3">
+              <img src="/icon-192.png" alt="" aria-hidden className="size-8 shrink-0 rounded-full sm:size-9" />
+              <h1 className="text-lg font-semibold sm:hidden">{TITLES[tab]}</h1>
+              <nav className="hidden items-center sm:flex">
+                <GlassNav options={TABS} value={tab} onChange={go} />
+              </nav>
+              <div className="ml-auto flex shrink-0 items-center gap-2">
+                <span className="tnum hidden text-xs text-mute lg:inline">
+                  {online}/{ids.length} online
+                </span>
+                <CoreUpdate />
+                {(desktopBridge() || import.meta.env.VITE_MOCK) && (
+                  <button className="btn hidden lg:inline-flex" onClick={() => setAdminOpen(true)} title="Gerenciar Usuários (Admin)">
+                    Admin
+                  </button>
+                )}
+                <ConnectionIndicator />
               </div>
             </div>
-            <div className="sm:hidden">
-              <ConnectionIndicator />
-            </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5">
-              <LayoutGroup id="sub">
-                {/* Sem animação de saída: o elemento que sai (popLayout) ficava preso por cima das abas. */}
-                {tab === "dashboard" ? (
-                  <motion.div key="mode" className="w-full sm:w-auto" initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.2, ease: EASE }}>
-                    {/* Resumo/Sessão e o botão de zerar na mesma linha. */}
-                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5">
-                      <Segmented id="mode" options={MODES} value={mode} onChange={setMode} />
-                      <button
-                        type="button"
-                        aria-label="Zerar sessão"
-                        className="btn ml-auto sm:ml-0"
-                        onClick={() => setResetOpen(true)}
-                        title="Zerar o tempo, os itens e os shinies da sessão de todas as contas"
-                      >
-                        <RotateCcw className="size-4" aria-hidden />
-                        <span className="hidden sm:inline">Zerar sessão</span>
-                      </button>
-                    </div>
-                  </motion.div>
-                ) : tab === "inventario" ? (
-                  <motion.div key="acc" initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.2, ease: EASE }}>
-                    <AccountSelect value={account} onChange={setAccount} />
-                  </motion.div>
-                ) : null}
-              </LayoutGroup>
-            </div>
-          </header>
-
-          <ConfirmDialog
-            open={resetOpen}
-            title="Zerar a sessão das contas?"
-            busy={resetBusy}
-            busyLabel="Zerando…"
-            danger={false}
-            confirmLabel="Zerar sessão"
-            onCancel={() => !resetBusy && setResetOpen(false)}
-            onConfirm={() => void doReset()}
-            message={
-              <>
-                O <b className="text-fg">tempo da sessão</b> e os <b className="text-fg">itens coletados e os shinies</b> de todas as contas voltam a zero. Nada muda nas contas nem no jogo.
-                {resetErr && <div className="mt-2 text-poke-red">{resetErr}</div>}
-              </>
-            }
-          />
-
-          <main className="mt-3 sm:mt-4">
-            <UpdateBanner />
-            <AnimatePresence mode="wait" initial={false} onExitComplete={toTop}>
-              <motion.div
-                key={tab}
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.25, ease: EASE }}
-              >
-                <TabBoundary key={tab}>{tab === "dashboard" ? <Dashboard mode={mode} /> : tab === "inventario" ? <InventoryView account={account} /> : tab === "mapa" ? <MapaView /> : tab === "mercado" ? <MarketView /> : tab === "passe" ? <PassView /> : tab === "pvp" ? <PvpView /> : tab === "boss" ? <BossView /> : tab === "rotas" ? <RouteView /> : tab === "chat" ? <ChatView /> : <SettingsView />}</TabBoundary>
-              </motion.div>
-            </AnimatePresence>
-          </main>
-        </Frame>
-        </div>
-        {tab !== "config" && tab !== "chat" && (
-          <div className="frame-w mx-auto mt-3 flex w-full flex-col gap-2 min-[1800px]:hidden sm:mt-4 sm:flex-row">
-            <CommunityStrip className="flex-1" />
-            <SupportStrip />
+            <GlobalBar />
+            {tab === "dashboard" && <DashboardControls mode={mode} onMode={setMode} onReset={() => setResetOpen(true)} />}
+            {tab === "automacao" && <AutomationTabs page={autoPage} go={goAutoPage} />}
+            {tab === "inventario" && <AccountSelect value={account} onChange={setAccount} />}
           </div>
-        )}
+        </header>
+
+        <KamiPanel open={adminOpen} onClose={() => setAdminOpen(false)} />
+        <ConfirmDialog
+          open={resetOpen}
+          title="Zerar a sessão das contas?"
+          busy={resetBusy}
+          busyLabel="Zerando…"
+          danger={false}
+          confirmLabel="Zerar sessão"
+          onCancel={() => !resetBusy && setResetOpen(false)}
+          onConfirm={() => void doReset()}
+          message={
+            <>
+              O <b className="text-fg">tempo da sessão</b> e os <b className="text-fg">itens coletados e os shinies</b> de todas as contas voltam a zero. Nada muda nas contas nem no jogo.
+              {resetErr && <div className="mt-2 text-poke-red">{resetErr}</div>}
+            </>
+          }
+        />
+
+        <div className="min-h-0 flex-1 px-2 py-2 sm:px-6 sm:py-3">
+          {/* A trilha dá a largura e é a âncora das colunas laterais (Comunidade à esquerda, Chat à direita). */}
+          <div className="frame-w relative mx-auto h-full w-full">
+            {dock === "wide" && <CommunityColumn />}
+            {dock === "wide" && <ChatDock mode="wide" />}
+            <main ref={area} id="area-rolagem" aria-label={TITLES[tab]} className="h-full overflow-y-auto overflow-x-hidden rounded-2xl border border-line bg-surface/30 p-2 sm:p-4">
+              <UpdateBanner />
+              {/* Troca imediata: a chave desmonta a aba anterior na hora (nada de esperar animação de saída). */}
+              <div key={tab} className="screen-in">
+                <TabBoundary>{tab === "dashboard" ? <Dashboard mode={mode} /> : tab === "automacao" ? <AutomationView page={autoPage} /> : tab === "prey" ? <PreyView /> : tab === "arbitragem" ? <ArbitrageView /> : tab === "inventario" ? <InventoryView account={account} /> : tab === "mapa" ? <MapaView /> : tab === "chat" ? <ChatView /> : <SettingsView />}</TabBoundary>
+              </div>
+              {dock !== "wide" && tab === "dashboard" && <CommunityStrip className="mt-4" />}
+            </main>
+          </div>
+        </div>
         {dock === "drawer" && <ChatDock mode="drawer" />}
         <ChatPopoutHost />
-        <SupportPopup disabled={tab === "config"} />
-      </div>
+        <ReconnectToasts />
+        <GlobalLossAlert />
 
-      <nav
-        aria-label="Navegação"
-        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-[repeat(20,minmax(0,1fr))] border-t border-line bg-void/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden"
-      >
-        {/* Duas fileiras de 5 botões (4 colunas de 20 cada). */}
-        {MOBILE_TABS.map((t) => (
-          <MobileTabButton key={t.id} {...t} active={tab === t.id} onGo={go} span="col-span-4" />
-        ))}
-      </nav>
+        <nav aria-label="Navegação" className="z-40 grid shrink-0 grid-cols-8 border-t border-line bg-void pb-[env(safe-area-inset-bottom)] sm:hidden">
+          {TABS.map((d) => (
+            <MobileTabButton key={d.id} {...d} label={d.id === "config" ? "Ajustes" : d.label} active={tab === d.id} onGo={go} />
+          ))}
+          <span className="relative grid">
+            <MobileTabButton id="chat" label="Chat" Icon={MessagesSquare} active={tab === "chat"} onGo={go} />
+            <span className="pointer-events-none absolute left-1/2 top-2"><UnreadBadge /></span>
+          </span>
+        </nav>
+      </div>
     </MotionConfig>
   );
 }

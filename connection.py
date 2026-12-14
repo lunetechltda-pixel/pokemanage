@@ -27,18 +27,21 @@ from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 import config
 from balls import BallManager
+from tasks import spawn, supervise
+from capture_tracker import CaptureTracker
 from config import AccountConfig, Settings
 from hunt import HuntManager
 from inventory import InventoryView
-from battle_pass import PASSE_NIVEL_MIN, pode_resgatar
+from battle_pass import PASSE_NIVEL_MIN, dia_do_passe, pode_resgatar
 from maps import effective_tier, normalize_tiers
 from market import MarketClient
 from boss import BossManager
 from pvp import PvpManager
 from notify import GOLD, GREEN, RED, DailyStats, Notifier, fmt_duration, rare_icon_url
 from item_labels import item_name
-from session_stats import ITEM_LABELS, TRACKED, SessionItems, SessionStore, ShinyTracker
-from shop import AutoRestock, ShopManager, ball_ids_resolver, potion_ids_resolver
+from session_stats import ITEM_LABELS, TRACKED, SessionDrops, SessionItems, SessionStore, ShinyTracker
+from shop import (AutoRestock, ShopManager, ball_ids_resolver, potion_ids_resolver, restock_cycle,
+                  revive_ids_resolver)
 
 log = logging.getLogger("conn")
 
@@ -50,6 +53,13 @@ class State(enum.Enum):
     ONLINE = "ONLINE"
     PAUSED_COOLDOWN = "PAUSED_COOLDOWN"
     BLOCKED = "BLOCKED"   # precisa de ação do usuário (token inválido, ban...): não reconecta sozinho
+    BROWSER = "BROWSER"   # a conta está aberta numa janela do navegador: o bot espera, sem tomar a conta de volta
+
+
+QUICK_RETRY_S = 15          # conta tomada por login externo sem o painel ter aberto a janela: tenta voltar logo
+QUICK_RETRIES = 3           # quantas vezes seguidas dentro de QUICK_WINDOW_S; depois volta a espera configurada
+QUICK_WINDOW_S = 900        # (senão o bot e a outra pessoa ficariam se derrubando sem parar)
+NOTICE_S = 30               # quanto tempo o painel mostra o aviso de "sem conexão, reconectando"
 
 
 class AuthRejected(Exception):
@@ -173,6 +183,14 @@ async def probe_account(acc: AccountConfig, ws_url: str, timeout: float = 25.0) 
         return {"ok": False, "kind": "network", "detail": f"Falha de proxy/rede: {type(e).__name__}"}
 
 
+def should_start_hunt(estado: dict, slug: str | None) -> bool:
+    """Hunt ao conectar: só entra nela se a conta estiver parada (Center ou sem hunt).
+    Conta que já está caçando continua onde está."""
+    if not slug:
+        return False
+    return bool(estado.get("noCentro")) or not estado.get("huntSlug")
+
+
 class AccountConnection:
     def __init__(self, account: AccountConfig, settings: Settings,
                  notifier: Notifier | None = None, daily: DailyStats | None = None):
@@ -188,6 +206,14 @@ class AccountConnection:
         self._down_timer = None            # alerta de queda agendado (cancelado se a conta voltar logo)
         self._down_reason = ""
         self.state = State.DISCONNECTED
+        self._hold = False                # a conta está aberta numa janela do navegador (ver hold_for_browser)
+        self._released = asyncio.Event()  # a janela fechou: o bot pode voltar
+        self._hold_set = asyncio.Event()  # a janela abriu: interrompe qualquer espera de reconexão
+        self._browser_ws = None           # ligação com a janela aberta (browser_tap): por ela o bot segue jogando
+        self._browser_tasks: list = []    # automações rodando pela janela
+        self._sent_seen: set[str] = set() # tipos de comando da janela que já foram ao log (um por tipo)
+        self._quick: list[float] = []     # quando foram as últimas reconexões rápidas (login externo inesperado)
+        self._notice: dict | None = None  # aviso do painel: queda inesperada, reconectando
         self.block: dict | None = None    # {kind, detail} quando BLOCKED
         self.last_reason = ""             # último motivo de queda/pausa, para o painel
         self.on_auth_status = None        # callback(acc_id, status, detail): painel/banco
@@ -211,7 +237,10 @@ class AccountConnection:
         self.itens_nossos: dict[int, dict] = {}   # welcome.itensNossos: itens só do servidor (nome/ícone)
         self.session_started: float | None = None  # epoch do 1º ONLINE deste processo
         self.session_items = SessionItems()
+        self.drops = SessionDrops()                # Boss Tokens e fragmentos da sessão (aba Sessão)
         self.shinies = ShinyTracker()
+        self.captures = CaptureTracker()           # capturas da sessão: todas, P4 e nota acima de 4
+        self._catalog_task: asyncio.Task | None = None
         # sessão persistida: sobrevive a reinícios do bot (início + itens coletados)
         self._session_key = f"acc{account.index}"
         self.session_store = SessionStore.shared()
@@ -222,6 +251,8 @@ class AccountConnection:
             for k, v in (saved.get("gained") or {}).items():
                 if k in self.session_items.gained and isinstance(v, int):
                     self.session_items.gained[k] = v
+            self.drops.load(saved.get("drops"), legacy=saved.get("gained"))
+            self.captures.load(saved.get("captures"))
         if saved:
             shiny_saved = saved.get("shinies") or {}
             for key in ("seen", "captured"):
@@ -235,8 +266,25 @@ class AccountConnection:
         self.shop = ShopManager(account.name, self.estado)
         self.market = MarketClient(account.name, self.estado)
         self.pending_hunt: str | None = None      # hunt pedida no painel, aguardando a trava de combate acabar
+        self._force_slug: str | None = None       # hunt a reenviar mesmo que a sessão diga que já está nela
+        self.center_hold = False                  # foi ao Centro a pedido: o vigia não puxa de volta
+        self.antistuck = None                     # AntiStuck, posto pelo AccountManager
+        self.tower_busy = False                   # Torre em andamento: fila de hunt e anti-wipe esperam
+        self.capfilter = None                     # CaptureFilter, posto pelo AccountManager
+        self.autosell = None                      # AutoSell (Market), posto pelo AccountManager
+        self.huntmode = None                      # HuntMode (modos XP / Gemas), posto pelo AccountManager
+        self.towerraid = None                     # TowerRaid, posto pelo AccountManager
+        self.autoevo = None                       # AutoEvolve, posto pelo AccountManager
+        self.antiwipe = None                      # AntiWipe (Pokémon Foco), posto pelo AccountManager
         self.route = None                         # RouteRunner (rota de evolução por nível), posto pelo AccountManager
         self.return_to_hunt = None                # ReturnToHunt (voltar à hunt ao morrer/resetar), posto pelo AccountManager
+        self.pokedex = None                       # PokedexHunter (completar a Pokédex), posto pelo AccountManager
+        self.bestiary = None                      # BestiaryHunter (meta de abates por espécie), idem
+        self.control = None                       # HuntControl ("Nenhum", pausa manual, Prey), posto pelo AccountManager
+        self.prey = None                          # PreyManager, idem
+        self.pending_source = "auto"              # quem pediu a hunt da fila
+        self.pending_center = False               # ir ao Center assim que a trava de combate deixar
+        self.activities = None                    # Activities (Passe e Boss automáticos), idem
         self.frames = 0                           # frames recebidos do jogo (aparece no log de status: mede o ritmo por conta)
         self._hunt_wake = asyncio.Event()         # acorda o laço da fila quando há hunt nova (sem ficar conferindo de 0,25 em 0,25 s)
         self.restockers: list[AutoRestock] = []
@@ -244,12 +292,20 @@ class AccountConnection:
             self.restockers.append(AutoRestock(
                 account.name, self.estado, self.shop, kind="item",
                 get_ids=potion_ids_resolver(self.estado, self.hunt.active_pokemon, lambda: self.acc.potion_id),
-                threshold=account.potion_restock_threshold, qty=account.potion_restock_qty))
+                threshold=account.potion_restock_threshold, qty=account.potion_restock_qty,
+                max_qty=account.potion_restock_max))
         if account.auto_ball_restock:
             self.restockers.append(AutoRestock(
                 account.name, self.estado, self.shop, kind="ball",
                 get_ids=ball_ids_resolver(self.estado, account.ball_priority, lambda: self.acc.ball_id),
-                threshold=account.ball_restock_threshold, qty=account.ball_restock_qty))
+                threshold=account.ball_restock_threshold, qty=account.ball_restock_qty,
+                max_qty=account.ball_restock_max))
+        if account.auto_revive_restock:
+            self.restockers.append(AutoRestock(
+                account.name, self.estado, self.shop, kind="item",
+                get_ids=revive_ids_resolver(self.estado),
+                threshold=account.revive_restock_threshold, qty=account.revive_restock_max,
+                max_qty=account.revive_restock_max))
         self.inventory = InventoryView(self.estado)
         self.pvp = PvpManager(account.name, self.estado, auto=account.pvp_auto)
         self.boss = BossManager(account.name, self.estado, conn=self, buy_revive=account.boss_revive)
@@ -260,11 +316,152 @@ class AccountConnection:
     # ------------------------------------------------------------------ logs
     def _set(self, state: State, msg: str = "", reason: str = "") -> None:
         self.state = state
+        self._update_notice(state)
         # Nunca logar token/credenciais de proxy.
         proxy_label = "DIRETO (sem proxy)" if self._no_proxy else self.acc.proxy.label
         log.info("[%s] %-15s ip=%s proxy=%s %s", self.acc.name, state.value,
                  self.exit_ip, proxy_label, msg)
         self._alert_state(state, reason)
+
+    def _update_notice(self, state: State) -> None:
+        """Queda inesperada de uma conta que estava funcionando: o painel mostra o aviso por NOTICE_S segundos.
+        Não vale para a primeira conexão (ainda nem funcionou) nem para a conta que foi para o navegador."""
+        now = time.time()
+        if state in (State.DISCONNECTED, State.PAUSED_COOLDOWN) and self._was_online and not self._hold:
+            self._notice = {"since": now, "text": f"Conta {self.acc.nick} sem conexão — Executando auto-refresh e reconexão..."}
+        elif state == State.ONLINE and self._notice is not None:
+            self._notice = {**self._notice, "text": f"Conta {self.acc.nick} reconectada."}
+
+    def reconnect_notice(self) -> dict | None:
+        """{text, since, until} (ms) enquanto o aviso vale; None depois."""
+        n = self._notice
+        if n is None:
+            return None
+        if time.time() - n["since"] >= NOTICE_S:
+            self._notice = None
+            return None
+        return {"text": n["text"], "since": int(n["since"] * 1000), "until": int((n["since"] + NOTICE_S) * 1000)}
+
+    # ------------------------------------------------------- janela do navegador
+    def hold_for_browser(self) -> None:
+        """A conta vai para uma janela do navegador: o jogo só aceita uma sessão por conta, então o bot espera
+        (sem reconectar, que derrubaria a janela) até release_browser()."""
+        self._hold = True
+        self._released.clear()
+        self._hold_set.set()
+
+    def release_browser(self) -> None:
+        """A janela fechou: o bot volta na hora."""
+        self._hold = False
+        self._hold_set.clear()
+        self._released.set()
+
+    @property
+    def on_browser(self) -> bool:
+        return self._hold
+
+    async def _wait_release(self) -> None:
+        if self.state != State.BROWSER:
+            self._set(State.BROWSER, "conta aberta no navegador", "Conta aberta no navegador.")
+        await self._released.wait()
+        await self.detach_browser()           # a janela fechou: o bot larga a janela e volta à própria conexão
+
+    # ---------------------------------------------- jogar pela janela do navegador aberta
+    async def attach_browser(self, ws) -> None:
+        """A conta está aberta numa janela e `ws` manda frames por ela (browser_tap). O bot não larga a conta:
+        os mesmos gerenciadores (bola, hunt, compras...) passam a mandar pela janela, e dá para ver o bot jogando."""
+        await self.detach_browser()
+        self._browser_ws = ws
+        self._drive_browser()
+
+    def _drive_browser(self) -> None:
+        """Liga as automações à janela. Só com a conta conhecida (retrato do jogo): sem ele o bot não manda
+        nada às cegas, e espera o welcome da janela."""
+        if self._browser_ws is None or self._browser_tasks or not self.estado.get("level"):
+            return
+        self._bind_managers(self._browser_ws)
+        self._browser_tasks = self._background_tasks(self._browser_ws, watchdog=False)
+        log.info("[%s] automação ativa pela janela do navegador", self.acc.name)
+
+    async def detach_browser(self, ws=None) -> None:
+        """A janela fechou (ou perdeu a ligação): para as automações dela. Se `ws` for dado e não for o atual,
+        não faz nada (uma ligação antiga terminando não derruba a nova)."""
+        if ws is not None and ws is not self._browser_ws:
+            return
+        self._browser_ws = None
+        tasks, self._browser_tasks = self._browser_tasks, []
+        if tasks:
+            self._unbind_managers()
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def _nap(self, seconds: float) -> None:
+        """Espera, mas acorda na hora se a conta for aberta no navegador."""
+        try:
+            await asyncio.wait_for(self._hold_set.wait(), seconds)
+        except asyncio.TimeoutError:
+            pass
+
+    def _pause_wait(self, externo: bool) -> float:
+        """Quanto esperar depois de uma recusa. Login externo que o painel não causou: algumas tentativas rápidas
+        (a conta não fica parada); passando do limite, volta à espera configurada para não brigar com o outro login."""
+        if not externo:
+            return config.COOLDOWN_SECONDS
+        now = time.monotonic()
+        self._quick = [x for x in self._quick if now - x < QUICK_WINDOW_S]
+        if len(self._quick) < QUICK_RETRIES:
+            self._quick.append(now)
+            return min(QUICK_RETRY_S, config.external_login_wait_s())
+        return config.external_login_wait_s()
+
+    def tap_frame(self, raw) -> None:
+        """Frame lido da janela do navegador (a sessão é do navegador, o bot só acompanha): alimenta os mesmos
+        contadores de XP, ouro e itens. Frame ruim é ignorado, e erro do jogo aqui não derruba nada."""
+        msg = _parse(raw)
+        if not msg:
+            return
+        try:
+            if msg.get("t") == "welcome":                 # janela aberta ou recarregada: retrato novo da conta
+                self._apply_welcome(msg)
+                self.session_items.reset(self.estado)
+                self.drops.reset(self.estado, self.itens_nossos)
+                self.captures.reset(self.estado)
+                self._drive_browser()
+                return
+            self._dispatch(msg)
+        except Exception:  # noqa: BLE001 - acompanhar a janela nunca pode quebrar o bot
+            log.debug("[%s] frame da janela ignorado", self.acc.name, exc_info=True)
+
+    # Comandos que o próprio bot manda: não precisam ir ao log quando saem pela janela.
+    _KNOWN_COMMANDS = frozenset({"ball.throw", "hunt.select", "outland.tier", "centro.ir", "centro.curar", "centro.desistir",
+                                 "shop.buy", "shop.sellAllPokemons", "shop.autoVendaDepot", "team.active", "auto.set",
+                                 "passe.resgatar", "pokemon.evoluir", "hello", "ping", "pong"})
+    _KNOWN_PREFIXES = ("market.", "boss.", "raid.", "torre.", "pvp.", "chat.", "orbs.", "ranking.")
+    _TEAMISH = ("team", "equipe", "time", "depot", "pc", "box", "pokemon")
+
+    def tap_sent(self, raw) -> None:
+        """Comando que a própria janela mandou ao jogo (o usuário clicou em algo nela). Serve para aprender o que o
+        cliente do jogo envia e o bot ainda não conhece: uma linha no log por tipo de comando, só com os nomes dos
+        campos (comandos de equipe/Pokémon mostram o frame inteiro, sem segredos). O login nunca é registrado."""
+        msg = _parse(raw)
+        kind = msg.get("t") if isinstance(msg, dict) else None
+        if kind == "centro.desistir":       # os comandos do próprio bot não chegam aqui (ver browser_tap)
+            self.on_surrender()
+            return
+        if kind in ("centro.ir", "hunt.select"):     # a pessoa foi ao Centro (ou voltou a caçar) pela janela
+            self.center_hold = kind == "centro.ir"
+        if not isinstance(kind, str) or kind in self._KNOWN_COMMANDS or kind.startswith(self._KNOWN_PREFIXES):
+            return
+        if kind in self._sent_seen or len(self._sent_seen) >= 200:
+            return
+        self._sent_seen.add(kind)
+        keys = ", ".join(sorted(str(k) for k in msg if k != "t"))
+        full = ""
+        if kind.lower().startswith(self._TEAMISH):
+            safe = {k: v for k, v in msg.items() if k not in ("token", "deviceId", "senha")}
+            full = " " + json.dumps(safe, ensure_ascii=False)[:300]
+        log.info("[%s] comando da janela: %s (campos: %s)%s", self.acc.name, kind, keys or "nenhum", full)
 
     def _alert_state(self, state: State, reason: str) -> None:
         """Avisa no Discord a queda (1x por queda) e a volta, com o tempo fora.
@@ -377,26 +574,15 @@ class AccountConnection:
                 self._set(State.AUTHENTICATING, "hello enviado")
                 await ws.send(self._hello())
                 welcome = await self._wait_welcome(ws)
-                # in-place: self.estado/self.hunts são os mesmos objetos que o
-                # HuntManager já referencia (passados por self.hunt no __init__).
-                self.estado.clear()
-                self.estado.update(welcome.get("estado", {}))
-                self.hunts.clear()
-                self.hunts.extend(welcome.get("hunts", []))
-                self.itens_nossos = {int(i["id"]): i for i in welcome.get("itensNossos", [])
-                                     if isinstance(i, dict) and "id" in i}
-                self.outland_tiers = normalize_tiers(welcome.get("outlandTiers"))
-                self.boss_catalog = [b for b in (welcome.get("bossesCatalogo") or []) if isinstance(b, dict)]
-                self.boss_playable = [b for b in (welcome.get("bossesJogaveis") or []) if isinstance(b, dict)]
-                log.info("[%s] bosses: %d no catálogo, %d com arena", self.acc.name, len(self.boss_catalog), len(self.boss_playable))
-                m = welcome.get("mercado")  # catálogo da vitrine + limites (preço mínimo, espera de compra)
-                self.mercado_cfg = m if isinstance(m, dict) else {}
+                self._apply_welcome(welcome)
                 if self.session_started is None:
                     self.session_started = time.time()
                     self._save_session()
                 if isinstance(self.estado.get("servidorAgora"), (int, float)):
                     self.market.note_server_time(self.estado["servidorAgora"])
                 self.session_items.reset(self.estado)
+                self.drops.reset(self.estado, self.itens_nossos)
+                self.captures.reset(self.estado)
                 self._rare_last = self._rare_counts()
                 self.block = None
                 self.last_reason = ""
@@ -406,14 +592,9 @@ class AccountConnection:
                     self.on_auth_status(self.acc.index, "ok", "")
 
                 self.hunt.on_welcome()
-                self.hunt.bind(ws)
-                self.balls.bind(ws)
-                self.shop.bind(ws)
-                self.market.bind(ws)
-                self.pvp.bind(ws)
-                self.boss.bind(ws)
-                asyncio.create_task(self.boss.request_raid())
-                if self.acc.hunt_slug and self.acc.hunt_slug != self.estado.get("huntSlug"):
+                self._bind_managers(ws)
+                spawn(self.boss.request_raid(), f"raid:{self.acc.name}")
+                if should_start_hunt(self.estado, self.acc.hunt_slug) and self.may_hunt():
                     await self.hunt.select_hunt(self.acc.hunt_slug)
                 if self.on_online:
                     try:
@@ -423,21 +604,7 @@ class AccountConnection:
 
                 # Tarefas de background rodam em paralelo só enquanto a conexão
                 # viver; quando a sessão acaba (com ou sem erro), são canceladas.
-                background = [
-                    asyncio.create_task(self._status_logger()),
-                    asyncio.create_task(self._frame_watchdog(ws)),
-                    asyncio.create_task(self._inventory_logger()),
-                    asyncio.create_task(self._hunt_queue_loop()),
-                    asyncio.create_task(self.pvp.run_forever(lambda: int(self.estado.get("level") or 0))),
-                ]
-                if self.route is not None:
-                    background.append(asyncio.create_task(self.route.run_forever()))
-                if self.return_to_hunt is not None:
-                    background.append(asyncio.create_task(self.return_to_hunt.run_forever()))
-                if self.acc.auto_catch:
-                    background.append(asyncio.create_task(self.balls.run_forever()))
-                if self.restockers:
-                    background.append(asyncio.create_task(self._auto_restock_loop()))
+                background = self._background_tasks(ws)
 
                 recv_task = asyncio.create_task(self._recv_loop(ws))
                 try:
@@ -455,6 +622,82 @@ class AccountConnection:
                 raise AuthRejected(f"HTTP {code}") from e
             raise
 
+    def _apply_welcome(self, welcome: dict) -> None:
+        """Guarda o retrato da conta que o jogo manda ao abrir a sessão (do bot ou da janela do navegador)."""
+        # in-place: self.estado/self.hunts são os mesmos objetos que o
+        # HuntManager já referencia (passados por self.hunt no __init__).
+        self.estado.clear()
+        self.estado.update(welcome.get("estado", {}))
+        self.hunts.clear()
+        self.hunts.extend(welcome.get("hunts", []))
+        self.itens_nossos = {int(i["id"]): i for i in welcome.get("itensNossos", [])
+                             if isinstance(i, dict) and "id" in i}
+        self.outland_tiers = normalize_tiers(welcome.get("outlandTiers"))
+        self.boss_catalog = [b for b in (welcome.get("bossesCatalogo") or []) if isinstance(b, dict)]
+        self.boss_playable = [b for b in (welcome.get("bossesJogaveis") or []) if isinstance(b, dict)]
+        log.info("[%s] bosses: %d no catálogo, %d com arena", self.acc.name, len(self.boss_catalog), len(self.boss_playable))
+        m = welcome.get("mercado")  # catálogo da vitrine + limites (preço mínimo, espera de compra)
+        self.mercado_cfg = m if isinstance(m, dict) else {}
+
+    def _bind_managers(self, ws) -> None:
+        """Liga os gerenciadores (hunt, bola, loja, mercado, PvP, boss) à conexão por onde eles mandam frames:
+        o WebSocket do bot ou, com a conta aberta no navegador, a janela (qualquer objeto com `send`)."""
+        self.hunt.bind(ws)
+        self.balls.bind(ws)
+        self.shop.bind(ws)
+        self.market.bind(ws)
+        self.pvp.bind(ws)
+        self.boss.bind(ws)
+
+    def _unbind_managers(self) -> None:
+        self.market.unbind()
+        self.pvp.unbind()
+        self.boss.unbind()
+        self.hunt.bind(None)
+        self.balls.bind(None)
+        self.shop.bind(None)
+
+    def _background_tasks(self, ws, *, watchdog: bool = True) -> list:
+        """As automações que rodam enquanto a conta está conectada (no bot ou pela janela do navegador)."""
+        def go(name, factory):
+            # Um laço que cai por erro é registrado no log e recomeça, em vez de sumir calado até a conta reconectar.
+            return asyncio.create_task(supervise(f"{self.acc.name}:{name}", factory), name=f"{self.acc.name}:{name}")
+
+        background = [
+            go("status", lambda: self._status_logger()),
+            *([asyncio.create_task(self._frame_watchdog(ws))] if watchdog else []),
+            go("inventário", lambda: self._inventory_logger()),
+            go("fila-hunt", lambda: self._hunt_queue_loop()),
+            *([go("vigia", lambda: self.antistuck.run_forever())] if self.antistuck is not None else []),
+            *([go("pausa", lambda: self._pause_loop())] if self.control is not None else []),
+            *([go("prey", lambda: self.prey.run_forever())] if self.prey is not None else []),
+            go("pvp", lambda: self.pvp.run_forever(lambda: int(self.estado.get("level") or 0))),
+        ]
+        if self.route is not None:
+            background.append(go("rota", lambda: self.route.run_forever()))
+        if self.antiwipe is not None:
+            background.append(go("anti-wipe", lambda: self.antiwipe.run_forever()))
+        if self.autosell is not None:
+            background.append(go("venda", lambda: self.autosell.run_forever()))
+        if self.towerraid is not None:
+            self.tower_busy = False
+            background.append(go("torre", lambda: self.towerraid.run_forever()))
+        if self.autoevo is not None:
+            background.append(go("evolução", lambda: self.autoevo.run_forever()))
+        if self.return_to_hunt is not None:
+            background.append(go("retorno", lambda: self.return_to_hunt.run_forever()))
+        if self.pokedex is not None:
+            background.append(go("pokédex", lambda: self.pokedex.run_forever()))
+        if self.bestiary is not None:
+            background.append(go("bestiário", lambda: self.bestiary.run_forever()))
+        if self.activities is not None:
+            background.append(go("atividades", lambda: self.activities.run_forever()))
+        if self.acc.auto_catch:
+            background.append(go("bolas", lambda: self.balls.run_forever()))
+        if self.restockers:
+            background.append(go("reposição", lambda: self._auto_restock_loop()))
+        return background
+
     async def _recv_loop(self, ws) -> None:
         """Loop de leitura. Frames de hunt/combate/estado vão para o HuntManager;
         futuros handlers (inventário, balls, etc.) plugam aqui do mesmo jeito."""
@@ -465,35 +708,7 @@ class AccountConnection:
                 self.frames += 1
                 msg = _parse(raw)
                 self._check_erro(msg)
-                if msg.get("t") == "sessao.renovada" and msg.get("token"):
-                    # O jogo renova o token da sessão; sem guardar o novo, o antigo vence.
-                    self.acc = replace(self.acc, token=str(msg["token"]))
-                    if self.on_token_renewed:
-                        self.on_token_renewed(self.acc.index, self.acc.token)
-                    continue
-                if msg.get("t") == "passe":
-                    self._on_pass(msg)
-                if self.on_chat and str(msg.get("t", "")).startswith("chat"):
-                    self.on_chat(self, msg)
-                self._track_shinies(msg)
-                self.hunt.handle_frame(msg)
-                self.balls.handle_frame(msg)
-                self.shop.handle_frame(msg)
-                self.market.handle_frame(msg)
-                self.pvp.handle_frame(msg)
-                self.boss.handle_frame(msg)
-                if msg.get("t") == "ranking.ficha" and self.on_ficha:
-                    self.on_ficha(self, msg)
-                if msg.get("t") == "pvpMensal" and self.on_pvp_month:
-                    self.on_pvp_month(self, msg)
-                if msg.get("t") == "pvpTabela" and self.on_pvp_table:
-                    self.on_pvp_table(self, msg)
-                self._check_server_rares()
-                before = dict(self.session_items.gained)
-                self.session_items.update(self.estado)
-                if self.session_items.gained != before:
-                    self._on_rare_items(before)
-                    self._save_session()
+                self._dispatch(msg)
         except ConnectionClosed as e:
             code = e.rcvd.code if e.rcvd else None
             if code in self.settings.external_login_codes:
@@ -503,6 +718,53 @@ class AccountConnection:
                 sufixo = " (login externo)" if code == 4001 else ""
                 raise AuthRejected(f"close code {code}{sufixo}") from e
             raise
+
+    def _dispatch(self, msg: dict) -> None:
+        """Entrega um frame do jogo a quem acompanha (hunt, bolas, loja, mercado...)."""
+        if msg.get("t") == "sessao.renovada" and msg.get("token"):
+            # O jogo renova o token da sessão; sem guardar o novo, o antigo vence.
+            self.acc = replace(self.acc, token=str(msg["token"]))
+            if self.on_token_renewed:
+                self.on_token_renewed(self.acc.index, self.acc.token)
+            return
+        if msg.get("t") == "passe":
+            self._on_pass(msg)
+        if self.on_chat and str(msg.get("t", "")).startswith("chat"):
+            self.on_chat(self, msg)
+        self._track_shinies(msg)
+        self.hunt.handle_frame(msg)
+        caught = self.balls.caught
+        self.balls.handle_frame(msg)
+        caught = self.balls.caught - caught
+        self._track_captures(msg, caught)
+        self.shop.handle_frame(msg)
+        self.market.handle_frame(msg)
+        self.pvp.handle_frame(msg)
+        self.boss.handle_frame(msg)
+        if self.prey is not None:
+            self.prey.handle_frame(msg)
+        if self.antiwipe is not None:
+            self.antiwipe.handle_frame(msg)
+        if self.towerraid is not None:
+            self.towerraid.handle_frame(msg)
+        if self.pokedex is not None:
+            self.pokedex.handle_frame(msg)
+        if self.bestiary is not None:
+            self.bestiary.handle_frame(msg)
+        if msg.get("t") == "ranking.ficha" and self.on_ficha:
+            self.on_ficha(self, msg)
+        if msg.get("t") == "pvpMensal" and self.on_pvp_month:
+            self.on_pvp_month(self, msg)
+        if msg.get("t") == "pvpTabela" and self.on_pvp_table:
+            self.on_pvp_table(self, msg)
+        self._check_server_rares()
+        before = dict(self.session_items.gained)
+        self.session_items.update(self.estado)
+        dropped = self.drops.update(self.estado, self.itens_nossos)
+        if self.session_items.gained != before:
+            self._on_rare_items(before)
+        if dropped or self.session_items.gained != before:
+            self._save_session()
 
     async def _frame_watchdog(self, ws) -> None:
         """Reconecta uma sessão "zumbi": o servidor do jogo continua respondendo ao ping, mas para de mandar
@@ -524,9 +786,20 @@ class AccountConnection:
     def _on_pass(self, msg: dict) -> None:
         r = msg.get("resgate")
         if isinstance(r, dict):
+            self._mark_pass_claimed(r.get("degrau"))
             self.pass_claim = {"degrau": r.get("degrau"), "premios": r.get("premios") or []}
             self.pass_claim_seq += 1
             log.info("[%s] passe resgatado: dia %s", self.acc.name, r.get("degrau"))
+
+    def _mark_pass_claimed(self, step) -> None:
+        """Anota que o dia de hoje já foi pego (o jogo confirma o resgate, mas não reenvia o estado do passe)."""
+        now = self.server_now_ms()
+        today = dia_do_passe(now)
+        state = dict(self.estado.get("passe") or {})
+        state.update(ultimo=today, degrau=step or state.get("degrau") or 1)
+        if (state.get("vipAte") or 0) > now:           # o premium sai junto com o resgate
+            state["ultimoVip"] = today
+        self.estado["passe"] = state
 
     def server_now_ms(self) -> int:
         return self.market.server_now_ms()
@@ -549,7 +822,21 @@ class AccountConnection:
 
     def _save_session(self) -> None:
         self.session_store.save(self._session_key, self.session_started, self.session_items.gained,
-                                {"seen": self.shinies.seen, "captured": self.shinies.captured})
+                                {"seen": self.shinies.seen, "captured": self.shinies.captured}, drops=self.drops.dump(),
+                                captures=self.captures.dump())
+
+    def _track_captures(self, msg: dict, caught: int) -> None:
+        for _ in range(caught):
+            self.captures.caught()
+        if caught and (self._catalog_task is None or self._catalog_task.done()):
+            try:                                     # espécies do jogo (cache de 1 h), para calcular a nota
+                loop = asyncio.get_running_loop()
+                from actions_api import load_catalog
+                self._catalog_task = loop.create_task(load_catalog())
+            except RuntimeError:
+                pass                                 # fora do laço (testes): a nota fica para depois
+        if (caught or msg.get("t") == "estado") and self.captures.update(self.estado) or caught:
+            self._save_session()
 
     def _track_shinies(self, msg: dict) -> None:
         if msg.get("t") != "batalha":
@@ -643,17 +930,20 @@ class AccountConnection:
                 log.info("[%s] %s", self.acc.name, line)
 
     async def _auto_restock_loop(self) -> None:
-        """Verifica periodicamente o estoque da Potion e da Ball equipadas e
-        repõe via shop.buy (uma compra por vez, aguardando k:"compra")."""
+        """Confere o estoque de poção, Revive e bola a cada segundo e repõe via shop.buy
+        (uma compra por vez, aguardando k:"compra"). Roda solto da hunt e das outras automações."""
         while True:
             await asyncio.sleep(config.POTION_CHECK_INTERVAL_S)
-            for r in self.restockers:
-                await r.check_and_restock()
+            if self.control is not None and self.control.off and not self.control.prey_on:
+                continue                # Perfil de Hunt "Nenhum" (e sem Prey): não compra consumíveis
+            await restock_cycle(self.acc.name, self.restockers)
 
     # ----------------------------------------------------------- comandos do painel
     @property
     def can_send(self) -> bool:
-        return self.state == State.ONLINE and self.hunt._ws is not None
+        if self.hunt._ws is None:
+            return False
+        return self.state == State.ONLINE or (self.state == State.BROWSER and self._browser_ws is not None)
 
     async def send_frame(self, frame: dict) -> None:
         """Manda um frame qualquer ao jogo por esta conta (só online)."""
@@ -684,6 +974,9 @@ class AccountConnection:
         for k in self.session_items.gained:
             self.session_items.gained[k] = 0
         self.session_items.reset(self.estado)   # novo ponto de partida para contar aumentos
+        self.drops.clear(self.estado, self.itens_nossos)
+        self.captures.clear()
+        self.captures.reset(self.estado)
         self.shinies.seen = 0
         self.shinies.captured = 0
         self.balls.caught = 0
@@ -691,11 +984,65 @@ class AccountConnection:
         self._save_session()
         log.info("[%s] sessão zerada pelo painel", self.acc.name)
 
-    def queue_hunt(self, slug: str | None) -> None:
-        """Guarda a hunt desejada: troca sozinha assim que a trava de combate acabar (None cancela)."""
-        self.pending_hunt = slug
+    def may_hunt(self, source: str = "auto") -> bool:
+        return self.control is None or self.control.blocker(source) is None
+
+    def queue_hunt(self, slug: str | None, source: str = "auto") -> bool:
+        """Guarda a hunt desejada: troca sozinha assim que a trava de combate acabar (None cancela).
+        False quando quem pede não pode mexer na conta agora (ver hunt_control)."""
+        if slug and self.control is not None:
+            if source == "manual":
+                self.control.manual()
+            elif self.control.blocker(source) is not None:
+                return False
+        if slug:
+            self.pending_center = self.center_hold = False
+        self.pending_hunt, self.pending_source = slug, source
         self._hunt_wake.set()
         log.info("[%s] hunt na fila: %s", self.acc.name, slug)
+        return True
+
+    def force_hunt(self, slug: str, source: str = "auto") -> bool:
+        """Reenvia a hunt mesmo que a conta pareça já estar nela (usado pelo vigia anti-travamento)."""
+        if not self.queue_hunt(slug, source):
+            return False
+        self._force_slug = slug
+        return True
+
+    def request_center(self) -> None:
+        """Para de caçar: esquece a fila e vai ao Center assim que a trava de combate deixar."""
+        self.pending_hunt = None
+        self.pending_center = self.center_hold = True
+        self._hunt_wake.set()
+
+    def resume_hunt(self) -> None:
+        """Fim da pausa manual (tempo esgotado ou "Retomar Agora"): volta a caçar."""
+        if self.control is None:
+            return
+        slug = self.control.resume()
+        log.info("[%s] pausa manual encerrada", self.acc.name)
+        if self.control.prey_on:
+            return                       # o laço da Prey pede a hunt dela
+        if self.huntmode is not None and self.huntmode.config()["mode"] != "off":
+            self.huntmode.reevaluate()
+        if slug:
+            self.queue_hunt(slug)
+
+    async def _pause_loop(self) -> None:
+        while True:
+            await asyncio.sleep(1.0)
+            if self.control.pause_expired():
+                self.resume_hunt()
+
+    def on_surrender(self) -> None:
+        """O usuário clicou em "Desistir do combate" na janela do jogo: a conta é dele por alguns minutos."""
+        if self.control is None:
+            return
+        session = self.hunt.session
+        slug = self.estado.get("huntSlug") or (session.slug if session else None)
+        if self.control.pause(slug):
+            self.pending_hunt, self.pending_center = None, False
+            log.info("[%s] desistiu do combate na janela: hunt pausada por %s s", self.acc.name, self.control.pause_left())
 
     async def _hunt_queue_loop(self) -> None:
         """Envia `hunt.select` da hunt na fila quando a trava de combate acaba e só dá a fila por cumprida
@@ -703,39 +1050,64 @@ class AccountConnection:
         attempts = 0
         while True:
             eco = config.economy_mode()
-            if not eco:
-                await asyncio.sleep(0.25)    # padrão: confere de 0,25 em 0,25 s, como sempre foi
-            slug = self.pending_hunt
-            if not slug:
+            if self.pending_hunt and not self.may_hunt(self.pending_source):
+                self.pending_hunt = None            # ficou bloqueada depois de entrar na fila
+            if self.pending_center and not self.pending_hunt:
+                if self.estado.get("noCentro"):
+                    self.pending_center = False
+                elif self.can_send and not self.tower_busy and self.combat_lock_ms() <= 0:
+                    try:
+                        await self.hunt.go_to_center()
+                    except Exception as e:  # noqa: BLE001 - conexão caiu no envio: tenta de novo
+                        log.warning("[%s] não consegui ir ao Center (%s)", self.acc.name, type(e).__name__)
+                    await asyncio.sleep(3)
+                    continue
+                else:
+                    await asyncio.sleep(0.25)
+                    continue
+            if not self.pending_hunt:
                 attempts = 0
-                if eco:                      # modo economia: dorme até queue_hunt avisar (60 s é só rede de segurança)
-                    self._hunt_wake.clear()
+                # Sem hunt na fila não há o que conferir: dorme até queue_hunt avisar (60 s é só rede de segurança).
+                self._hunt_wake.clear()
+                if not self.pending_hunt and not self.pending_center:    # reconferido depois do clear: um pedido que chegou agora não se perde
                     try:
                         await asyncio.wait_for(self._hunt_wake.wait(), timeout=60)
                     except asyncio.TimeoutError:
                         pass
                 continue
-            s = self.hunt.session
-            if s is not None and s.slug == slug:
+            if not eco:
+                await asyncio.sleep(0.25)    # com uma hunt na fila, confere de 0,25 em 0,25 s (a trava de combate muda sem aviso)
+            slug = self.pending_hunt
+            if not slug:
+                continue
+            if slug != self._force_slug and self.hunt.hunting(slug):   # no Centro a sessão é a mesma, mas não caça
                 self.pending_hunt = None
                 continue
             lock = self.combat_lock_ms()
+            if self.tower_busy:          # Torre em andamento: não tira a conta de lá
+                await asyncio.sleep(1.0)
+                continue
             if lock > 0 or not self.can_send:
                 # dorme até a trava acabar (um hit novo a reinicia: acordando, confere de novo)
                 if eco:
                     await asyncio.sleep(max(0.25, min(lock / 1000, 2.0)) if lock > 0 else 1.0)
                 continue
+            if self.restockers and await restock_cycle(self.acc.name, self.restockers):
+                await asyncio.sleep(1)      # segura a hunt 1 s: a compra chega antes da batalha
+            before = self.hunt.session
             try:
                 await self.hunt.select_hunt(slug)
             except Exception as e:  # conexão caiu no envio: a fila continua e tenta de novo quando voltar
                 log.warning("[%s] não consegui enviar a hunt da fila (%s)", self.acc.name, type(e).__name__)
                 await asyncio.sleep(1)
                 continue
+            self._force_slug = None
             attempts += 1
             for _ in range(24):  # até 6s pela confirmação
                 await asyncio.sleep(0.25)
                 s = self.hunt.session
-                if (s is not None and s.slug == slug) or self.pending_hunt != slug:
+                if ((s is not before and s is not None and s.slug == slug) or self.hunt.hunting(slug)
+                        or self.pending_hunt != slug):
                     break
             else:
                 if attempts >= 4:
@@ -760,6 +1132,9 @@ class AccountConnection:
     async def run_forever(self) -> None:
         """Mantém a conta conectada; aplica cooldown de 5 min em rejeição."""
         while True:
+            if self._hold:                      # a conta está numa janela do navegador: espera ela fechar
+                await self._wait_release()
+                continue
             self._online_since = None
             try:
                 await self._session()
@@ -781,15 +1156,18 @@ class AccountConnection:
                 await asyncio.sleep(NETWORK_FULL_RETRY_S)
                 continue
             except AuthRejected as e:
+                if self._hold:                  # foi a janela do navegador que tomou a conta: nada a tentar agora
+                    continue
                 externo = "login externo" in str(e)
                 motivo = ("A conta foi aberta em outro lugar (login externo)." if externo
                           else "O jogo recusou o login da conta.")
-                # Login externo: o tempo de espera é uma configuração do painel (padrão 5 min).
-                wait = config.external_login_wait_s() if externo else config.COOLDOWN_SECONDS
+                # Login externo: algumas tentativas rápidas e, depois, a espera configurada no painel (padrão 5 min).
+                wait = self._pause_wait(externo)
                 self.last_reason = motivo
+                quando = f"{wait:g}s" if wait < 60 else f"{wait / 60:g} min"
                 self._set(State.PAUSED_COOLDOWN, f"{e}; aguardando {wait}s",
-                          f"{motivo} Nova tentativa em {wait / 60:g} min.")
-                await asyncio.sleep(wait)
+                          f"{motivo} Nova tentativa em {quando}.")
+                await self._nap(wait)
                 continue
             except asyncio.CancelledError:
                 raise
@@ -797,7 +1175,8 @@ class AccountConnection:
                 self._set(State.DISCONNECTED, f"falha de proxy/rede: {e!r}", friendly_reason(e))
             except Exception as e:  # noqa: BLE001 - supervisor não pode morrer
                 self._set(State.DISCONNECTED, f"erro: {e!r}", friendly_reason(e))
-            await asyncio.sleep(self._reconnect_delay())
+            if not self._hold:
+                await self._nap(self._reconnect_delay())
 
     def _reconnect_delay(self) -> float:
         """Caiu uma sessão que estava funcionando (ex.: o jogo reiniciou o servidor): tenta voltar na hora, uma vez.

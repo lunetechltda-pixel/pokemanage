@@ -1,10 +1,12 @@
+import { AccountBar } from "@/components/AccountBar";
 import { useState } from "react";
+import { GlobalHighlights } from "@/components/GlobalHighlights";
 import { Reveal } from "@/components/ui";
 import { ItemsView } from "@/components/ItemsView";
 import { PokemonsView } from "@/components/PokemonsView";
 import { ValueCard } from "@/components/ValueCard";
 import { useValuation } from "@/lib/valuation";
-import { useAccountIds, useAccountsMap } from "@/lib/telemetry";
+import { useAccountIds } from "@/lib/telemetry";
 
 /** Seletor de conta (controlado pelo App, fica no cabeçalho) + abas Itens / Pokémon. */
 export function InventoryView({ account }: { account: string }) {
@@ -18,6 +20,7 @@ export function InventoryView({ account }: { account: string }) {
       <Reveal index={0}>
         <ValueCard account={selected} valuation={val.data} error={val.error} />
       </Reveal>
+      {selected === "all" && <GlobalHighlights />}
       <Reveal index={1}>
       <div className="flex gap-1.5 sm:gap-2" role="tablist" aria-label="Seção">
         <button role="tab" aria-selected={sub === "items"} className="btn" data-active={sub === "items"} onClick={() => setSub("items")}>
@@ -35,20 +38,9 @@ export function InventoryView({ account }: { account: string }) {
   );
 }
 
+/** Filtro de conta no topo do Inventário: todas juntas (visão consolidada) ou uma conta só. */
 export function AccountSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const ids = useAccountIds();
-  const accounts = useAccountsMap();
-  return (
-    <label className="flex items-center gap-2">
-      <span className="hidden text-sm font-semibold text-mute sm:inline">Conta</span>
-      <select className="field max-w-[44vw] sm:max-w-none" value={value} onChange={(e) => onChange(e.target.value)}>
-        <option value="all">Todas as contas</option>
-        {ids.map((id) => (
-          <option key={id} value={id}>
-            {accounts[id]?.nick ?? id}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
+  const current = value === "all" || ids.includes(value) ? value : "all";
+  return <AccountBar all value={current} onChange={onChange} label="Ver itens e Pokémon de" />;
 }

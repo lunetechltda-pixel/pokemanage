@@ -119,6 +119,7 @@ export interface Atlas {
 
 let atlas: Atlas | null = null;
 let atlasPromise: Promise<void> | null = null;
+let atlasTimer: ReturnType<typeof setInterval> | null = null;
 const atlasListeners = new Set<() => void>();
 
 const ATLAS_REFRESH_MS = 5 * 60_000;
@@ -133,13 +134,14 @@ function fetchAtlas(): Promise<void> {
     });
 }
 
-function loadAtlas() {
+export function loadAtlas() {
   if (atlasPromise) return;
   atlasPromise = fetchAtlas().catch(() => {
     atlasPromise = null; // tenta de novo na próxima montagem
   });
   // O jogo troca o atlas a cada atualização: sem isto, o painel aberto fica com retratos trocados até recarregar.
-  setInterval(() => void fetchAtlas().catch(() => {}), ATLAS_REFRESH_MS);
+  // Um só, mesmo que a primeira carga falhe e o painel monte de novo (antes cada tentativa empilhava outro).
+  atlasTimer ??= setInterval(() => void fetchAtlas().catch(() => {}), ATLAS_REFRESH_MS);
 }
 
 /** Índice de retratos (looktype -> célula do atlas do jogo), carregado uma vez. */

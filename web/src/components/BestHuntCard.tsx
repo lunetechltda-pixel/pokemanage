@@ -66,7 +66,7 @@ export function BestHuntCard({
   return (
     <section className="card space-y-2.5 p-3" aria-labelledby="best-hunt">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <span className="flex size-12 shrink-0 items-center justify-center rounded-full border-2 border-edge/70" style={{ background: "radial-gradient(circle at 50% 35%, #4a3519, #1a120a 75%)" }}>
+        <span className="flex size-12 shrink-0 items-center justify-center rounded-full border-2 border-edge/70" style={{ background: "radial-gradient(circle at 50% 35%, #2b3436, #191e20 75%)" }}>
           {sheet ? <PokemonSprite looktype={sheet.looktype} size={40} /> : <Loader2 className="size-5 animate-spin text-mute motion-reduce:animate-none" aria-hidden />}
         </span>
         <div className="min-w-[11rem] flex-1">

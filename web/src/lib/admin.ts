@@ -22,6 +22,11 @@ export interface AccountOptions {
   ball_id: number | null;
   ball_restock_threshold: number;
   ball_restock_qty: number;
+  potion_restock_max: number;
+  ball_restock_max: number;
+  auto_revive_restock: boolean;
+  revive_restock_threshold: number;
+  revive_restock_max: number;
 }
 export interface AdminAccount {
   id: string;
@@ -73,6 +78,8 @@ export interface GlobalSettings {
   alert_sold: boolean;
   /** Minutos de espera antes de reconectar uma conta aberta em outro lugar. */
   external_login_wait_min: number;
+  /** Minutos sem caçar depois de "Desistir do combate" na janela do jogo (0 desliga). */
+  surrender_pause_min: number;
   /** Modo economia: o painel só recebe o que mudou, a aba oculta fica em repouso e o bot dorme até haver trabalho. */
   economy_mode: boolean;
   defaultWsUrl: string;
@@ -99,17 +106,33 @@ export interface UpdateResult {
   message: string;
 }
 
-export async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+/** Tempo máximo de espera por uma resposta do servidor. Uma chamada que nunca responde trava quem a espera (ex.: o cálculo das hunts). */
+const CALL_TIMEOUT_MS = 120_000;
+
+/** `timeoutMs`: 0 = sem limite (só para operações longas de verdade, como baixar uma atualização). */
+export async function call<T>(method: string, path: string, body?: unknown, timeoutMs = CALL_TIMEOUT_MS): Promise<T> {
   const key = panelKey();
-  const r = await fetch(`${httpBase()}${path}`, {
-    method,
-    headers: {
-      ...(key ? { Authorization: `Bearer ${key}` } : {}),
-      ...(body !== undefined ? { "content-type": "application/json" } : {}),
-    },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
-  const j = await r.json().catch(() => null);
+  const ctl = new AbortController();
+  const timer = timeoutMs > 0 ? setTimeout(() => ctl.abort(), timeoutMs) : null;
+  let r: Response;
+  let j: any;
+  try {
+    r = await fetch(`${httpBase()}${path}`, {
+      method,
+      headers: {
+        ...(key ? { Authorization: `Bearer ${key}` } : {}),
+        ...(body !== undefined ? { "content-type": "application/json" } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal: ctl.signal,
+    });
+    j = await r.json().catch(() => null);
+  } catch (e) {
+    if (ctl.signal.aborted) throw new Error("O servidor não respondeu a tempo.");
+    throw e;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
   if (r.status === 401) throw new AuthError("Chave do painel inválida");
   if (!r.ok) {
     // `body` leva o JSON do erro inteiro (ex.: `code` e `wait` do chat) para quem precisar além da mensagem.
@@ -123,6 +146,33 @@ export interface AuthStatus {
   authenticated: boolean;
   needsCode: boolean;
   passwordSet: boolean;
+  minPassword: number;
+  /** O app do Windows pede o login por IP (e a Kami administra os IPs). */
+  ipGate?: boolean;
+}
+
+export interface IpInfo {
+  ip: string;
+  registered: boolean;
+  hasPassword: boolean;
+  needsCode: boolean;
+  minPassword: number;
+}
+
+export interface IpUser {
+  ip: string;
+  role: "user" | "admin";
+  hasPassword: boolean;
+  createdAt: number;
+  lastLogin: number | null;
+}
+
+export interface AdminStatus {
+  kamiSet: boolean;
+  /** A lista de usuários é a do banco na nuvem (todas as instalações). */
+  cloud?: boolean;
+  isAdmin: boolean;
+  needsCode: boolean;
   minPassword: number;
 }
 
@@ -147,6 +197,24 @@ export const authApi = {
     authCall<{ ok: boolean }>("POST", "/api/auth/password", { current, new: next }),
 };
 
+export const ipApi = {
+  info: () => authCall<IpInfo>("GET", "/api/auth/ip"),
+  register: (password: string, confirm: string, code?: string) =>
+    authCall<{ ok: boolean; ip: string }>("POST", "/api/auth/ip/register", { password, confirm, code: code ?? null }),
+  login: (password: string, remember: boolean) =>
+    authCall<{ ok: boolean; ip: string }>("POST", "/api/auth/ip/login", { password, remember }),
+};
+
+export const kamiApi = {
+  status: () => authCall<AdminStatus>("GET", "/api/admin/status"),
+  setup: (password: string, code?: string) => authCall<{ ok: boolean }>("POST", "/api/admin/kami/setup", { password, code: code ?? null }),
+  login: (password: string) => authCall<{ ok: boolean }>("POST", "/api/admin/kami/login", { password }),
+  logout: () => authCall<{ ok: boolean }>("POST", "/api/admin/logout"),
+  users: () => authCall<{ users: IpUser[] }>("GET", "/api/admin/users"),
+  reset: (ip: string, change: { newPassword: string } | { clear: true }) =>
+    authCall<{ ok: boolean }>("POST", "/api/admin/users/reset", { ip, ...change }),
+};
+
 export const admin = {
   accounts: () => call<{ max: number; accounts: AdminAccount[] }>("GET", "/api/accounts"),
   loginWindowStatus: () => call<{ available: boolean }>("GET", "/api/login-window"),
@@ -163,6 +231,8 @@ export const admin = {
   }) => call<ImportResult>("POST", "/api/accounts/import", b),
   patch: (id: number, b: Record<string, unknown>) => call<{ ok: boolean; account: AdminAccount }>("PATCH", `/api/accounts/${id}`, b),
   remove: (id: number) => call<{ ok: boolean }>("DELETE", `/api/accounts/${id}`),
+  openGame: (id: number) => call<{ ok: boolean }>("POST", `/api/accounts/${id}/open-game`),
+  closeGame: (id: number) => call<{ ok: boolean; closed: boolean }>("POST", `/api/accounts/${id}/close-game`),
   restart: (id: number) => call<{ ok: boolean }>("POST", `/api/accounts/${id}/restart`),
   test: (id: number) => call<TestResult>("POST", `/api/accounts/${id}/test`),
   testProxy: (proxy: ProxyInput, accountId?: number) =>
@@ -172,7 +242,7 @@ export const admin = {
   testWebhook: () => call<{ ok: boolean }>("POST", "/api/settings/test-webhook"),
   update: () => call<UpdateState>("GET", "/api/update"),
   checkUpdate: () => call<UpdateState>("POST", "/api/update/check"),
-  applyUpdate: () => call<UpdateResult>("POST", "/api/update/apply"),
+  applyUpdate: () => call<UpdateResult>("POST", "/api/update/apply", undefined, 0), // baixa e instala: pode demorar
 };
 
 /**

@@ -47,6 +47,7 @@ class ReturnToHunt:
         if self._center_since is None:
             self._center_since = self._clock()
         if (self._fired or not self.last_slug
+                or not getattr(self.conn, "may_hunt", lambda: True)()
                 or not self.enabled()
                 or not self.conn.can_send
                 or self.conn.boss.busy or self.conn.boss.active()

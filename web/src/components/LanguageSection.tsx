@@ -58,7 +58,7 @@ export function LanguageSection() {
                 aria-checked={on}
                 onClick={() => setLang(l.id)}
                 className={`relative flex min-h-12 items-center justify-center gap-2 rounded-xl border px-2 py-2 text-sm font-bold transition-[border-color,background-color,color] duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-edge ${
-                  on ? "border-poke-gold bg-[#2a1e0e] text-poke-gold" : "border-line bg-void text-mute hover:border-edge/70 hover:text-fg"
+                  on ? "border-poke-gold bg-[#222a2c] text-poke-gold" : "border-line bg-void text-mute hover:border-edge/70 hover:text-fg"
                 }`}
               >
                 {FLAGS[l.id]}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Coin } from "@/components/ui";
 import { Notice } from "@/components/SettingsView";
+import { useClockTick } from "@/lib/clock";
 import { type Moeda } from "@/lib/market";
 import { useAccountIds, useAccountsMap } from "@/lib/telemetry";
 import { fmtInt, fmtShort } from "@/lib/utils";
@@ -48,9 +49,8 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[], opts: { every
 /** Relógio que atualiza a cada segundo (contagem regressiva dos anúncios). */
 export function useTick(ms = 1000) {
   const [, set] = useState(0);
-  useEffect(() => {
-    return everyWhileVisible(() => set((n) => n + 1), ms);
-  }, [ms]);
+  useClockTick(ms === 1000);
+  useEffect(() => (ms === 1000 ? undefined : everyWhileVisible(() => set((n) => n + 1), ms)), [ms]);
 }
 
 export function Money({ v, moeda, short = false, className = "" }: { v: number | null | undefined; moeda: Moeda; short?: boolean; className?: string }) {
@@ -176,7 +176,7 @@ export function LineChart({ series, height = 140 }: { series: { name: string; co
     <div>
       <svg viewBox={`0 0 ${W} ${height}`} className="h-auto w-full" role="img" aria-label="Gráfico de preços">
         {[0, 0.5, 1].map((t) => (
-          <line key={t} x1={pad} x2={W - pad} y1={pad + t * (height - pad * 2)} y2={pad + t * (height - pad * 2)} stroke="#3b2b17" strokeWidth="1" />
+          <line key={t} x1={pad} x2={W - pad} y1={pad + t * (height - pad * 2)} y2={pad + t * (height - pad * 2)} stroke="#2d3639" strokeWidth="1" />
         ))}
         {series.map((s) => (
           <polyline

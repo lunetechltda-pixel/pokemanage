@@ -70,6 +70,12 @@ function run(entrada: { sheet: PokemonSheet; nivelTreinador: number }): Promise<
   });
 }
 
+/** O ranking de todas as hunts para o Pokémon equipado agora, sem cache (usado pelo modo automático). */
+export async function computeLines(accId: string): Promise<HuntLine[]> {
+  const sheet = await actions.sheet(accId);
+  return (await run({ sheet, nivelTreinador: sheet.trainerLevel })).linhas;
+}
+
 // ----------------------------------------------------------------- hook
 const cache = new Map<string, BestHunts>();
 const keyOf = (s: PokemonSheet) => [s.speciesId, s.level, s.potencia, s.quality, s.shiny, s.trainerLevel, Object.values(s.stats).join("-")].join("|");

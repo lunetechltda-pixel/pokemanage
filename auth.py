@@ -26,7 +26,10 @@ if TYPE_CHECKING:
     from store import Store
 
 SESSION_COOKIE = "pokeidle_session"
+ADMIN_COOKIE = "pokeidle_admin"
 SESSION_SECONDS = 30 * 24 * 3600
+SHORT_SESSION_SECONDS = 12 * 3600      # "não manter conectado": vale por 12 h e o cookie some ao fechar o app
+ADMIN_SESSION_SECONDS = 12 * 3600
 MIN_PASSWORD = 8
 LOOPBACK = ("127.0.0.1", "::1", "localhost")
 _FORWARD_HEADERS = ("x-forwarded-for", "forwarded", "x-real-ip")
@@ -57,8 +60,13 @@ def _digest(token: str) -> str:
 
 class Auth:
     def __init__(self, store: "Store", exposed: bool = False, env_token: str | None = None,
-                 desktop: bool = False) -> None:
+                 desktop: bool = False, ip_gate: bool = False, ip_lookup=None, cloud=None) -> None:
         self.store = store
+        self.ip_gate = ip_gate  # login por IP: o painel só abre depois de entrar (ver ip_access.py)
+        self.ip_lookup = ip_lookup  # função sem argumentos que devolve o IP público (None = consulta de verdade)
+        self._ip_cache: tuple[str, float] | None = None
+        self.cloud = cloud              # banco do login por IP na nuvem (cloud_users.py); None = só local
+        self.kami_token: str | None = None      # sessão da Kami no banco, só na memória
         self.desktop = desktop  # app do Windows: escuta na rede, mas sem proxy; quem vem do loopback é o dono do PC
         self.exposed = exposed  # o servidor escuta fora do loopback
         self.env_token = (os.getenv("TELEMETRY_TOKEN", "") if env_token is None else env_token).strip()
@@ -71,7 +79,7 @@ class Auth:
 
     @property
     def mode(self) -> str:
-        return "login" if (self.password_set or self.env_token) else "setup"
+        return "login" if (self.ip_gate or self.password_set or self.env_token) else "setup"
 
     def required(self) -> bool:
         """Leituras (dashboard) exigem login quando há senha/token, ou quando o servidor está exposto."""
@@ -115,17 +123,32 @@ class Auth:
         self._fails.setdefault(ip, []).append(time.time())
 
     # ---------------------------------------------------------- sessões
-    def new_session(self) -> str:
+    def new_session(self, ttl: float = SESSION_SECONDS, ip: str | None = None) -> str:
         token = secrets.token_urlsafe(32)
-        self.store.add_session(_digest(token), time.time() + SESSION_SECONDS)
+        self.store.add_session(_digest(token), time.time() + ttl, ip)
         return token
+
+    def new_admin_session(self) -> str:
+        """Sessão da Kami: o valor do cookie só vale como admin (o hash leva um prefixo próprio)."""
+        token = secrets.token_urlsafe(32)
+        self.store.add_session(_digest("admin:" + token), time.time() + ADMIN_SESSION_SECONDS)
+        return token
+
+    def admin_ok(self, request: Request) -> bool:
+        token = request.cookies.get(ADMIN_COOKIE)
+        return bool(token) and self.store.session_valid(_digest("admin:" + token))
+
+    def set_admin_cookie(self, request: Request, response: Response, token: str) -> None:
+        secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+        response.set_cookie(ADMIN_COOKIE, token, max_age=ADMIN_SESSION_SECONDS, httponly=True,
+                            samesite="strict", secure=secure, path="/")
 
     def session_ok(self, token: str | None) -> bool:
         return bool(token) and self.store.session_valid(_digest(token))
 
-    def set_cookie(self, request: Request, response: Response, token: str) -> None:
+    def set_cookie(self, request: Request, response: Response, token: str, persistent: bool = True) -> None:
         secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
-        response.set_cookie(SESSION_COOKIE, token, max_age=SESSION_SECONDS, httponly=True,
+        response.set_cookie(SESSION_COOKIE, token, max_age=SESSION_SECONDS if persistent else None, httponly=True,
                             samesite="strict", secure=secure, path="/")
 
     # ---------------------------------------------------------- verificação
@@ -198,13 +221,23 @@ class ChangeIn(BaseModel):
 
 
 def register_auth_routes(app: FastAPI, auth: Auth) -> None:
+    if auth.ip_gate:
+        import ip_access
+        ip_access.register_routes(app, auth)
+
     def _status(request: Request) -> dict:
-        return {"mode": auth.mode, "authenticated": auth.check(request) if auth.mode == "login" else False,
-                "needsCode": auth.mode == "setup" and not auth.local_direct(request),
-                "passwordSet": auth.password_set, "minPassword": MIN_PASSWORD}
+        st = {"mode": auth.mode, "authenticated": auth.check(request) if auth.mode == "login" else False,
+              "needsCode": auth.mode == "setup" and not auth.local_direct(request),
+              "passwordSet": auth.password_set, "minPassword": MIN_PASSWORD}
+        if auth.ip_gate:
+            st["ipGate"] = True      # o app pede o login por IP (ip_access.py)
+        return st
 
     @app.get("/api/auth/status")
     async def status(request: Request):
+        if auth.ip_gate and auth.cloud is not None:
+            import ip_access
+            await ip_access.sync(auth, request)      # senha resetada pela Kami derruba quem estava dentro
         return _status(request)
 
     @app.post("/api/auth/setup")

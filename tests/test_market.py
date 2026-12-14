@@ -642,3 +642,31 @@ def test_stats_routes_use_site_and_fall_back_to_local(env, monkeypatch):
     assert env.get("/api/market/stats?moeda=gold&period=24h", headers=H).json()["hubDown"] is False
     d = env.get("/api/market/stats/detail?kind=item&name=Earth%20Stone&period=7d", headers=H).json()
     assert d["source"] == "local"
+
+
+def test_overview_logs_when_the_averages_fail_once_per_streak(env, monkeypatch, caplog):
+    """Sem as médias o resto do Market ainda serve, mas a falha não pode ser silenciosa (e não pode lotar o log)."""
+    import logging
+    from market_service import MarketError
+    svc = env.mgr.market
+    falhas = {"n": 0}
+
+    async def sem_itens(*a, **k):
+        return {}
+
+    async def sem_medias(*a, **k):
+        falhas["n"] += 1
+        if falhas["n"] <= 3:
+            raise MarketError("o jogo não respondeu")
+        return {}
+
+    monkeypatch.setattr(svc, "refresh_itens", sem_itens)
+    monkeypatch.setattr(svc, "refresh_medias", sem_medias)
+    with caplog.at_level(logging.WARNING, logger="market"):
+        for _ in range(4):                       # 3 falhas seguidas e depois uma volta ao normal
+            run(svc.overview())
+        warned = [r for r in caplog.records if "médias" in r.getMessage()]
+        assert len(warned) == 1                  # um aviso por sequência de falhas, não um por chamada
+        falhas["n"] = 0
+        run(svc.overview())                      # falhou de novo depois de ter voltado: avisa outra vez
+    assert len([r for r in caplog.records if "médias" in r.getMessage()]) == 2

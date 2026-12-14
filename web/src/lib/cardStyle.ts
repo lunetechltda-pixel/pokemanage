@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 export type CardStyle = "padrao" | "medalhao" | "versus" | "corrida";
 
 export const CARD_STYLES: { id: CardStyle; label: string; desc: string }[] = [
-  { id: "padrao", label: "Padrão", desc: "Blocos de números, como sempre foi: XP/h, ouro, gemas, poção e bola." },
+  { id: "padrao", label: "Padrão", desc: "XP/h e ouro/h em destaque, com o resto numa ficha simples." },
   { id: "medalhao", label: "Medalhão", desc: "O Pokémon no centro, com um anel de XP para o treinador e outro para o Pokémon." },
   { id: "versus", label: "Versus", desc: "Dois medidores frente a frente: treinador de um lado, Pokémon do outro." },
   { id: "corrida", label: "Corrida", desc: "Duas pistas de XP até o próximo nível, uma para cada." },

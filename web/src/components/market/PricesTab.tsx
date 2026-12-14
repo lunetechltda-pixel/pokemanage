@@ -22,8 +22,8 @@ const SORTS = [
 type SortId = (typeof SORTS)[number]["id"];
 
 const DEAL_CLS: Record<string, string> = {
-  barato: "border-[#2f6b3a] bg-[#16301c] text-poke-green",
-  caro: "border-[#7a5a1c] bg-[#38290f] text-poke-gold",
+  barato: "border-[#47573f] bg-[#242a21] text-poke-green",
+  caro: "border-[#2c5e5a] bg-[#1c2b2a] text-poke-gold",
   justo: "border-line bg-tile text-mute",
 };
 export function DealBadge({ d }: { d?: Deal }) {
@@ -121,8 +121,8 @@ function ItemDetail({ item, moeda: initial, account, onClose, onFav }: { item: M
             return (
               <LineChart
                 series={[
-                  { name: "Venda média", color: "#f3c04a", points: sold },
-                  { name: "Menor preço anunciado", color: "#5cc8e8", points: floor },
+                  { name: "Venda média", color: "#76b5ae", points: sold },
+                  { name: "Menor preço anunciado", color: "#93b4d1", points: floor },
                 ].filter((x) => x.points.length > 0)}
               />
             );
@@ -283,7 +283,7 @@ export function PricesTab() {
                       <span className="mt-1 flex items-center gap-1.5 text-xs text-mute">
                         <DealBadge d={deal(i)} />
                         <span className="truncate">{i.ads} anúncios</span>
-                        {owned[i.id] ? <span className="shrink-0 rounded-md border border-[#7a5a1c] px-1.5 py-0.5 text-[11px] font-semibold text-poke-gold">você tem {fmtInt(owned[i.id])}</span> : null}
+                        {owned[i.id] ? <span className="shrink-0 rounded-md border border-[#2c5e5a] px-1.5 py-0.5 text-[11px] font-semibold text-poke-gold">você tem {fmtInt(owned[i.id])}</span> : null}
                         <span className="hidden sm:inline">· {fmtInt(i.units)} un.</span>
                       </span>
                     </span>

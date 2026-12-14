@@ -1,11 +1,15 @@
+import { BrowserPicker } from "@/components/BrowserPicker";
+import { BrowserButton } from "@/components/BrowserButton";
+import { RATE_ORDER, RATE_UNITS, setRateUnit, useRateUnit } from "@/lib/rateUnit";
 import { CardStyleSection } from "@/components/CardStyleSection";
 import { LanguageSection } from "@/components/LanguageSection";
 import { AnimatePresence, motion } from "framer-motion";
 import { useScrollLock } from "@/lib/scrollLock";
-import { Check, Copy, Pencil, Plus, Power, RefreshCw, Trash2, TriangleAlert, X } from "lucide-react";
+import { Check, Copy, Pencil, Plus, Power, RefreshCw, TriangleAlert, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { StatusPill } from "@/components/StatusPill";
-import { SupportSection } from "@/components/SupportCard";
+import { DeleteTrigger } from "@/components/DeleteButton";
+import { AboutSection } from "@/components/AboutSection";
 import { UpdateSection } from "@/components/UpdateCard";
 import { ConfirmDialog, Reveal } from "@/components/ui";
 import {
@@ -32,6 +36,8 @@ function statusOf(a: AdminAccount): { status: AccountStatus; text: string } {
   switch (a.state) {
     case "ONLINE":
       return { status: "online", text: "Online" };
+    case "BROWSER":
+      return { status: "online", text: "Aberta no navegador" };
     case "PAUSED_COOLDOWN":
       return { status: "paused_cooldown", text: a.lastReason || "Pausada" };
     case "CONNECTING":
@@ -87,7 +93,7 @@ export function Modal({ title, onClose, children, wide = false }: { title: strin
   }, [onClose]);
   return (
     <motion.div
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-3 backdrop-blur-sm sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-3 sm:items-center sm:p-4"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
@@ -105,7 +111,7 @@ export function Modal({ title, onClose, children, wide = false }: { title: strin
         className={`card my-auto w-full p-4 sm:p-5 ${wide ? "max-w-2xl" : "max-w-lg"}`}
       >
         {/* Cabeçalho fixo no topo: o X continua à mão mesmo rolando uma janela comprida (celular). */}
-        <div className="sticky top-0 z-10 -mx-4 -mt-4 flex items-center justify-between gap-3 rounded-t-[14px] border-b border-line bg-[#261a0f] px-4 py-2 sm:-mx-5 sm:-mt-5 sm:px-5">
+        <div className="sticky top-0 z-10 -mx-4 -mt-4 flex items-center justify-between gap-3 rounded-t-[14px] border-b border-line bg-[#222a2c] px-4 py-2 sm:-mx-5 sm:-mt-5 sm:px-5">
           <h2 className="min-w-0 truncate text-lg font-extrabold leading-tight sm:text-xl">{title}</h2>
           <button type="button" onClick={onClose} aria-label="Fechar" title="Fechar" className="btn !min-h-11 !min-w-11 shrink-0 !px-0">
             <X className="size-5" aria-hidden />
@@ -120,10 +126,10 @@ export function Modal({ title, onClose, children, wide = false }: { title: strin
 export function Notice({ tone, children }: { tone: "warn" | "error" | "ok"; children: React.ReactNode }) {
   const cls =
     tone === "ok"
-      ? "border-[#2f6b3a] bg-[#16301c] text-poke-green"
+      ? "border-[#47573f] bg-[#242a21] text-poke-green"
       : tone === "error"
         ? "border-[#7a2f27] bg-[#32140f] text-poke-red"
-        : "border-[#7a5a1c] bg-[#33260e] text-poke-gold";
+        : "border-[#2c5e5a] bg-[#1c2b2a] text-poke-gold";
   return (
     <div className={`flex gap-2 rounded-lg border px-3 py-2 text-sm ${cls}`} role={tone === "error" ? "alert" : undefined}>
       <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
@@ -145,7 +151,7 @@ export function Labeled({ label, hint, children }: { label: string; hint?: strin
 export function Check2({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean) => void; children: React.ReactNode }) {
   return (
     <label className="flex cursor-pointer items-center gap-2 text-sm">
-      <input type="checkbox" className="size-4 accent-[#f3c04a]" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <input type="checkbox" className="size-4 accent-[#76b5ae]" checked={checked} onChange={(e) => onChange(e.target.checked)} />
       {children}
     </label>
   );
@@ -157,7 +163,7 @@ export function Chip({ on, label }: { on: boolean; label: string }) {
     <span
       title={`${label}: ${on ? "ativo" : "desativado"}`}
       className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2 py-0.5 text-xs font-bold uppercase tracking-wide transition-colors ${
-        on ? "border-[#2f6b3a] bg-[#16301c] text-poke-green" : "border-line bg-tile text-mute opacity-50"
+        on ? "border-[#47573f] bg-[#242a21] text-poke-green" : "border-line bg-tile text-mute opacity-50"
       }`}
     >
       <span className={`size-2 rounded-full ${on ? "bg-poke-green" : "bg-mute"}`} />
@@ -482,7 +488,7 @@ function AddAccountDialog({ onClose, onDone }: { onClose: () => void; onDone: ()
         <button className="btn" onClick={onClose} disabled={busy}>
           Cancelar
         </button>
-        <button className="btn border-0 bg-poke-gold font-bold text-void hover:bg-[#f6ca5e]" onClick={() => submit(false)} disabled={busy || !canSubmit}>
+        <button className="btn border-0 bg-poke-gold font-bold text-void hover:bg-[#a6d3ce]" onClick={() => submit(false)} disabled={busy || !canSubmit}>
           {busy ? "Testando conexão…" : "Testar e salvar"}
         </button>
       </div>
@@ -492,19 +498,9 @@ function AddAccountDialog({ onClose, onDone }: { onClose: () => void; onDone: ()
 
 // ------------------------------------------------------------------ editar conta
 function EditAccountDialog({ acc, onClose, onDone }: { acc: AdminAccount; onClose: () => void; onDone: () => void }) {
-  const o = acc.options;
   const [proxy, setProxy] = useState<ProxyForm>(
     acc.proxy ? { scheme: acc.proxy.scheme, host: acc.proxy.host, port: String(acc.proxy.port), username: acc.proxy.username, password: "" } : EMPTY_PROXY,
   );
-  const [opts, setOpts] = useState({
-    auto_catch: o.auto_catch,
-    auto_potion: o.auto_potion,
-    potion_restock_threshold: String(o.potion_restock_threshold),
-    potion_restock_qty: String(o.potion_restock_qty),
-    auto_ball_restock: o.auto_ball_restock,
-    ball_restock_threshold: String(o.ball_restock_threshold),
-    ball_restock_qty: String(o.ball_restock_qty),
-  });
   const [paste, setPaste] = useState("");
   const [guide, setGuide] = useState<"bookmarklet" | "console">("bookmarklet");
   const [busy, setBusy] = useState(false);
@@ -514,18 +510,7 @@ function EditAccountDialog({ acc, onClose, onDone }: { acc: AdminAccount; onClos
     setBusy(true);
     setError(null);
     try {
-      const body: Record<string, unknown> = {
-        proxy: proxyInput(proxy, true),
-        options: {
-          auto_catch: opts.auto_catch,
-          auto_potion: opts.auto_potion,
-          potion_restock_threshold: Number(opts.potion_restock_threshold),
-          potion_restock_qty: Number(opts.potion_restock_qty),
-          auto_ball_restock: opts.auto_ball_restock,
-          ball_restock_threshold: Number(opts.ball_restock_threshold),
-          ball_restock_qty: Number(opts.ball_restock_qty),
-        },
-      };
+      const body: Record<string, unknown> = { proxy: proxyInput(proxy, true) };
       if (proxy.host.trim() && !Number(proxy.port)) throw new Error("Informe a porta do proxy.");
       if (paste.trim()) {
         const p = parsePaste(paste);
@@ -543,10 +528,6 @@ function EditAccountDialog({ acc, onClose, onDone }: { acc: AdminAccount; onClos
     }
   };
 
-  const num = (k: keyof typeof opts) => (
-    <input className="field w-full" inputMode="numeric" value={opts[k] as string} onChange={(e) => setOpts({ ...opts, [k]: e.target.value.replace(/\D/g, "") })} />
-  );
-
   return (
     <Modal title={`Editar ${acc.nick}`} onClose={onClose} wide>
       <div>
@@ -554,30 +535,7 @@ function EditAccountDialog({ acc, onClose, onDone }: { acc: AdminAccount; onClos
         <ProxyFields value={proxy} onChange={setProxy} accountId={acc.numericId} hasSavedPassword={acc.proxy?.hasPassword} />
         <p className="mt-1.5 text-xs text-mute">Deixe o host vazio para conectar sem proxy.</p>
       </div>
-      <div className="space-y-2.5">
-        <h3 className="text-sm font-bold uppercase tracking-wide text-mute">Automação</h3>
-        <Check2 checked={opts.auto_catch} onChange={(v) => setOpts({ ...opts, auto_catch: v })}>
-          Captura automática de Pokémon
-        </Check2>
-        <Check2 checked={opts.auto_potion} onChange={(v) => setOpts({ ...opts, auto_potion: v })}>
-          Repor Potions automaticamente
-        </Check2>
-        {opts.auto_potion && (
-          <div className="grid grid-cols-2 gap-2">
-            <Labeled label="Repor abaixo de">{num("potion_restock_threshold")}</Labeled>
-            <Labeled label="Quantidade a comprar">{num("potion_restock_qty")}</Labeled>
-          </div>
-        )}
-        <Check2 checked={opts.auto_ball_restock} onChange={(v) => setOpts({ ...opts, auto_ball_restock: v })}>
-          Repor Balls automaticamente
-        </Check2>
-        {opts.auto_ball_restock && (
-          <div className="grid grid-cols-2 gap-2">
-            <Labeled label="Repor abaixo de">{num("ball_restock_threshold")}</Labeled>
-            <Labeled label="Quantidade a comprar">{num("ball_restock_qty")}</Labeled>
-          </div>
-        )}
-      </div>
+      <p className="text-sm text-mute">Poção, Pokébola, captura e onde caçar ficam nos perfis, na aba <a href="#automacao" className="text-poke-gold underline">Automação</a>.</p>
       <details className="rounded-lg border border-line px-3 py-2.5" open={!!acc.blocked || acc.tokenStatus === "invalid"}>
         <summary className="cursor-pointer text-sm font-bold uppercase tracking-wide text-mute">Reimportar token</summary>
         <div className="mt-3 space-y-3">
@@ -604,7 +562,7 @@ function EditAccountDialog({ acc, onClose, onDone }: { acc: AdminAccount; onClos
         <button className="btn" onClick={onClose} disabled={busy}>
           Cancelar
         </button>
-        <button className="btn border-0 bg-poke-gold font-bold text-void hover:bg-[#f6ca5e]" onClick={save} disabled={busy}>
+        <button className="btn border-0 bg-poke-gold font-bold text-void hover:bg-[#a6d3ce]" onClick={save} disabled={busy}>
           {busy ? "Salvando…" : "Salvar e reiniciar a conta"}
         </button>
       </div>
@@ -654,13 +612,12 @@ function AccountRow({ acc, onChanged }: { acc: AdminAccount; onChanged: () => vo
             <RefreshCw className="size-4" aria-hidden />
             <span className="hidden sm:inline">Reiniciar</span>
           </button>
+          <BrowserButton accId={acc.numericId} nick={acc.nick} />
           <button className="btn" disabled={busy} onClick={() => setEditing(true)} title="Editar" aria-label="Editar">
             <Pencil className="size-4" aria-hidden />
             <span className="hidden sm:inline">Editar</span>
           </button>
-          <button className="btn" disabled={busy} onClick={() => setConfirmDelete(true)} aria-label={`Remover ${acc.nick}`}>
-            <Trash2 className="size-4" aria-hidden />
-          </button>
+          <DeleteTrigger disabled={busy} onClick={() => setConfirmDelete(true)} aria-label={`Excluir a conta ${acc.nick}`} />
         </div>
       </div>
       {needsReimport && (
@@ -683,9 +640,9 @@ function AccountRow({ acc, onChanged }: { acc: AdminAccount; onChanged: () => vo
       <AnimatePresence>{editing && <EditAccountDialog acc={acc} onClose={() => setEditing(false)} onDone={onChanged} />}</AnimatePresence>
       <ConfirmDialog
         open={confirmDelete}
-        title={`Remover ${acc.nick}?`}
+        title={`Excluir a conta ${acc.nick}?`}
         message="A conta deixa de ser gerenciada aqui e o token salvo é apagado. Para voltar, será preciso importá-la de novo. Nada muda no jogo."
-        confirmLabel="Remover"
+        bin
         busy={busy}
         onCancel={() => setConfirmDelete(false)}
         onConfirm={() =>
@@ -719,6 +676,7 @@ function GlobalForm() {
   const [s, setS] = useState<GlobalSettings | null>(null);
   const [form, setForm] = useState({ ws_url: "", report_hour: 0, report_tz: "", public_url: "" });
   const [wait, setWait] = useState("5"); // minutos de espera após login em outro lugar (texto: dá para apagar e digitar)
+  const [pause, setPause] = useState("3");
   const [hook, setHook] = useState<string | null>(null); // null = não está editando o webhook
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -728,6 +686,7 @@ function GlobalForm() {
     setS(g);
     setForm({ ws_url: g.ws_url, report_hour: g.report_hour, report_tz: g.report_tz, public_url: g.public_url });
     setWait(String(g.external_login_wait_min));
+    setPause(String(g.surrender_pause_min));
   };
   useEffect(() => {
     admin.settings().then(fill).catch((e) => setMsg({ ok: false, text: errMsg(e) }));
@@ -788,7 +747,7 @@ function GlobalForm() {
             />
             <div className="flex gap-1.5">
               <button
-                className="btn border-0 bg-poke-gold font-bold text-void hover:bg-[#f6ca5e]"
+                className="btn border-0 bg-poke-gold font-bold text-void hover:bg-[#a6d3ce]"
                 disabled={busy || !hook.trim()}
                 onClick={() =>
                   run(async () => {
@@ -853,7 +812,7 @@ function GlobalForm() {
             <span className="text-sm text-mute">minutos</span>
             {Number(wait) !== s.external_login_wait_min && (
               <button
-                className="btn ml-auto border-0 bg-poke-gold font-bold text-void hover:bg-[#f6ca5e]"
+                className="btn ml-auto border-0 bg-poke-gold font-bold text-void hover:bg-[#a6d3ce]"
                 disabled={busy || !Number.isInteger(Number(wait)) || Number(wait) < 1 || Number(wait) > 1440}
                 onClick={() => run(async () => fill(await admin.saveSettings({ external_login_wait_min: Number(wait) })), "Tempo de espera salvo.")}
               >
@@ -862,6 +821,25 @@ function GlobalForm() {
             )}
           </div>
         </Labeled>
+      </Group>
+
+      <Group title="Pausa manual" badge={<Chip on={s.surrender_pause_min > 0} label={s.surrender_pause_min > 0 ? `${s.surrender_pause_min} min` : "Desligada"} />}>
+        <Labeled label="Tempo de pausa ao desistir do combate (em minutos)">
+          <div className="flex flex-wrap items-center gap-2">
+            <input className="field tnum w-28" type="number" inputMode="decimal" min={0} max={1440} value={pause} onChange={(e) => setPause(e.target.value)} />
+            <span className="text-sm text-mute">minutos (0 desliga)</span>
+            {pause !== "" && Number(pause) !== s.surrender_pause_min && (
+              <button
+                className="btn-primary ml-auto"
+                disabled={busy || !(Number(pause) >= 0 && Number(pause) <= 1440)}
+                onClick={() => run(async () => fill(await admin.saveSettings({ surrender_pause_min: Number(pause) })), "Tempo de pausa salvo.")}
+              >
+                Salvar
+              </button>
+            )}
+          </div>
+        </Labeled>
+        <p className="mt-2 text-xs text-mute">Ao clicar em "Desistir do combate" na janela do jogo, a conta para de caçar por esse tempo para você mexer nela. O cartão mostra a contagem e o botão Retomar Agora.</p>
       </Group>
 
       <Group title="Bateria e dados" badge={<Chip on={s.economy_mode} label={s.economy_mode ? "Modo economia" : "Desligado"} />}>
@@ -911,7 +889,7 @@ function GlobalForm() {
             Descartar
           </button>
           <button
-            className="btn border-0 bg-poke-gold font-bold text-void hover:bg-[#f6ca5e]"
+            className="btn border-0 bg-poke-gold font-bold text-void hover:bg-[#a6d3ce]"
             disabled={busy}
             onClick={() => run(async () => fill(await admin.saveSettings(form)), "Configurações salvas.")}
           >
@@ -1000,7 +978,7 @@ function SecurityGroup() {
             <input className="field w-full" type="password" value={f.again} onChange={(e) => setF({ ...f, again: e.target.value })} autoComplete="new-password" />
           </Labeled>
           <div className="flex gap-1.5">
-            <button className="btn border-0 bg-poke-gold font-bold text-void hover:bg-[#f6ca5e]" disabled={busy} onClick={save}>
+            <button className="btn border-0 bg-poke-gold font-bold text-void hover:bg-[#a6d3ce]" disabled={busy} onClick={save}>
               {busy ? "Salvando…" : "Salvar senha"}
             </button>
             <button className="btn" onClick={() => setOpen(false)} disabled={busy}>
@@ -1015,6 +993,30 @@ function SecurityGroup() {
 }
 
 const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
+
+/** Vale na hora para os cartões e o resumo do Dashboard; fica salvo neste aparelho. */
+function RateUnitPicker() {
+  const unit = useRateUnit();
+  return (
+    <fieldset>
+      <legend className="text-sm font-medium">Unidade de Exibição de Ganhos (XP / Ouro)</legend>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {RATE_ORDER.map((id) => (
+          <button
+            key={id}
+            type="button"
+            className="btn"
+            data-active={unit === id ? "true" : undefined}
+            aria-pressed={unit === id}
+            onClick={() => setRateUnit(id)}
+          >
+            {RATE_UNITS[id].option}
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
 
 export function SettingsView() {
   const [data, setData] = useState<{ max: number; accounts: AdminAccount[] } | null>(null);
@@ -1048,7 +1050,14 @@ export function SettingsView() {
       )}
 
       <Reveal index={0}>
-        <SupportSection />
+        <AboutSection />
+      </Reveal>
+
+      <Reveal as="section" index={1} className="space-y-3">
+        <h2 className="text-lg font-semibold">Exibição</h2>
+        <div className="tile p-3 sm:p-4">
+          <RateUnitPicker />
+        </div>
       </Reveal>
 
       <Reveal as="section" index={1} className="space-y-3">
@@ -1071,6 +1080,10 @@ export function SettingsView() {
             </Reveal>
           ))}
         </div>
+      </Reveal>
+
+      <Reveal index={3}>
+        <BrowserPicker />
       </Reveal>
 
       <Reveal as="section" index={4} className="space-y-3">

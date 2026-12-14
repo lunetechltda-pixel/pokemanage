@@ -1,3 +1,5 @@
+import { accountStyle } from "@/components/AccountBar";
+import { useCardColors } from "@/lib/cardPrefs";
 import { motion } from "framer-motion";
 import { Clock, Flame, HeartPulse, Loader2, LogOut, Repeat, Swords, Trophy } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -77,7 +79,7 @@ function BossList({ catalog, selected, onSelect, wins, raid }: { catalog: Boss[]
       {groups.map((g) => (
         <div key={g.region || "outros"} className="flex flex-col gap-1">
           {g.region && (
-            <div className="sticky top-0 z-10 flex items-baseline justify-between gap-2 bg-[#1d140b] px-1 pb-0.5 pt-1.5">
+            <div className="sticky top-0 z-10 flex items-baseline justify-between gap-2 bg-[#191e20] px-1 pb-0.5 pt-1.5">
               <span className="text-xs font-extrabold uppercase tracking-wide text-poke-gold">{g.name}</span>
               <span className="tnum text-[11px] font-semibold text-mute">Nível {pt.format(g.level)}</span>
             </div>
@@ -128,7 +130,7 @@ function DropCard({ d, have, index }: { d: BossDrop; have: number; index: number
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.25, delay: Math.min(index, 6) * 0.04, ease: EASE }}
       className="flex w-36 flex-col items-center gap-1 rounded-xl border-2 px-2 pb-2 pt-1 text-center"
-      style={{ borderColor: color, background: `linear-gradient(180deg, ${color}26, #16100a 70%)` }}
+      style={{ borderColor: color, background: `linear-gradient(180deg, ${color}26, #191e20 70%)` }}
       title={d.chance != null ? `${d.name}: 1 em ${pt.format(umEm ?? 0)}` : `${d.name}: sempre cai`}
     >
       <span className="text-[10px] font-extrabold tracking-widest" style={{ color }}>{RARITY_LABEL[rar]}</span>
@@ -193,12 +195,12 @@ function TeamPips({ a, boss }: { a: BossAccount; boss: Boss }) {
         const pct = k.maxHp ? Math.min(100, Math.max(0, (k.hp / k.maxHp) * 100)) : 100;
         const weak = boss.teamLevel != null && k.level < boss.teamLevel;
         return (
-          <div key={k.id} className={`flex w-14 flex-col items-center rounded-lg border bg-tile px-1 pb-1 pt-0.5 ${pct <= 0 ? "opacity-50" : ""}`} style={{ borderColor: weak ? "#7a3030" : "#3b2b17" }} title={`${k.name} · Nv ${pt.format(k.level)}`}>
+          <div key={k.id} className={`flex w-14 flex-col items-center rounded-lg border bg-tile px-1 pb-1 pt-0.5 ${pct <= 0 ? "opacity-50" : ""}`} style={{ borderColor: weak ? "#7a3030" : "#2d3639" }} title={`${k.name} · Nv ${pt.format(k.level)}`}>
             <PokemonSprite looktype={k.looktype} size={34} />
             <div className="mt-0.5 h-1 w-full overflow-hidden rounded-full bg-black/40" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100} aria-label={`HP de ${k.name}`}>
-              <div className="h-full rounded-full" style={{ width: `${pct}%`, background: pct < 35 ? "#ef6b5b" : "#6fd47c" }} />
+              <div className="h-full rounded-full" style={{ width: `${pct}%`, background: pct < 35 ? "#d98080" : "#a3c99a" }} />
             </div>
-            <span className="tnum text-[10px] font-bold" style={{ color: weak ? "#ef6b5b" : undefined }}>{pt.format(k.level)}</span>
+            <span className="tnum text-[10px] font-bold" style={{ color: weak ? "#d98080" : undefined }}>{pt.format(k.level)}</span>
           </div>
         );
       })}
@@ -239,7 +241,7 @@ function Ficha({ boss, a, data, onChanged }: { boss: Boss; a: BossAccount | unde
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <div className="flex items-center gap-3 rounded-xl border border-line p-3" style={{ background: `radial-gradient(120% 140% at 0% 0%, ${TYPE_COLOR[boss.types[0]] ?? "#3b2b17"}33, #16100a 70%)` }}>
+      <div className="flex items-center gap-3 rounded-xl border border-line p-3" style={{ background: `radial-gradient(120% 140% at 0% 0%, ${TYPE_COLOR[boss.types[0]] ?? "#2d3639"}33, #191e20 70%)` }}>
         <span className="shrink-0 rounded-lg bg-black/25 p-1"><BossArt boss={boss} size={80} /></span>
         <div className="min-w-0 flex-1">
           <h3 className="truncate text-xl font-extrabold leading-tight sm:text-2xl">{boss.name}</h3>
@@ -247,7 +249,7 @@ function Ficha({ boss, a, data, onChanged }: { boss: Boss; a: BossAccount | unde
             {boss.region && <span className="rounded border border-line bg-black/25 px-1.5 py-0.5">{boss.regionName}{boss.trio ? ` · ${boss.trio}` : ""}</span>}
             <span className="tnum rounded border border-line bg-black/25 px-1.5 py-0.5">Nível {pt.format(boss.level)}{boss.playable ? " · fixo" : ""}</span>
             {boss.playable && (
-              <span className="tnum rounded border px-1.5 py-0.5" style={{ borderColor: levelOk ? "#3b2b17" : "#7a3030", color: levelOk ? undefined : "#ef6b5b" }}>
+              <span className="tnum rounded border px-1.5 py-0.5" style={{ borderColor: levelOk ? "#2d3639" : "#7a3030", color: levelOk ? undefined : "#d98080" }}>
                 Treinador nv {pt.format(boss.minTrainerLevel)}+
               </span>
             )}
@@ -306,7 +308,7 @@ function Ficha({ boss, a, data, onChanged }: { boss: Boss; a: BossAccount | unde
           </div>
 
           {pen && a.team.length > 0 && (
-            <p className="tnum rounded-md border px-2.5 py-1.5 text-xs font-semibold" style={{ borderColor: pen.mult >= 2 ? "#7a3030" : "#2f6b3a", color: pen.mult >= 2 ? "#ef6b5b" : "#6fd47c", background: pen.mult >= 2 ? "#2a121299" : "#142b1999" }}>
+            <p className="tnum rounded-md border px-2.5 py-1.5 text-xs font-semibold" style={{ borderColor: pen.mult >= 2 ? "#7a3030" : "#47573f", color: pen.mult >= 2 ? "#d98080" : "#a3c99a", background: pen.mult >= 2 ? "#2a121299" : "#142b1999" }}>
               Equipe: {pen.strong}/{boss.idealTeam ?? 5} no nível {boss.teamLevel != null ? pt.format(boss.teamLevel) : "?"} · dano recebido ×{pen.mult >= 10 ? pt.format(Math.round(pen.mult)) : pen.mult.toFixed(2).replace(".", ",")}
             </p>
           )}
@@ -373,7 +375,7 @@ function Recent({ a }: { a: BossAccount }) {
       <ul className="flex max-h-60 flex-col gap-1 overflow-y-auto text-sm">
         {a.recent.map((r) => (
           <li key={r.at} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 rounded-md border border-line bg-tile px-2 py-1">
-            <b style={{ color: r.won ? "#6fd47c" : "#ef6b5b" }}>{r.won ? "Vitória" : "Derrota"}</b>
+            <b style={{ color: r.won ? "#a3c99a" : "#d98080" }}>{r.won ? "Vitória" : "Derrota"}</b>
             <span className="font-semibold">{r.name}</span>
             {r.won && (
               <span className="text-xs text-mute">
@@ -394,6 +396,7 @@ function Recent({ a }: { a: BossAccount }) {
 export function BossView() {
   const { data, error, refresh } = useBosses();
   const [accId, setAccId] = useState<number | null>(null);
+  const cardColors = useCardColors();
   const [selected, setSelected] = useState("");
   const [view, setView] = useState<"bosses" | "arena">("bosses");
   const [summaryOf, setSummaryOf] = useState<number | null>(null);
@@ -421,14 +424,14 @@ export function BossView() {
             {accounts.map((x) => {
               const on = x.id === a?.id;
               return (
-                <button key={x.id} type="button" aria-pressed={on && view === "bosses"} onClick={() => { setAccId(x.id); setView("bosses"); }} className={`btn min-h-9 gap-1.5 ${on && view === "bosses" ? "!border-[#b66bff] !bg-[#2e1f45]" : ""}`}>
+                <button key={x.id} type="button" aria-pressed={on && view === "bosses"} onClick={() => { setAccId(x.id); setView("bosses"); }} style={accountStyle(cardColors[`acc${x.id}`], on && view === "bosses")} className="btn h-12 min-w-40 gap-1.5 !rounded-2xl !border-2 !text-sm font-semibold">
                   <span className={`size-2 rounded-full ${x.arena ? "bg-poke-gold" : x.online ? "bg-poke-green" : "bg-mute/50"}`} aria-hidden />
                   {x.nick}
                   {x.arena ? <span className="text-[10px] font-extrabold text-poke-gold">NA ARENA</span> : x.auto ? <Repeat className="size-3 text-[#b66bff]" aria-label="repetindo" /> : null}
                 </button>
               );
             })}
-            <button type="button" aria-pressed={view === "arena"} onClick={() => setView(view === "arena" ? "bosses" : "arena")} className={`btn min-h-9 gap-1.5 ${view === "arena" ? "!border-[#f3c04a] !bg-[#38290f] text-poke-gold" : ""}`}>
+            <button type="button" aria-pressed={view === "arena"} onClick={() => setView(view === "arena" ? "bosses" : "arena")} className={`btn min-h-9 gap-1.5 ${view === "arena" ? "!border-[#76b5ae] !bg-[#1c2b2a] text-poke-gold" : ""}`}>
               <Flame className="size-4" aria-hidden /> Arena
               {inArena > 0 && <span className="tnum rounded-full bg-poke-gold px-1.5 text-[11px] font-extrabold leading-4 text-void">{inArena}</span>}
             </button>

@@ -5,6 +5,7 @@ import { PokemonSelos } from "@/components/PokemonSelos";
 import { PokemonSprite, ShinyMark } from "@/components/Sprites";
 import { Coin, ConfirmDialog } from "@/components/ui";
 import { sellDepot, usePokemons } from "@/lib/api";
+import { depotRisk } from "@/lib/depotGuard";
 import { accountNumber, sheetTrigger, useSheet } from "@/lib/sheet";
 import { useAccountsMap } from "@/lib/telemetry";
 import type { PokemonRow, SellDepotResult } from "@/lib/types";
@@ -45,6 +46,7 @@ export function PokemonsView({ account, valuation }: { account: string; valuatio
   const gemsOf = (p: PokemonRow) => (p.shiny ? shinyGems.get(`${Number(p.account.replace(/[^0-9]/g, ""))}-${p.id}`) : null);
   const [query, setQuery] = useState("");
   const [shiny, setShiny] = useState(false);
+  const [high, setHigh] = useState(false);
   const [team, setTeam] = useState(false);
   const [sort, setSort] = useState<SortKey>("power");
   const [page, setPage] = useState(0);
@@ -53,13 +55,19 @@ export function PokemonsView({ account, valuation }: { account: string; valuatio
   const [selling, setSelling] = useState(false);
   const [sellResult, setSellResult] = useState<SellDepotResult[] | null>(null);
   const [sellFailed, setSellFailed] = useState<string | null>(null);
+  const [lockedOk, setLockedOk] = useState(false);
+  const risk = useMemo(() => depotRisk(rows, account), [rows, account]);
 
-  useEffect(() => setPage(0), [query, shiny, team, sort, account]);
+  useEffect(() => setPage(0), [query, shiny, high, team, sort, account]);
 
   const nick = (id: string) => accounts[id]?.nick ?? id;
   const targetLabel = account === "all" ? `todas as ${Object.keys(accounts).length} contas` : nick(account);
 
   async function handleConfirmSell() {
+    if (risk.shinies > 0 && !lockedOk) {
+      setSellFailed("Há shinies no Depot: tranque-os no jogo e marque a confirmação abaixo antes de vender.");
+      return;
+    }
     setSelling(true);
     setSellFailed(null);
     try {
@@ -79,9 +87,9 @@ export function PokemonsView({ account, valuation }: { account: string; valuatio
     if (!rows) return [];
     const q = query.trim().toLowerCase();
     return rows
-      .filter((p) => (!shiny || p.shiny) && (!team || p.slot !== null) && (!q || p.name.toLowerCase().includes(q)))
+      .filter((p) => (!shiny || p.shiny) && (!high || (p.potency ?? 0) >= 5) && (!team || p.slot !== null) && (!q || p.name.toLowerCase().includes(q)))
       .sort(SORTS[sort].fn);
-  }, [rows, query, shiny, team, sort]);
+  }, [rows, query, shiny, high, team, sort]);
 
   const pages = Math.max(1, Math.ceil(shown.length / PAGE));
   const slice = shown.slice(page * PAGE, (page + 1) * PAGE);
@@ -93,6 +101,9 @@ export function PokemonsView({ account, valuation }: { account: string; valuatio
         <div className="-mx-0.5 flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto px-0.5 pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
           <button className="btn shrink-0" data-active={shiny} onClick={() => setShiny((v) => !v)}>
             ✨ Shiny
+          </button>
+          <button className="btn shrink-0" data-active={high} onClick={() => setHigh((v) => !v)}>
+            ★ Potência alta
           </button>
           <button className="btn shrink-0" data-active={team} onClick={() => setTeam((v) => !v)}>
             No time
@@ -108,6 +119,7 @@ export function PokemonsView({ account, valuation }: { account: string; valuatio
             className="btn shrink-0 border-poke-red/40 text-poke-red hover:border-poke-red hover:bg-[#2a150f]"
             onClick={() => {
               setSellFailed(null);
+              setLockedOk(false);
               setConfirmOpen(true);
             }}
           >
@@ -268,6 +280,21 @@ export function PokemonsView({ account, valuation }: { account: string; valuatio
           <>
             Isso vai vender <b className="text-fg">todos os Pokémon não trancados</b> do Depot de{" "}
             <b className="text-fg">{targetLabel}</b>. Os protegidos/trancados ficam preservados.
+            <br />
+            <br />
+            {risk.shinies > 0 && (
+              <label className="mb-3 block rounded-lg border border-poke-red/40 bg-poke-red/10 p-2.5 text-sm">
+                <b className="text-poke-red">
+                  ✨ {risk.shinies} {risk.shinies === 1 ? "shiny parado" : "shinies parados"} no Depot.
+                </b>{" "}
+                O jogo só poupa o que está trancado, e o painel não vê as trancas.
+                <span className="mt-2 flex items-start gap-2">
+                  <input type="checkbox" className="mt-1" checked={lockedOk} onChange={(e) => setLockedOk(e.target.checked)} />
+                  <span>Já tranquei os shinies e tudo que quero guardar no jogo.</span>
+                </span>
+              </label>
+            )}
+            Quem está <b className="text-fg">equipado na equipe</b> não faz parte do Depot e não é vendido.
             <br />
             <br />
             <b className="text-poke-red">Esta ação não pode ser desfeita.</b>
