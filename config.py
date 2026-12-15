@@ -19,7 +19,6 @@ import os
 from dataclasses import dataclass
 from urllib.parse import quote
 
-from dotenv import load_dotenv
 
 MAX_ACCOUNTS = 4
 DEFAULT_WS_URL = "wss://pokeidle.io"

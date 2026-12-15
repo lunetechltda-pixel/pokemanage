@@ -7,7 +7,7 @@ import { useUpdate } from "@/components/UpdateCard";
 import { totalUnread, useChat } from "@/lib/chat";
 import { closeChatWindow, openChatWindow, popoutKind, useChatWindow } from "@/lib/popout";
 
-const REPO = "https://github.com/DiuleJR/pokeidle-manager-online";
+const REPO = "https://github.com/lunetechltda-pixel/pokemanage";
 const HANDLE_W = 44;
 const EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
 /** Largura da bandeja no desktop largo: usa o espaço que sobra ao lado do painel (de 260px até 360px). */

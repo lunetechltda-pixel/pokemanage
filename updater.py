@@ -30,7 +30,7 @@ from version import VERSION
 
 log = logging.getLogger("updater")
 
-REPO = "brandieditor-beep/pokeidle-manager"
+REPO = "lunetechltda-pixel/pokemanage"
 API_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
 ASSET_NAME = "web_dist.zip"
 INSTALLER_NAME = "PokeIdleManager-Setup.exe"      # app do Windows: o instalador vai na Release
@@ -40,7 +40,7 @@ ASSET_PREFIX = f"https://github.com/{REPO}/releases/download/"
 TAG_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CHECK_EVERY_S = 3600
-RESTART_CODE = 75           # o iniciar.bat / iniciar.sh / systemd sobem o bot de novo com este código
+RESTART_CODE = 75           # o iniciar.bat sobe o bot de novo com este código
 MAX_ZIP_BYTES = 30 * 1024 * 1024
 NOTES_MAX = 4000
 
@@ -250,7 +250,7 @@ class Updater:
             self._schedule_restart()
             return {"ok": True, "restarting": True, "message": self.done_msg}
         self.done_msg = (f"Atualizado para a versão {self.latest}. Feche e abra o bot de novo "
-                         "(iniciar.bat / iniciar.sh) para usar a versão nova.")
+                         "(iniciar.bat) para usar a versão nova.")
         return {"ok": True, "restarting": False, "message": self.done_msg}
 
     async def _apply_installer(self) -> dict[str, Any]:

@@ -1,6 +1,6 @@
 """Baixa o dashboard já compilado (web_dist.zip) da última Release do GitHub e extrai em web_dist/.
 
-Usado pelo iniciar.bat / iniciar.sh quando o Node.js não está instalado. Quem tem Node compila o
+Usado pelo iniciar.bat quando o Node.js não está instalado. Quem tem Node compila o
 dashboard direto do código-fonte (web/), então este script é opcional.
 
 Uso: python scripts/get_dashboard.py [URL_DO_ZIP]
@@ -14,7 +14,7 @@ import sys
 import urllib.request
 import zipfile
 
-REPO = "DiuleJR/pokeidle-manager-online"
+REPO = "lunetechltda-pixel/pokemanage"
 DEFAULT_URL = f"https://github.com/{REPO}/releases/latest/download/web_dist.zip"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 

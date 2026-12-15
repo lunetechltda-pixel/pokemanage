@@ -1,14 +1,13 @@
 # Instalação passo a passo
 
-Este guia leva você do zero até o painel funcionando, no **Windows**, no **Linux/macOS** ou
-numa **VPS**. Se algo não funcionar, veja [Problemas comuns](#problemas-comuns) no final.
+Este guia leva você do zero até o painel funcionando no **Windows**. Se algo não funcionar, veja [Problemas comuns](#problemas-comuns) no final.
 
 ## Jeito mais fácil: app do Windows
 
 Para quem usa o **Windows** e não quer instalar Git, Python nem Node:
 
-1. Baixe o `PokeIdleManager-Setup.exe` na [página de Releases](https://github.com/DiuleJR/pokeidle-manager-online/releases/latest) e instale (não pede administrador). Se preferir não instalar, baixe o `PokeIdleManager-portatil.zip`, extraia e abra o `PokeIdleManager.exe`.
-2. Abra o **PokeIdle Manager**: o painel abre no navegador e o ícone fica na bandeja, perto do relógio.
+1. Baixe o `PokeIdleManager-Setup-<versão>.exe` na [página de Releases](https://github.com/lunetechltda-pixel/pokemanage/releases/latest) e instale (não pede administrador).
+2. Abra o **PokeIdle Manager**: o painel abre na própria janela e o ícone fica na bandeja, perto do relógio.
 3. Em **Configurações → Adicionar conta**, use **Entrar com o jogo**: o jogo abre numa janela, você entra na conta
    (e-mail, Discord ou Google) e o painel lê a sessão sozinho. Não precisa copiar token.
 4. **Acesso de longe (Tailscale):** o app já escuta na rede, então com o Tailscale instalado no PC e no celular
@@ -22,14 +21,14 @@ O Windows pode mostrar o aviso "O Windows protegeu o computador" na primeira vez
 assinado: clique em **Mais informações → Executar assim mesmo**. Suas contas ficam em
 `%LOCALAPPDATA%\PokeIdleManager` e continuam lá ao atualizar ou reinstalar.
 
-O restante deste guia é para quem prefere instalar pelo código (Windows, Linux/macOS) ou usar uma VPS.
+O restante deste guia é para quem prefere instalar pelo código.
 
 ## Antes de começar
 
 - **Use uma pasta nova.** Não reaproveite pastas ou arquivos `.env` de outras instalações:
   eles podem conter tokens de contas que já estão rodando em outro lugar.
-- **A mesma conta não pode rodar em dois lugares ao mesmo tempo** (por exemplo, no seu PC
-  e numa VPS). O jogo derruba uma das conexões (login externo).
+- **A mesma conta não pode rodar em dois lugares ao mesmo tempo** (por exemplo, em dois
+  computadores). O jogo derruba uma das conexões (login externo).
 - O jogo permite até **4 contas por pessoa**. O bot gerencia no máximo 4.
 
 ## Requisitos
@@ -38,14 +37,13 @@ O restante deste guia é para quem prefere instalar pelo código (Windows, Linux
 |---|---|---|
 | Git | qualquer | baixar e atualizar o projeto |
 | Python | 3.12 ou mais novo | rodar o bot (no Windows, marque **"Add python.exe to PATH"** ao instalar) |
-| python3-venv | — | **só Debian/Ubuntu** (inclusive VPS): pacote que permite criar o ambiente do bot. Instale com `sudo apt install python3-venv` |
 | Node.js | 18 ou mais novo | compilar o dashboard (só na instalação e nas atualizações). **Opcional:** sem o Node, o script baixa o dashboard já compilado da página de Releases do projeto |
 
-Confira no terminal (PowerShell no Windows); cada comando deve mostrar uma versão:
+Confira no PowerShell; cada comando deve mostrar uma versão:
 
 ```
 git --version
-python --version        # no Linux/macOS: python3 --version
+python --version
 node --version
 ```
 
@@ -60,18 +58,10 @@ bot. Na primeira vez leva alguns minutos; depois inicia na hora.
 
    ```powershell
    cd C:\
-   git clone https://github.com/DiuleJR/pokeidle-manager-online.git pokeidle
+   git clone https://github.com/lunetechltda-pixel/pokemanage.git pokeidle
    ```
 
 2. Abra a pasta `C:\pokeidle` e dê **dois cliques em `iniciar.bat`**.
-
-### Linux / macOS
-
-```bash
-git clone https://github.com/DiuleJR/pokeidle-manager-online.git pokeidle
-cd pokeidle
-./iniciar.sh
-```
 
 ### O que acontece em seguida
 
@@ -88,7 +78,7 @@ o script falhar.
 
 ```powershell
 cd C:\
-git clone https://github.com/DiuleJR/pokeidle-manager-online.git pokeidle
+git clone https://github.com/lunetechltda-pixel/pokemanage.git pokeidle
 cd pokeidle
 
 python -m venv venv
@@ -101,21 +91,6 @@ cd ..
 Copy-Item web\dist web_dist -Recurse
 
 venv\Scripts\python main.py
-```
-
-### Linux / macOS
-
-```bash
-git clone https://github.com/DiuleJR/pokeidle-manager-online.git pokeidle
-cd pokeidle
-
-python3 -m venv venv
-venv/bin/python -m pip install -r requirements.txt
-
-cd web && npm ci && npm run build && cd ..
-mkdir -p web_dist && cp -r web/dist/. web_dist/
-
-venv/bin/python main.py
 ```
 
 ## Adicionar sua primeira conta
@@ -136,12 +111,12 @@ aparecer como **"Ação necessária"**, abra **Editar → Reimportar token** e r
 
 ## Usar no dia a dia
 
-| Quero… | Windows | Linux / macOS |
-|---|---|---|
-| Iniciar | dois cliques em `iniciar.bat` | `./iniciar.sh` |
-| Parar | feche a janela ou `Ctrl+C` | `Ctrl+C` |
-| Atualizar o projeto | no PowerShell, na pasta: `.\iniciar.bat atualizar` | `./iniciar.sh atualizar` |
-| Fazer backup | copie a pasta `data\` | copie a pasta `data/` |
+| Quero… | Como fazer |
+|---|---|
+| Iniciar | dois cliques em `iniciar.bat` |
+| Parar | feche a janela ou `Ctrl+C` |
+| Atualizar o projeto | no PowerShell, na pasta: `.\iniciar.bat atualizar` |
+| Fazer backup | copie a pasta `data\` |
 
 O comando de atualizar baixa a versão nova (`git pull`) e recompila o dashboard. As contas
 ficam salvas em `data/app.db`: **não publique nem compartilhe essa pasta**, ela guarda os
@@ -154,8 +129,8 @@ nova, aparece um aviso no topo com **Ver novidades**, **Atualizar agora** e **De
 **Configurações → Atualizações** há o botão **Verificar atualização**, para checar na hora.
 
 Ao clicar em **Atualizar agora** o bot baixa o dashboard pronto, aplica o código da versão (`git merge`
-da tag), instala as dependências e reinicia sozinho (se você iniciou pelo `iniciar.bat` /
-`iniciar.sh`; senão, feche e abra de novo). As contas desconectam por alguns segundos e voltam
+da tag), instala as dependências e reinicia sozinho (se você iniciou pelo `iniciar.bat`;
+senão, feche e abra de novo). As contas desconectam por alguns segundos e voltam
 sozinhas. Se algo falhar no meio, a atualização é desfeita.
 
 - Só funciona em cópias feitas com `git clone` e sem arquivos do projeto alterados. Quem baixou o
@@ -165,89 +140,17 @@ sozinhas. Se algo falhar no meio, a atualização é desfeita.
 
 ## Deixar rodando o tempo todo
 
-- **No PC:** o bot só roda enquanto a janela estiver aberta e o computador ligado. Minimize a
-  janela para não fechá-la sem querer. Para iniciar junto com o Windows, use o Agendador de
-  Tarefas apontando para o `iniciar.bat`.
-- **Numa VPS Linux** (recomendado para 24 horas por dia): instale como no bloco Linux acima
-  (o `./iniciar.sh` serve para a primeira vez; em Debian/Ubuntu rode antes
-  `sudo apt install -y git python3-venv`, e use a pasta `/opt/pokeidle`) e use o serviço
-  systemd de exemplo em [`deploy/pokeidle.service`](deploy/pokeidle.service). Ele roda como o
-  usuário `pokeidle`, que precisa existir e ser dono da pasta:
-
-  ```bash
-  sudo useradd --system --home /opt/pokeidle --shell /usr/sbin/nologin pokeidle
-  sudo chown -R pokeidle:pokeidle /opt/pokeidle
-  sudo cp deploy/pokeidle.service /etc/systemd/system/pokeidle.service
-  # ajuste User, WorkingDirectory e ExecStart se sua pasta for outra
-  sudo systemctl daemon-reload
-  sudo systemctl enable --now pokeidle
-  journalctl -u pokeidle -f        # se for criar a senha de fora da VPS, o código de configuração aparece aqui
-  ```
-
-  Para abrir o painel de fora da VPS, **não exponha a porta direto em HTTP**: use um túnel SSH
-  (`ssh -L 8080:localhost:8080 usuario@seu-servidor`) ou HTTPS. Veja o [README](README.md).
-
-## Android (Termux)
-
-Testado em um celular Android com o Termux mais recente: instala, abre o painel e conecta a
-conta normalmente. A conta sai pelo IP do próprio celular.
-
-1. Instale o **Termux pelo F-Droid** (a versão da Play Store está desatualizada).
-2. Instale os programas (o `rust` e o `clang` são necessários para compilar algumas
-   bibliotecas Python):
-
-   ```bash
-   pkg update && pkg upgrade
-   pkg install python git clang make rust binutils libffi openssl tmux
-   ```
-
-3. Baixe e inicie (a primeira vez demora, por causa da compilação):
-
-   ```bash
-   git clone https://github.com/DiuleJR/pokeidle-manager-online.git pokeidle
-   cd pokeidle
-   ./iniciar.sh
-   ```
-
-4. Abra `http://localhost:8080` no navegador do celular e crie a senha.
-5. **Adicionar conta:** no celular não há F12, então pegue o token no computador (bookmarklet
-   ou snippet do console, como em [Adicionar sua primeira conta](#adicionar-sua-primeira-conta)),
-   envie o texto copiado para o celular (por exemplo, por uma mensagem para você mesmo) e cole
-   no painel.
-
-Para economizar bateria e dados, ligue o **Modo economia** em **Configurações > Bateria e dados** (versão
-1.10.1 ou mais nova). Ele vem desligado: ligado, o painel só recebe o que mudou, fica em repouso com a aba
-oculta e o bot deixa de acordar à toa. Para ir além, coloque `TELEMETRY_INTERVAL_S=3` no `.env`: o painel
-passa a atualizar a cada 3 s em vez de 1 s.
-
-Para o bot não parar em segundo plano (estas dicas **ainda não foram testadas**; o restante
-acima foi):
-
-- Rode dentro do `tmux` (digite `tmux`, depois `./iniciar.sh`).
-- Use `termux-wake-lock` (ou "Adquirir wake lock" na notificação do Termux).
-- Tire o Termux da otimização de bateria nas configurações do Android.
-
-Cuidados: não rode as mesmas contas no celular e em outro lugar ao mesmo tempo (o jogo derruba
-uma das conexões), e lembre que 4 conexões abertas o tempo todo gastam bateria e dados. Para
-rodar 24 horas por dia, a VPS continua sendo a melhor opção.
-
-## Docker (opcional, ainda não testado)
-
-```bash
-docker compose up -d --build
-docker compose logs          # código de configuração, se for criar a senha de fora
-```
-
-Os dados ficam em `./data`. O caminho com Python direto, descrito acima, é o recomendado.
+O bot só roda enquanto a janela estiver aberta e o computador ligado. Minimize a janela para não
+fechá-la sem querer. Para iniciar junto com o Windows, use o Agendador de Tarefas apontando para o
+`iniciar.bat`.
 
 ## Problemas comuns
 
 **Esqueci a senha do painel.** No computador onde o bot roda, na pasta do projeto, rode
-`venv\Scripts\python main.py --reset-password` (Windows) ou `venv/bin/python main.py --reset-password`
-(Linux/macOS) e abra o painel para criar uma senha nova. As contas continuam salvas.
+`venv\Scripts\python main.py --reset-password` e abra o painel para criar uma senha nova. As contas continuam salvas.
 
-**Quero criar a senha de outro computador (por exemplo, o painel numa VPS).** O painel pede o
-**código de configuração**, que aparece no console do bot (na VPS: `journalctl -u pokeidle`).
+**Quero criar a senha de outro computador.** O painel pede o
+**código de configuração**, que aparece no console do bot.
 
 **A porta 8080 já está em uso.** No mesmo `.env`, coloque `TELEMETRY_PORT=8081` (ou outro número).
 
@@ -258,12 +161,9 @@ Os dados ficam em `./data`. O caminho com Python direto, descrito acima, é o re
 **`python` não é reconhecido (Windows).** Reinstale o Python marcando "Add python.exe to PATH".
 O `iniciar.bat` também reconhece o comando `py`.
 
-**`npm` não é reconhecido.** Sem o Node.js, o `iniciar.bat`/`iniciar.sh` tenta baixar o
+**`npm` não é reconhecido.** Sem o Node.js, o `iniciar.bat` tenta baixar o
 dashboard já compilado da última Release. Se isso falhar (sem Release publicada ou sem
 internet), instale o Node.js, abra um terminal novo e rode o script de novo.
-
-**Linux: "ensurepip is not available" ao criar o ambiente.** Instale o pacote do venv:
-`sudo apt install python3-venv`.
 
 **A conta fica "Pausada" com "login externo".** Alguém usa a conta em outro lugar (jogo aberto
 no navegador, app no celular ou outro bot). Feche essa sessão; o bot tenta de novo a cada

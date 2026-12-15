@@ -14,7 +14,6 @@ guild, kind, text}`, com o texto já pronto para exibir.
 from __future__ import annotations
 
 import asyncio
-import json
 import re
 import time
 from collections import deque
@@ -262,7 +261,3 @@ class ChatHub:
         self._last_sent[conn.acc.index] = now
         self._last_text[conn.acc.index] = (texto.lower(), now)
         await conn.send_frame({"t": "chat.send", "canal": canal, "idioma": LANG, "texto": texto})
-
-
-def frame_json(frame: dict) -> str:
-    return json.dumps(frame, ensure_ascii=False)

@@ -41,8 +41,8 @@ test("desinstalar ou atualizar nunca apaga os dados", () => {
 });
 
 test("as atualizações vêm só do repositório do dono, nunca do projeto original", () => {
-  assert.deepStrictEqual(pkg().build.publish, [{ provider: "github", owner: "brandieditor-beep", repo: "pokeidle-manager", releaseType: "release" }]);
-  assert.match(read("updater.py"), /^REPO = "brandieditor-beep\/pokeidle-manager"$/m);
+  assert.deepStrictEqual(pkg().build.publish, [{ provider: "github", owner: "lunetechltda-pixel", repo: "pokemanage", releaseType: "release" }]);
+  assert.match(read("updater.py"), /^REPO = "lunetechltda-pixel\/pokemanage"$/m);
 });
 
 test("publicar manda o instalador, o bloco e o latest.yml da mesma versão", () => {
@@ -55,8 +55,22 @@ test("publicar manda o instalador, o bloco e o latest.yml da mesma versão", () 
   put("latest.yml", "version: 6.7.0\n");
   assert.throws(() => releaseArgs({ dist, version: "6.8.0" }), /latest\.yml/);
   put("latest.yml", "version: 6.8.0\n");
+  assert.throws(() => releaseArgs({ dist, version: "6.8.0" }), /web_dist\.zip/);
+  put("web_dist.zip");
   const args = releaseArgs({ dist, version: "6.8.0" });
-  assert.deepStrictEqual(args.slice(0, 5), ["release", "create", "v6.8.0", "--repo", "brandieditor-beep/pokeidle-manager"]);
+  assert.deepStrictEqual(args.slice(0, 5), ["release", "create", "v6.8.0", "--repo", "lunetechltda-pixel/pokemanage"]);
   assert.deepStrictEqual(args.filter((a) => a.startsWith(dist)).map((a) => path.basename(a)),
-    ["PokeIdleManager-Setup-6.8.0.exe", "PokeIdleManager-Setup-6.8.0.exe.blockmap", "latest.yml"]);
+    ["PokeIdleManager-Setup-6.8.0.exe", "PokeIdleManager-Setup-6.8.0.exe.blockmap", "latest.yml", "web_dist.zip"]);
+});
+
+test("nenhum link de download manda para o projeto original (o crédito ao autor continua)", () => {
+  for (const file of ["scripts/get_dashboard.py", "web/src/components/Sidebars.tsx"]) {
+    assert.match(read(file), /lunetechltda-pixel\/pokemanage/, file);
+    assert.doesNotMatch(read(file), /DiuleJR/, file);
+  }
+  for (const file of ["README.md", "INSTALACAO.md"]) {
+    assert.match(read(file), /github\.com\/lunetechltda-pixel\/pokemanage\/releases/, file);
+    assert.doesNotMatch(read(file), /DiuleJR\/pokeidle-manager-online(\.git|\/releases)/, file);
+  }
+  assert.match(read("README.md"), /de DiuleJR \(AGPL-3\.0\)/);
 });

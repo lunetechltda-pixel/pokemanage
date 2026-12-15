@@ -34,7 +34,6 @@ import logging
 import time
 from collections import deque
 
-import config
 
 log = logging.getLogger("shop")
 

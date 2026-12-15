@@ -74,7 +74,7 @@ function waitForRestart() {
     }
     if (tries > 90) {
       clearInterval(id);
-      set({ applying: false, message: { tone: "error", text: "O bot não voltou sozinho. Abra o iniciar.bat / iniciar.sh de novo." } });
+      set({ applying: false, message: { tone: "error", text: "O bot não voltou sozinho. Abra o iniciar.bat de novo." } });
     }
   }, 2000));
 }
@@ -148,7 +148,7 @@ function ApplyButton({ d, className = "" }: { d: UpdateState; className?: string
         message={
           d.supervised
             ? "O bot baixa a versão nova e reinicia sozinho. As contas desconectam por alguns segundos e voltam sozinhas. Seus dados e contas não são alterados."
-            : "O bot baixa a versão nova. Depois você precisa fechar e abrir o bot de novo (iniciar.bat / iniciar.sh) para usá-la. Seus dados e contas não são alterados."
+            : "O bot baixa a versão nova. Depois você precisa fechar e abrir o bot de novo (iniciar.bat) para usá-la. Seus dados e contas não são alterados."
         }
         confirmLabel="Atualizar"
         onCancel={() => setAsk(false)}

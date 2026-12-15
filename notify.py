@@ -14,7 +14,6 @@ import logging
 import os
 import re
 import tempfile
-import time
 from datetime import datetime, timedelta, timezone, tzinfo
 
 import aiohttp

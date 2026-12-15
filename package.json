@@ -1,7 +1,7 @@
 {
   "name": "pokeidle-manager",
   "productName": "PokeIdle Manager",
-  "version": "6.8.0",
+  "version": "6.8.1",
   "private": true,
   "description": "Painel do PokeIdle Manager em janela própria",
   "author": "PokeIdle Manager",
@@ -62,8 +62,8 @@
     "publish": [
       {
         "provider": "github",
-        "owner": "brandieditor-beep",
-        "repo": "pokeidle-manager",
+        "owner": "lunetechltda-pixel",
+        "repo": "pokemanage",
         "releaseType": "release"
       }
     ]

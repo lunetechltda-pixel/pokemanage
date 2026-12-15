@@ -1,7 +1,7 @@
 # pokeidle-manager
 
 Bot headless em Python para gerenciar até 4 contas do jogo **pokeidle.io** ao mesmo
-tempo, pensado para rodar em background (na sua máquina ou numa VPS Linux, sem
+tempo, pensado para rodar em background no seu computador com Windows (sem
 navegador), com um painel web para acompanhar e configurar tudo.
 
 > **Projeto não oficial.** Não tem relação com o pokeidle.io nem com seus
@@ -43,32 +43,30 @@ navegador), com um painel web para acompanhar e configurar tudo.
 
 ## Requisitos
 
-- Python 3.12+ (em Debian/Ubuntu, instale também `python3-venv`: `sudo apt install python3-venv`)
+- Python 3.12+
 - Node 18+ (apenas para compilar o dashboard)
 - Suas próprias contas do jogo
 
 ## Instalação
 
-**Windows, sem complicação:** baixe o `PokeIdleManager-Setup.exe` na
-[página de Releases](https://github.com/DiuleJR/pokeidle-manager-online/releases/latest). Ele já traz tudo, entra
+**Windows, sem complicação:** baixe o `PokeIdleManager-Setup-<versão>.exe` na
+[página de Releases](https://github.com/lunetechltda-pixel/pokemanage/releases/latest). Ele já traz tudo, entra
 na conta pela janela do jogo e se atualiza sozinho. Detalhes em [INSTALACAO.md](INSTALACAO.md#jeito-mais-fácil-app-do-windows).
 
-Guia completo, passo a passo (Windows, Linux/macOS, Android/Termux e VPS), com solução dos problemas
-comuns: **[INSTALACAO.md](INSTALACAO.md)**.
+Guia completo, passo a passo, com solução dos problemas comuns: **[INSTALACAO.md](INSTALACAO.md)**.
 
-Resumo rápido (precisa de Git, Python 3.12+ e, no Debian/Ubuntu, `python3-venv`; o Node 18+ é
-opcional):
+Resumo rápido (precisa de Git e Python 3.12+; o Node 18+ é opcional):
 
-```bash
-git clone https://github.com/DiuleJR/pokeidle-manager-online.git pokeidle
+```powershell
+git clone https://github.com/lunetechltda-pixel/pokemanage.git pokeidle
 cd pokeidle
-./iniciar.sh          # Windows: dois cliques em iniciar.bat
+.\iniciar.bat
 ```
 
 O script cria o ambiente, instala as dependências, compila o dashboard e inicia o bot.
 Na **primeira vez**, abra `http://localhost:8080` e **crie uma senha** para o painel. Depois vá em
 **Configurações → Adicionar conta**. Para atualizar depois:
-`./iniciar.sh atualizar` (Windows: `.\iniciar.bat atualizar`). O painel também avisa sozinho quando sai
+`.\iniciar.bat atualizar`. O painel também avisa sozinho quando sai
 versão nova (verifica a cada hora e no botão **Configurações → Verificar atualização**) e atualiza com
 um clique, veja [Atualização pelo painel](INSTALACAO.md#atualização-pelo-painel).
 
@@ -103,36 +101,15 @@ porta e credenciais. O botão **Testar proxy** mostra o IP de saída. Sem proxy,
 conta conecta pelo IP da máquina. Confirme que o plano do proxy aceita várias
 conexões simultâneas se várias contas usarem o mesmo.
 
-## Acessando o painel numa VPS
+## Acessando o painel de outro aparelho
 
-O painel guarda tokens das suas contas, então proteja o acesso:
-
-- **Túnel SSH (mais simples, nada a configurar no servidor):**
-  `ssh -L 8080:localhost:8080 usuario@seu-servidor` e abra `http://localhost:8080`.
-- **HTTPS com proxy reverso** (Caddy/nginx) se quiser acessar de qualquer lugar.
-  Em HTTP puro fora do localhost a senha trafega sem criptografia (o painel avisa).
+O painel guarda tokens das suas contas, então proteja o acesso: em HTTP puro fora do localhost a
+senha trafega sem criptografia (o painel avisa). Prefira o Tailscale, como explicado em
+[INSTALACAO.md](INSTALACAO.md#jeito-mais-fácil-app-do-windows).
 
 Por padrão o painel escuta só em `127.0.0.1`. Se mudar `TELEMETRY_HOST` para expor, o login
 passa a ser exigido em tudo, e criar a senha de fora do computador do bot exige o **código de
-configuração** mostrado no console (`journalctl -u pokeidle` na VPS).
-
-### Rodando como serviço (systemd)
-
-Veja [`deploy/pokeidle.service`](deploy/pokeidle.service). O `deploy.sh` é um exemplo
-de atualização (git pull + build + restart) e exige `VPS=usuario@host`:
-
-```bash
-VPS=usuario@meu-servidor VPS_KEY=~/.ssh/minha_chave ./deploy.sh "mensagem"
-```
-
-### Docker (opcional)
-
-```bash
-docker compose up -d --build
-docker compose logs        # código de configuração, se for criar a senha de fora
-```
-
-Os dados ficam em `./data` (monte como volume). Nunca faça commit dessa pasta.
+configuração** mostrado no console.
 
 ## Migrando do `.env` antigo
 
