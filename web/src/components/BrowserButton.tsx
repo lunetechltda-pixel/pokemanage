@@ -7,7 +7,7 @@ import { useAccount } from "@/lib/telemetry";
  * Abre o jogo numa janela já logada nesta conta. Com a janela aberta, vira "Voltar ao Background":
  * fecha a janela e devolve a conta ao bot.
  */
-export function BrowserButton({ accId, nick, className = "" }: { accId: number; nick: string; className?: string }) {
+export function BrowserButton({ accId, nick, className = "", iconOnly = false }: { accId: number; nick: string; className?: string; iconOnly?: boolean }) {
   const open = useAccount(`acc${accId}`)?.browserOpen ?? false;
   const [busy, setBusy] = useState(false);
   const label = open ? "Voltar ao Background" : "Abrir Navegador";
@@ -27,14 +27,14 @@ export function BrowserButton({ accId, nick, className = "" }: { accId: number; 
   return (
     <button
       type="button"
-      className={`btn ${open ? "btn-close" : "btn-open"} ${className}`}
+      className={iconOnly ? `icon-btn ${open ? "!border-[#b85c5c] !bg-[#9e4747] !text-white hover:!bg-[#b85c5c]" : ""} ${className}` : `btn ${open ? "btn-close" : "btn-open"} ${className}`}
       disabled={busy}
       onClick={() => void run()}
-      title={open ? "Fechar a janela e deixar a conta rodando só no bot" : "Abrir o jogo numa janela, já logado nesta conta"}
+      title={open ? "Voltar ao Background: fecha a janela e deixa a conta rodando só no bot" : "Abrir Navegador: abre o jogo numa janela, já logado nesta conta (o bot segue rodando)"}
       aria-label={`${label}: ${nick}`}
     >
       <Icon className={`size-4 shrink-0 ${busy ? "animate-spin" : ""}`} aria-hidden />
-      <span className="hidden sm:inline">{label}</span>
+      {!iconOnly && <span className="hidden sm:inline">{label}</span>}
     </button>
   );
 }

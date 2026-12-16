@@ -2,7 +2,7 @@ import { numId } from "./actions";
 import { call } from "./admin";
 import type { HuntLine } from "./huntAdvisor";
 
-export type HuntModeId = "off" | "xp" | "gold" | "outland" | "species" | "drop" | "pokedex" | "bestiary";
+export type HuntModeId = "off" | "xp" | "gold" | "kills" | "outland" | "species" | "drop" | "pokedex" | "bestiary";
 export interface HuntModeData {
   mode: HuntModeId;
   maxDeaths: number;
@@ -10,7 +10,7 @@ export interface HuntModeData {
   log: { ts: number; text: string }[];
 }
 
-export const MODE_NAME: Record<HuntModeId, string> = { off: "Desligado", xp: "Subir XP", gold: "Mais ouro", outland: "Gemas (Outland)", species: "Pokémon específico", drop: "Drop específico", pokedex: "Completar Pokédex", bestiary: "Bestiário" };
+export const MODE_NAME: Record<HuntModeId, string> = { off: "Desligado", xp: "Subir XP", gold: "Mais ouro", kills: "Mais abates por minuto", outland: "Gemas (Outland)", species: "Pokémon específico", drop: "Drop específico", pokedex: "Completar Pokédex", bestiary: "Bestiário" };
 
 const base = (accId: string) => `/api/accounts/${numId(accId)}/hunt-mode`;
 export const huntModeApi = {

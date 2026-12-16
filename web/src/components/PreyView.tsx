@@ -1,5 +1,5 @@
-/** Aba Prey: as cartelas do dia lado a lado, como na janela do jogo, e a caça com prioridade sobre o perfil. */
-import { ChevronDown, Crosshair, Dices, Lock, Shield, Sparkles, Star, Swords, Target } from "lucide-react";
+/** Aba Prey: os slots do dia lado a lado, como na janela do jogo, cada um com o seu reroll, e a caça com prioridade sobre o perfil. */
+import { ChevronDown, Crosshair, Dices, Lock, RefreshCw, Shield, Sparkles, Star, Swords, Target } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { AccountBar } from "@/components/AccountBar";
 import { PokemonSprite } from "@/components/Sprites";
@@ -7,15 +7,11 @@ import { Notice, errorText } from "@/components/form";
 import { ConfirmDialog } from "@/components/ui";
 import { useClockTick } from "@/lib/clock";
 import { bonusText, preyApi, type PreyBonus, type PreyCard, type PreyCategory, type PreyData } from "@/lib/prey";
+import { dayLeft, rerollChoices, slotStatus, type SlotTone } from "@/lib/preyView";
 import { serverNow, useAccountIds } from "@/lib/telemetry";
 import { everyWhileVisible } from "@/lib/visible";
 
 const num = (n: number) => n.toLocaleString("pt-BR");
-const REROLLS: { id: Exclude<PreyCategory, "tudo">; label: string }[] = [
-  { id: "pokemon", label: "Trocar os Pokémon" },
-  { id: "bonus", label: "Trocar o bônus" },
-  { id: "estrelas", label: "Trocar as estrelas" },
-];
 const BONUS: Record<PreyBonus, { name: string; icon: typeof Swords; tone: string }> = {
   dano: { name: "Dano", icon: Swords, tone: "border-[#d98080] bg-[#d98080]/15 text-[#f0a3a3]" },
   defesa: { name: "Defesa", icon: Shield, tone: "border-[#7fa8e0] bg-[#7fa8e0]/15 text-[#a9c6f0]" },
@@ -48,6 +44,14 @@ function TimeLeft({ until }: { until: number }) {
   return <b className="tnum text-fg">{`${p(Math.floor(s / 3600))}:${p(Math.floor((s % 3600) / 60))}:${p(s % 60)}`}</b>;
 }
 
+const TONE: Record<SlotTone, string> = {
+  ready: "bg-poke-green/15 text-poke-green",
+  hunting: "bg-poke-gold text-void",
+  wait: "bg-tile text-mute",
+  blocked: "bg-poke-yellow/15 text-poke-yellow",
+};
+
+/** Um slot da Prey: o quadrado da cartela (como no jogo) e, logo abaixo, os botões só dele. */
 function Card({ index, card, data, busy, onAsk, onRoll, onChoose, onHunt, onStop }: {
   index: number;
   card: PreyCard | null;
@@ -59,130 +63,140 @@ function Card({ index, card, data, busy, onAsk, onRoll, onChoose, onHunt, onStop
   onHunt: (back: boolean) => void;
   onStop: () => void;
 }) {
+  useClockTick();
   const hunting = data.hunting.on && data.hunting.card === index;
   const [back, setBack] = useState(data.hunting.back);
   const [panel, setPanel] = useState<"list" | "roll" | null>(null);
-  const title = `Cartela ${index + 1}`;
-  const shell = "card flex min-h-[34rem] min-w-0 flex-col items-center gap-3 p-4 text-center";
+  const title = `Slot ${index + 1}`;
+  const status = slotStatus(card, data, index);
+  const left = dayLeft(data.resetsAt, serverNow());
+  const shell = "flex min-w-0 flex-col gap-2";
+
   if (index >= data.unlocked)
     return (
-      <section className={`${shell} justify-center text-mute`}>
-        <Lock className="size-10" aria-hidden />
-        <p>{title} bloqueada. Libere-a dentro do jogo para usá-la aqui.</p>
+      <section className={shell} aria-label={title}>
+        <div className="card flex min-h-80 flex-col items-center justify-center gap-3 p-4 text-center text-mute">
+          <Lock className="size-10" aria-hidden />
+          <p>{title} bloqueado. Libere-o dentro do jogo para usá-lo aqui.</p>
+        </div>
       </section>
     );
-  if (!card?.bonus)
-    return (
-      <section className={`${shell} justify-center`}>
-        <h2 className="text-lg font-semibold">{title}</h2>
-        <Dices className="size-12 text-poke-gold" aria-hidden />
-        <p className="max-w-xs text-sm text-mute">Ainda não rolada hoje. A primeira rolagem é de graça e sorteia o bônus, as estrelas e a lista de Pokémon.</p>
-        <button type="button" className="btn-primary" disabled={busy} onClick={() => onRoll("tudo")}>
-          Rolar de graça
-        </button>
-      </section>
-    );
-  const bonus = BONUS[card.bonus];
-  const BonusIcon = bonus.icon;
-  const chosen = card.options.find((o) => o.id === card.pk) ?? null;
-  const open = panel ?? (card.pk == null ? "list" : null);
+
+  const bonus = card?.bonus ? BONUS[card.bonus] : null;
+  const BonusIcon = bonus?.icon;
+  const chosen = card?.options.find((o) => o.id === card.pk) ?? null;
+  const open = panel ?? (card && card.bonus && card.pk == null ? "list" : null);
+
   return (
-    <section className={`${shell} ${hunting ? "!border-2 !border-poke-gold" : ""}`}>
-      <header className="flex h-7 w-full items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold">{title}</h2>
-        {hunting ? (
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-poke-gold px-3 py-1 text-xs font-bold text-void">
-            <Crosshair className="size-3.5" aria-hidden /> Caçando agora
+    <section className={shell} aria-label={title}>
+      <div className={`card flex min-h-80 flex-col items-center gap-3 p-4 text-center ${hunting ? "!border-2 !border-poke-gold" : ""}`}>
+        <header className="flex w-full items-center justify-between gap-2">
+          <h2 className="text-lg font-semibold">{title}</h2>
+          <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${TONE[status.tone]}`}>
+            {hunting && <Crosshair className="size-3.5" aria-hidden />}
+            {status.label}
           </span>
-        ) : (
-          <span className="text-xs text-mute">Troca em <TimeLeft until={data.resetsAt} /></span>
-        )}
-      </header>
+        </header>
 
-      <div className="flex size-32 items-center justify-center rounded-2xl border border-line bg-void">
-        {card.pk != null ? <PokemonSprite species={card.pk} size={112} /> : <Crosshair className="size-12 text-line" aria-hidden />}
-      </div>
-      <div className="h-11 w-full">
-        <b className="block truncate text-xl leading-6">{card.name ?? "Escolha um Pokémon"}</b>
-        <span className={`block truncate text-xs ${chosen?.hunt && !chosen.hunt.allowed ? "text-poke-yellow" : "text-mute"}`}>
-          {card.hunt ? `${card.hunt.name}, nível ${card.hunt.level}` : card.pk != null ? "Sem hunt nesta conta" : "A escolha vale para hoje"}
-        </span>
-      </div>
-      <div className={`flex w-full items-center justify-center gap-2 rounded-xl border-2 px-3 py-2 ${bonus.tone}`}>
-        <BonusIcon className="size-5 shrink-0" aria-hidden />
-        <span className="truncate text-base font-bold">{bonus.name}: {bonusText(card.bonus, card.value)}</span>
-      </div>
-      <Stars value={card.stars ?? 0} />
-      {hunting && <span className="-mt-1 text-xs text-mute">Troca em <TimeLeft until={data.resetsAt} /></span>}
-
-      <div className="mt-auto w-full space-y-2">
-        {hunting ? (
-          <button type="button" className="btn h-11 w-full" disabled={busy} onClick={onStop}>
-            Parar e voltar à estratégia normal
-          </button>
+        {card?.bonus && bonus && BonusIcon ? (
+          <>
+            <div className="flex size-32 items-center justify-center rounded-2xl border border-line bg-void">
+              {card.pk != null ? <PokemonSprite species={card.pk} size={112} /> : <Crosshair className="size-12 text-line" aria-hidden />}
+            </div>
+            <div className="h-11 w-full">
+              <b className="block truncate text-xl leading-6">{card.name ?? "Escolha um Pokémon"}</b>
+              <span className={`block truncate text-xs ${chosen?.hunt && !chosen.hunt.allowed ? "text-poke-yellow" : "text-mute"}`}>
+                {card.hunt ? `${card.hunt.name}, nível ${card.hunt.level}` : card.pk != null ? "Sem hunt nesta conta" : "A escolha vale para hoje"}
+              </span>
+            </div>
+            <div className={`flex w-full items-center justify-center gap-2 rounded-xl border-2 px-3 py-2 ${bonus.tone}`}>
+              <BonusIcon className="size-5 shrink-0" aria-hidden />
+              <span className="truncate text-base font-bold">{bonus.name}: {bonusText(card.bonus, card.value)}</span>
+            </div>
+            <Stars value={card.stars ?? 0} />
+            <div className="mt-auto w-full space-y-1">
+              <div role="progressbar" aria-label={`Tempo restante do ${title}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(left * 100)} className="h-2 w-full overflow-hidden rounded-full bg-void">
+                <div className={`h-full rounded-full ${hunting ? "bg-poke-gold" : "bg-edge"}`} style={{ width: `${left * 100}%` }} />
+              </div>
+              <p className="text-xs text-mute">Troca em <TimeLeft until={data.resetsAt} /></p>
+            </div>
+          </>
         ) : (
-          <button type="button" className="btn-primary h-11 w-full" disabled={busy || !card.hunt?.allowed} onClick={() => onHunt(back)}>
-            <Crosshair className="size-4" aria-hidden /> Caçar Prey (Prioridade Máxima)
-          </button>
+          <div className="flex flex-1 flex-col items-center justify-center gap-3">
+            <Dices className="size-12 text-poke-gold" aria-hidden />
+            <p className="max-w-xs text-sm text-mute">Ainda não rolado hoje. A primeira rolagem é de graça e sorteia o bônus, as estrelas e a lista de Pokémon.</p>
+          </div>
         )}
-        {!hunting && card.pk != null && !card.hunt?.allowed && <p className="text-xs text-poke-yellow">{card.hunt ? `A hunt pede nível ${card.hunt.level}.` : "Nenhuma hunt desta conta tem esse Pokémon."}</p>}
-        <div className="grid grid-cols-2 gap-2">
-          <button type="button" className="btn" aria-expanded={open === "list"} data-active={open === "list"} onClick={() => setPanel(open === "list" ? null : "list")}>
+      </div>
+
+      {!card?.bonus ? (
+        <button type="button" className="btn-primary h-11 w-full" disabled={busy} onClick={() => onRoll("tudo")}>
+          <Dices className="size-4" aria-hidden /> Rolar de graça
+        </button>
+      ) : (
+        <>
+          <button type="button" className="btn h-11 w-full" aria-expanded={open === "roll"} data-active={open === "roll"} onClick={() => setPanel(open === "roll" ? null : "roll")}>
+            <RefreshCw className="size-4" aria-hidden /> Atualizar / Reroll
+          </button>
+          {open === "roll" && (
+            <div className="grid w-full gap-1.5">
+              {rerollChoices(card, data.gold).map((r) => (
+                <button
+                  key={r.id}
+                  type="button"
+                  className="btn w-full justify-between"
+                  disabled={busy || !r.affordable}
+                  title={r.affordable ? undefined : "Ouro insuficiente"}
+                  onClick={() => onAsk({ title: `${r.label} no ${title}?`, message: `Custa ${num(r.cost)} de ouro (a conta tem ${num(data.gold)}). Só este slot muda. ${r.id === "pokemon" ? "A lista muda e o Pokémon escolhido é perdido." : ""}`, label: `Pagar ${num(r.cost)}`, run: () => onRoll(r.id) })}
+                >
+                  {r.label} <span className="tnum text-poke-yellow">{num(r.cost)}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {hunting ? (
+            <button type="button" className="btn h-11 w-full" disabled={busy} onClick={onStop}>
+              Parar e voltar à estratégia normal
+            </button>
+          ) : (
+            <button type="button" className="btn-primary h-11 w-full" disabled={busy || !card.hunt?.allowed} onClick={() => onHunt(back)}>
+              <Crosshair className="size-4" aria-hidden /> Caçar Prey (Prioridade Máxima)
+            </button>
+          )}
+          <button type="button" className="btn w-full" aria-expanded={open === "list"} data-active={open === "list"} onClick={() => setPanel(open === "list" ? null : "list")}>
             Selecionar Pokémon <ChevronDown className="size-4" aria-hidden />
           </button>
-          <button type="button" className="btn" aria-expanded={open === "roll"} data-active={open === "roll"} onClick={() => setPanel(open === "roll" ? null : "roll")}>
-            <Dices className="size-4" aria-hidden /> Roletar (Reroll)
-          </button>
-        </div>
-      </div>
-
-      {open === "list" && (
-        <ul className="grid w-full grid-cols-3 gap-1.5">
-          {card.options.map((o) => {
-            const on = card.pk === o.id;
-            return (
-              <li key={o.id} className="min-w-0">
-                <button
-                  type="button"
-                  aria-pressed={on}
-                  title={o.hunt ? `${o.name}: ${o.hunt.name}, nível ${o.hunt.level}` : `${o.name}: sem hunt nesta conta`}
-                  disabled={busy || card.pk != null}
-                  onClick={() => onAsk({ title: `Escolher ${o.name}?`, message: "A escolha vale para esta cartela hoje. Para mudar depois, só trocando os Pokémon (custa ouro).", label: "Escolher", run: () => onChoose(o.id) })}
-                  className={`flex w-full flex-col items-center gap-1 rounded-xl border px-1 py-2 transition-colors ${on ? "border-poke-gold bg-poke-gold/15" : "border-line bg-tile enabled:hover:border-edge"} ${card.pk != null && !on ? "opacity-45" : ""}`}
-                >
-                  <PokemonSprite species={o.id} size={52} />
-                  <b className="w-full truncate text-xs">{o.name}</b>
-                  <span className={`w-full truncate text-[11px] ${o.hunt?.allowed ? "text-mute" : "text-poke-yellow"}`}>{o.hunt ? `Nv. ${o.hunt.level}` : "sem hunt"}</span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {open === "roll" && (
-        <div className="grid w-full gap-1.5">
-          {REROLLS.map((r) => {
-            const cost = card.rollCost[r.id];
-            return (
-              <button
-                key={r.id}
-                type="button"
-                className="btn w-full justify-between"
-                disabled={busy || data.gold < cost}
-                title={data.gold < cost ? "Ouro insuficiente" : undefined}
-                onClick={() => onAsk({ title: `${r.label}?`, message: `Custa ${num(cost)} de ouro (a conta tem ${num(data.gold)}). ${r.id === "pokemon" ? "A lista muda e o Pokémon escolhido é perdido." : ""}`, label: `Pagar ${num(cost)}`, run: () => onRoll(r.id) })}
-              >
-                {r.label} <span className="tnum text-poke-yellow">{num(cost)}</span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-      {!hunting && (
-        <label className="flex items-start gap-2 text-left text-xs text-mute">
-          <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-[#2EEBC8]" checked={back} onChange={(e) => setBack(e.target.checked)} />
-          Ao concluir ou trocar a Prey, voltar automaticamente para o Perfil de Estratégia padrão
-        </label>
+          {open === "list" && (
+            <ul className="grid w-full grid-cols-3 gap-1.5">
+              {card.options.map((o) => {
+                const on = card.pk === o.id;
+                return (
+                  <li key={o.id} className="min-w-0">
+                    <button
+                      type="button"
+                      aria-pressed={on}
+                      title={o.hunt ? `${o.name}: ${o.hunt.name}, nível ${o.hunt.level}` : `${o.name}: sem hunt nesta conta`}
+                      disabled={busy || card.pk != null}
+                      onClick={() => onAsk({ title: `Escolher ${o.name}?`, message: "A escolha vale para este slot hoje. Para mudar depois, só trocando os Pokémon (custa ouro).", label: "Escolher", run: () => onChoose(o.id) })}
+                      className={`flex w-full flex-col items-center gap-1 rounded-xl border px-1 py-2 transition-colors ${on ? "border-poke-gold bg-poke-gold/15" : "border-line bg-tile enabled:hover:border-edge"} ${card.pk != null && !on ? "opacity-45" : ""}`}
+                    >
+                      <PokemonSprite species={o.id} size={52} />
+                      <b className="w-full truncate text-xs">{o.name}</b>
+                      <span className={`w-full truncate text-[11px] ${o.hunt?.allowed ? "text-mute" : "text-poke-yellow"}`}>{o.hunt ? `Nv. ${o.hunt.level}` : "sem hunt"}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {!hunting && (
+            <label className="flex items-start gap-2 text-left text-xs text-mute">
+              <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-[#2EEBC8]" checked={back} onChange={(e) => setBack(e.target.checked)} />
+              Ao concluir ou trocar a Prey, voltar automaticamente para o Perfil de Estratégia padrão
+            </label>
+          )}
+          {!hunting && card.pk != null && !card.hunt?.allowed && <p className="text-xs text-poke-yellow">{card.hunt ? `A hunt pede nível ${card.hunt.level}.` : "Nenhuma hunt desta conta tem esse Pokémon."}</p>}
+        </>
       )}
     </section>
   );
@@ -249,7 +263,7 @@ export function PreyView() {
       {!data ? (
         <p className="card p-10 text-center text-mute">{error || "Carregando a Prey…"}</p>
       ) : (
-        <div className="grid grid-cols-1 items-stretch gap-3 md:grid-cols-2">
+        <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2">
           {data.cards.map((card, i) => (
             <Card
               key={`${acc}:${i}`}

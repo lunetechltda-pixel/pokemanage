@@ -23,7 +23,7 @@ export interface ApplyResult {
   warnings: string[];
 }
 
-export type HuntChoice = "xp" | "gold" | "outland" | "species" | "drop" | "pokedex" | "bestiary" | "keep";
+export type HuntChoice = "xp" | "gold" | "kills" | "outland" | "species" | "drop" | "pokedex" | "bestiary" | "keep";
 export type Protect = "off" | "revive" | "center";
 /** Como jogar a bola: o bot ao matar (qualquer conta) ou um dos dois modos do jogo (só com VIP). */
 export type BallMode = "bot" | "until" | "nonstop";

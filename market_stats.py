@@ -8,6 +8,7 @@ O dia vale em horário de Brasília, como o do jogo.
 from __future__ import annotations
 
 import re
+import statistics
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -19,6 +20,9 @@ MAX_PAGES = 60                   # a profundidade real do jogo é ~40 páginas; 
 MOVER_MIN_SALES = 3              # alta/queda só vale com algumas vendas nos dois períodos
 TOP_N = 60
 PERIODS = {"24h": 1, "7d": 7, "30d": 30}
+REFERENCE_PERIODS = {"24h": 1, "3d": 3, "7d": 7}       # janelas da média usada para precificar a venda
+AVG_MIN_SALES = 5                # com menos vendas que isso a média não é confiável
+AVG_BAND = (0.5, 2.0)            # vale o que fica entre metade e o dobro do preço típico (a mediana)
 _QTY = re.compile(r"^\s*([\d.,]+)\s*[×x]\s*(.+?)\s*$")
 
 
@@ -112,6 +116,45 @@ def _groups(store: "Store", kind: str, moeda: str, since: int, prev_since: int) 
                     "high": round(r["mx"], 2) if r["mx"] is not None else None,
                     "change": _pct(avg, pavg) if r["sales"] >= MOVER_MIN_SALES and r["psales"] >= MOVER_MIN_SALES else None,
                     "spark": []})
+    return out
+
+
+def _robust(rows: list[tuple[float, int]]) -> dict | None:
+    """Média por unidade de (preço total, quantidade), sem as vendas fora do padrão: um anúncio de isca comprado a
+    2 de ouro, ou alguém que pagou um absurdo, não mexem no resultado. None quando há poucas vendas."""
+    valid = [(p, q) for p, q in rows if q > 0]
+    if len(valid) < AVG_MIN_SALES:
+        return None
+    typical = statistics.median(p / q for p, q in valid)
+    kept = [(p, q) for p, q in valid if typical * AVG_BAND[0] <= p / q <= typical * AVG_BAND[1]]
+    if len(kept) < AVG_MIN_SALES:
+        return None
+    return {"avg": sum(p for p, _ in kept) / sum(q for _, q in kept), "sales": len(kept), "dropped": len(valid) - len(kept)}
+
+
+def robust_average(store: "Store", name: str, moeda: str, days: int, now_ms: int | None = None) -> dict | None:
+    """Preço médio por unidade de um item nos últimos `days` dias, pelas vendas guardadas do servidor."""
+    now = now_ms if now_ms is not None else int(time.time() * 1000)
+    rows = store.sales_query(
+        "SELECT price, qty FROM market_sales WHERE kind='item' AND moeda=:m AND name=:n COLLATE NOCASE AND ts>=:s",
+        {"m": moeda, "n": name, "s": now - days * 86_400_000})
+    return _robust([(r["price"], r["qty"]) for r in rows])
+
+
+def robust_table(store: "Store", moeda: str, now_ms: int | None = None) -> dict[str, dict[str, dict]]:
+    """{período: {nome do item em minúsculas: média confiável}} para todos os itens de uma vez."""
+    now = now_ms if now_ms is not None else int(time.time() * 1000)
+    longest = max(REFERENCE_PERIODS.values())
+    rows = store.sales_query("SELECT name, ts, price, qty FROM market_sales WHERE kind='item' AND moeda=:m AND ts>=:s",
+                             {"m": moeda, "s": now - longest * 86_400_000})
+    out: dict[str, dict[str, dict]] = {}
+    for period, days in REFERENCE_PERIODS.items():
+        since = now - days * 86_400_000
+        by_name: dict[str, list[tuple[float, int]]] = {}
+        for r in rows:
+            if r["ts"] >= since:
+                by_name.setdefault(str(r["name"]).casefold(), []).append((r["price"], r["qty"]))
+        out[period] = {name: got for name, rows_ in by_name.items() if (got := _robust(rows_))}
     return out
 
 

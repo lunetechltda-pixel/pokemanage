@@ -196,6 +196,7 @@ export function startMockChat(emit: (ev: ChatEvent) => void) {
 const MOCK_OPTS = { hunt_slug: "", auto_catch: true, ball_priority: [], auto_potion: true, potion_id: null, potion_restock_threshold: 10, potion_restock_qty: 100, auto_ball_restock: true, ball_id: null, ball_restock_threshold: 10, ball_restock_qty: 100, potion_restock_max: 0, ball_restock_max: 0, auto_revive_restock: false, revive_restock_threshold: 5, revive_restock_max: 20 };
 const mockOpts: Record<number, typeof MOCK_OPTS> = {};
 const mockCap = { mode: "all", species: [] as string[] };
+const mockAlerts = { on: false, species: [] as string[], p4: false, shiny: false, minGrade: null as number | null };
 const mockSell: { on: boolean; rules: unknown[] } = { on: false, rules: [] };
 const mockTower = { raid: false, tower: false, target: 10, hour: 18, minute: 20, jitter: 0, keepRaidToken: true, onShortage: "skip", maxTokenPrice: 0 };
 const mockEvolve = { on: false, minPotency: 0, includeTeam: false, buyStones: false, maxStonePrice: 0 };
@@ -232,8 +233,8 @@ function installMockApi(accs: AccountSnapshot[]) {
   let realHunts: Promise<unknown[]> | null = null;
   let mockSaleEnabled = true;
   const mockSaleActive: Record<string, number> = { acc1: 1 };
-  let mockArb = { on: false, items: [70014], accounts: [1], maxCostPerGem: 5_500_000, reserveGold: 2_000_000, resell: { mode: "floor_pct", value: 100 }, maxQty: 10 };
-  const mockArbLog = [{ ts: Date.now() - 120_000, text: "Treinador1: comprei 3× Boss Token por 12.000.000 ouro (4.000.000 ouro por Gema)." }, { ts: Date.now() - 118_000, text: "Treinador1: anunciei 3× Boss Token a 1 Gemas cada." }];
+  let mockArb = { on: false, accounts: [1], reserveGold: 2_000_000, maxQty: 10, feePct: 5 as number | null, deals: [{ itemId: 70014, period: "24h", buyUpTo: 4_000_000, sellFor: 4_800_000 }] };
+  const mockArbLog = [{ ts: Date.now() - 120_000, text: "Treinador1: comprei 3× Boss Token por 12.000.000 ouro. Lucro líquido esperado: 1.680.000 ouro (14%) já descontando a taxa de 5%." }, { ts: Date.now() - 118_000, text: "Treinador1: anunciei 3× Boss Token a 4.800.000 ouro cada." }];
   window.fetch = async (input, init) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const path = new URL(url, location.href).pathname;
@@ -271,14 +272,19 @@ function installMockApi(accs: AccountSnapshot[]) {
       return json({ profiles: [{ id: 1, name: "Rotina diária", summary: "Torre 30 · Raid · Boss 3×/dia · Passe", data }], active: { acc1: 1 }, custom: ["acc2"], times: {}, default: data, targets: [10, 20, 30, 40, 50], bosses: [{ key: "suicune", name: "Suicune", level: 100 }, { key: "raikou", name: "Raikou", level: 100 }] });
     }
     if (path.startsWith("/api/activities/") || /\/(activity-profile|tower-time)$/.test(path)) return json({ ok: true });
+    const catalog0 = [{ id: 70013, minGold: 9_000_000 }, { id: 70014, minGold: 4_000_000 }, { id: 70011, minGold: 11_000_000 }, { id: 23, minGold: 2_000_000 }];
     if (path === "/api/market/arbitrage") {
       if (init?.method === "PUT") {
         mockArb = JSON.parse(String(init.body));
         return json({ ok: true, config: mockArb, log: mockArbLog });
       }
-      const row = (id: number, name: string, g: number, o: number, ag: number, ao: number) => ({ id, name, icon: null, category: "item", ads: 4, units: 12, minGold: g, minOrb: o, avgGold: ag, avgOrb: ao, costPerGem: g / o, avgCostPerGem: ag / ao });
-      const rows = [row(70013, "Fragmento de Bicicleta", 9_000_000, 3, 9_400_000, 3), row(70014, "Boss Token", 4_000_000, 1, 4_400_000, 1), row(70011, "Fragmento de Chave", 11_000_000, 2, 11_800_000, 2), row(23, "Cocoon Stone", 2_000_000, 1, 2_100_000, 1)].sort((a, b) => a.costPerGem - b.costPerGem);
-      return json({ ts: Date.now(), rows, accounts: accs.slice(0, 3).map((a, k) => ({ id: k + 1, nick: a.nick, gold: a.gold ?? 0, online: true })), config: mockArb, log: mockArbLog });
+      const catalog = [{ id: 70013, name: "Fragmento de Bicicleta", icon: null, minGold: 9_000_000 }, { id: 70014, name: "Boss Token", icon: null, minGold: 4_000_000 }, { id: 70011, name: "Fragmento de Chave", icon: null, minGold: 11_000_000 }, { id: 23, name: "Cocoon Stone", icon: null, minGold: 2_000_000 }];
+      return json({ ts: Date.now(), catalog, detectedFee: 5, accounts: accs.slice(0, 3).map((a, k) => ({ id: k + 1, nick: a.nick, gold: a.gold ?? 0, online: true })), config: mockArb, log: mockArbLog });
+    }
+    if (path === "/api/market/arbitrage/quote") {
+      const q = new URL(url, "http://x").searchParams;
+      const base = catalog0.find((c) => c.id === Number(q.get("itemId")))?.minGold ?? 1_000_000;
+      return json({ itemId: Number(q.get("itemId")), period: q.get("period"), retained: { price: Math.round(base * 0.8), qty: 2 }, available: { price: base, qty: 5 }, avg: { avg: base * 1.15, sales: 18, dropped: 2 } });
     }
     if (path === "/api/profiles/options")
       return json({ species: SPECIES.map(([n]) => n), drops: ["Leaf Stone", "Small Stone", "Strange Pheromone"], potions: [{ id: 200, name: "Small Potion" }, { id: 201, name: "Great Potion" }, { id: 202, name: "Hyper Potion" }, { id: 204, name: "Ultra Potion" }], balls: [{ id: 1, name: "Poké Ball", icon: "/assets/site/assets/ui/ball-poke.png" }, { id: 2, name: "Great Ball", icon: "/assets/site/assets/ui/ball-great.png" }, { id: 4, name: "Ultra Ball", icon: "/assets/site/assets/ui/ball-ultra.png" }], revives: [{ id: 205, name: "Revive" }, { id: 206, name: "Max Revive" }], regions: [["kanto", "Kanto"], ["outland", "Outland"], ["johto", "Johto"], ["hoenn", "Hoenn"], ["sinnoh", "Sinnoh"], ["unova", "Unova"], ["kalos", "Kalos"], ["alola", "Alola"], ["galar", "Galar"], ["paldea", "Paldea"], ["orre", "Orre"]].map(([id, label]) => ({ id, label })), defaults: mockForm });
@@ -304,7 +310,7 @@ function installMockApi(accs: AccountSnapshot[]) {
       return json({ ok: true, prey: { day: new Date().toISOString().slice(0, 10), resetsAt: Date.now() + 5 * 3_600_000 + 754_000, unlocked: 1, gold: 5_300_000, cards: [card, null], hunting: { on: !!a?.prey, card: 0, back: true }, holding: null } });
     }
     if (path === "/api/sales/catalog") {
-      const item = (id: number, name: string, category: string, file: string, gold: number | null, orb: number | null, stock: number) => ({ id, name, category, group: category === "stones" ? "stones" : id < 9 ? "main" : "other", icon: `https://pokeidle.io/assets/site/assets/items/${file}.png`, gold, orb, stock, minGold: gold && Math.round(gold * 0.97), minOrb: orb, listed: id % 3 === 0 ? 4 : 0 });
+      const item = (id: number, name: string, category: string, file: string, gold: number | null, orb: number | null, stock: number) => ({ id, name, category, group: category === "stones" ? "stones" : id < 9 ? "main" : "other", icon: `https://pokeidle.io/assets/site/assets/items/${file}.png`, gold, orb, stock, minGold: gold && Math.round(gold * 0.97), minOrb: orb, listed: id % 3 === 0 ? 4 : 0, avgs: { "24h": { gold: gold && Math.round(gold * 0.98), orb }, "3d": { gold: gold && Math.round(gold * 0.96), orb }, "7d": { gold, orb } } });
       return json({
         pricesOk: true,
         categories: [{ id: "stones", label: "Pedras elementais" }, { id: "tokens", label: "Boss Tokens" }, { id: "fragments", label: "Fragmentos" }, { id: "rare", label: "Itens raros" }, { id: "other", label: "Outros itens" }],
@@ -366,6 +372,15 @@ function installMockApi(accs: AccountSnapshot[]) {
       if (init?.method === "PUT") Object.assign(mockCap, JSON.parse(String(init.body)));
       return json({ ...mockCap, suggestions: ["Dratini", "Pidgey", "Pikachu", "Rattata", "Charmander", "Eevee"] });
     }
+    if (/^\/api\/accounts\/\d+\/capture-alerts$/.test(path)) {
+      if (init?.method === "PUT") {
+        const b = JSON.parse(String(init.body));
+        const g = String(b.minGrade ?? "").trim().replace(",", ".");
+        if (b.on && !b.species.length && !b.p4 && !b.shiny && !g) return json({ error: "Marque ao menos um critério (espécie, Shiny, P4+ ou nota) para ligar o aviso." }, 400);
+        Object.assign(mockAlerts, { on: b.on, species: b.species, p4: b.p4, shiny: b.shiny, minGrade: g ? Number(g) : null });
+      }
+      return json({ ...mockAlerts, suggestions: ["Dratini", "Pidgey", "Pikachu", "Rattata", "Charmander", "Eevee", "Mew", "Dragonair"] });
+    }
     if (/^\/api\/accounts\/\d+\/market-sell$/.test(path)) {
       if (init?.method === "PUT") Object.assign(mockSell, JSON.parse(String(init.body)));
       return json({ ...mockSell, log: mockSell.on ? [{ ts: Date.now() - 30000, text: "Anunciei 40× Sun Stone a 68999 cada (reserva 10)." }] : [] });
@@ -392,8 +407,8 @@ function installMockApi(accs: AccountSnapshot[]) {
       if (acc) acc.browserOpen = game[2] === "open";
       return json({ ok: true, closed: true });
     }
-    if (path === "/api/core") return json({ version: "6.8.1", supported: true, pending: location.search.includes("update") ? ["demo.zip"] : [], restartNeeded: false, ui: "demo", newVersion: location.search.includes("update") ? "4.1.0" : null });
-    if (path === "/api/core/update") return json({ applied: [], version: "6.8.1", restarting: false, message: "Tela recarregada. As contas continuam conectadas." });
+    if (path === "/api/core") return json({ version: "6.9.0", supported: true, pending: location.search.includes("update") ? ["demo.zip"] : [], restartNeeded: false, ui: "demo", newVersion: location.search.includes("update") ? "4.1.0" : null });
+    if (path === "/api/core/update") return json({ applied: [], version: "6.9.0", restarting: false, message: "Tela recarregada. As contas continuam conectadas." });
     if (path === "/api/logs") {
       const ev = (s: number, nick: string, account: string, source: string, text: string) => ({ ts: Date.now() - s * 1000, nick, account, source, text });
       const a = accs[0], b = accs[1] ?? accs[0];

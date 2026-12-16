@@ -13,6 +13,7 @@ import { useAccountIds, useAccountsMap } from "@/lib/telemetry";
 const HUNTS: { id: HuntChoice; title: string; desc: string }[] = [
   { id: "xp", title: "Melhor XP para o Pokémon atual", desc: "Vai para a hunt que mais dá XP/h ao Pokémon equipado, respeitando o nível dele, e troca quando aparecer uma melhor." },
   { id: "gold", title: "Melhor Gold para o Pokémon atual", desc: "Vai para a hunt que mais rende ouro/h para o Pokémon equipado." },
+  { id: "kills", title: "Mais Abates por Minuto (Farm de Gemas / Drops Rápidos)", desc: "Vai para a hunt onde o Pokémon equipado derrota mais Pokémon por minuto, somando o tempo de cada luta e a frequência com que eles aparecem. Mais abates são mais rolagens de drop e de Gemas por hora. Feito para Outland: marque só Outland nos territórios." },
   { id: "drop", title: "Drop Específico", desc: "Você escolhe o item; a conta vai onde ele cai mais vezes por hora." },
   { id: "bestiary", title: "Modo Bestiário", desc: "Leva cada espécie até uma meta de abates sorteada na faixa que você escolher, e troca para a próxima." },
   { id: "pokedex", title: "Modo Completar Pokédex", desc: "Caça um por um o que falta, do mais fraco ao mais forte. Se o time cair num alvo, pula para o próximo." },
@@ -44,6 +45,7 @@ function templates(base: ProfileForm): { name: string; desc: string; form: Profi
   return [
     { name: "Farm XP", desc: "Melhor XP/h em qualquer território", form: base },
     { name: "Farm Ouro Outland", desc: "Melhor ouro/h, só em Outland", form: { ...base, hunt: { ...base.hunt, mode: "gold", regions: ["outland"] } } },
+    { name: "Farm Gemas Outland", desc: "Mais abates por minuto, só em Outland", form: { ...base, hunt: { ...base.hunt, mode: "kills", regions: ["outland"] } } },
     { name: "Completar Pokédex", desc: "Caça um por um o que falta", form: { ...base, hunt: { ...base.hunt, mode: "pokedex" } } },
     { name: "Bestiário 25k", desc: "25 a 30 mil abates por espécie", form: { ...base, hunt: { ...base.hunt, mode: "bestiary" } } },
   ];
@@ -162,7 +164,7 @@ function Editor({ draft, options, activeIds, onSaved, onDeleted }: { draft: Draf
     </>
   );
   const picksItsOwnHunt = f.hunt.mode === "pokedex" || f.hunt.mode === "bestiary"; // o bot escolhe a espécie sozinho
-  const ranks = ["xp", "gold", "drop", "species", "outland"].includes(f.hunt.mode); // modos que comparam as hunts do mapa
+  const ranks = ["xp", "gold", "kills", "drop", "species", "outland"].includes(f.hunt.mode); // modos que comparam as hunts do mapa
   const huntChoices = [...HUNTS, ...(OLD_HUNTS[f.hunt.mode] ? [OLD_HUNTS[f.hunt.mode]!] : [])];
   const toggleRegion = (id: string) => set("hunt", { regions: f.hunt.regions.includes(id) ? f.hunt.regions.filter((r) => r !== id) : [...f.hunt.regions, id] });
 

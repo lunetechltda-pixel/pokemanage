@@ -10,6 +10,7 @@ from fastapi import FastAPI, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+import market_stats
 import sale_profiles as sp
 from drop_table import STONE_BY_TYPE
 from game_data import ITEM_NAMES, item_meta
@@ -106,6 +107,7 @@ def catalog_items(conns: list) -> list[dict]:
 def register_sales_routes(app: FastAPI, manager: "AccountManager", store: "Store", auth: "Auth") -> None:
     cache: dict = {"at": float("-inf"), "medias": {}}
     live: dict = {"at": float("-inf"), "floor": {}, "listed": {}}
+    period: dict = {"at": float("-inf"), "tables": {}}
 
     def err(e: sp.SaleError) -> JSONResponse:
         return JSONResponse({"error": str(e)}, status_code=e.status)
@@ -150,6 +152,12 @@ def register_sales_routes(app: FastAPI, manager: "AccountManager", store: "Store
         live.update(at=time.monotonic(), floor=floor or live["floor"], listed=listed)
         return live["floor"], live["listed"]
 
+    def period_tables() -> dict:
+        """{moeda: {período: {nome em minúsculas: média confiável}}}, das vendas guardadas do servidor."""
+        if time.monotonic() - period["at"] >= LIVE_TTL_S:
+            period.update(at=time.monotonic(), tables={m: market_stats.robust_table(store, m) for m in ("gold", "orb")})
+        return period["tables"]
+
     @app.get("/api/sales/catalog")
     async def catalog(request: Request, tok: str | None = Query(None, alias="token")):
         if (r := auth.guard(request, tok)):
@@ -170,8 +178,17 @@ def register_sales_routes(app: FastAPI, manager: "AccountManager", store: "Store
         server = {iid for c in conns for iid in c.itens_nossos}
         market = {int(k) for k in (*medias, *floor) if str(k).isdigit()} | set(listed)
         keep = {r["itemId"] for p in sp.load(store) for r in p["rules"]}
+        tables = period_tables()
+
+        def by_period(name: str) -> dict:
+            """A média confiável de cada período, por moeda (None quando houve poucas vendas)."""
+            def one(moeda: str, key: str) -> int | None:
+                got = tables[moeda][key].get(name.casefold())
+                return round(got["avg"]) if got else None
+            return {key: {"gold": one("gold", key), "orb": one("orb", key)} for key in market_stats.REFERENCE_PERIODS}
+
         items = [{**i, "gold": avg(i["id"], "gold"), "orb": avg(i["id"], "orb"), "minGold": cheapest(i["id"], "minGold"),
-                  "minOrb": cheapest(i["id"], "minOrb"), "listed": listed.get(i["id"], 0)}
+                  "minOrb": cheapest(i["id"], "minOrb"), "listed": listed.get(i["id"], 0), "avgs": by_period(i["name"])}
                  for i in catalog_items(conns) if is_real(i, server=server, market=market, keep=keep)]
         return {"categories": CATEGORIES, "items": items, "pricesOk": bool(medias)}
 

@@ -31,6 +31,7 @@ from prey import PreyManager
 from activities import Activities
 from bestiary_hunt import BestiaryHunter
 from pokedex_hunt import PokedexHunter
+import capture_alerts
 from capture_filter import CaptureFilter
 from return_to_hunt import ReturnToHunt
 from routes import RouteRunner
@@ -98,6 +99,7 @@ class AccountManager:
         conn.autosell = AutoSell(conn, self.store)
         conn.huntmode = HuntMode(conn, self.store)
         conn.capfilter = CaptureFilter(self.store, conn.acc.index)
+        capture_alerts.attach(conn, self.store)                      # aviso de captura (Shiny, P4+, nota)
         conn.pokedex = PokedexHunter(conn, self.store)
         conn.bestiary = BestiaryHunter(conn, self.store)
         conn.activities = Activities(conn, self.store)

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { AccountExtras } from "@/components/AccountExtras";
 import { ActivitiesView } from "@/components/ActivitiesView";
 import { BossView } from "@/components/BossView";
+import { CaptureEditorView } from "@/components/CaptureEditorView";
 import { MarketView } from "@/components/market/MarketView";
 import { PassView } from "@/components/PassView";
 import { ProfilesView } from "@/components/ProfilesView";
@@ -12,7 +13,7 @@ import { SlidePill } from "@/components/SlidePill";
 type Group = "hunt" | "mercado" | "atividades";
 /** Cada perfil e os painéis do mesmo assunto. A primeira página de cada grupo é a dos perfis. */
 const GROUPS: { id: Group; label: string; short: string; pages: { path: string; label: string }[] }[] = [
-  { id: "hunt", label: "Hunt & Sobrevivência", short: "Hunt", pages: [{ path: "automacao", label: "Perfis" }] },
+  { id: "hunt", label: "Hunt & Sobrevivência", short: "Hunt", pages: [{ path: "automacao", label: "Perfis" }, { path: "automacao/captura", label: "Captura e avisos" }] },
   {
     id: "mercado",
     label: "Mercado & Vendas",
@@ -55,6 +56,7 @@ function readPage(): string {
 
 function Page({ path }: { path: string }) {
   switch (path) {
+    case "automacao/captura": return <CaptureEditorView />;
     case "automacao/venda": return <SalesView />;
     case "automacao/venda/market": return <MarketView />;
     case "automacao/atividades": return <ActivitiesView />;

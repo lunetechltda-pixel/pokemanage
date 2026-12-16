@@ -7,8 +7,8 @@ import { LossAlert } from "@/components/LossAlert";
 import { ItemSprite } from "@/components/Sprites";
 import { ConfirmDialog } from "@/components/ui";
 import { dismissLoss, lossKey } from "@/lib/lossDismissed";
-import { FILTERS, TABS, applyBulk, joinPercent, lossOf, matchesFilter, percentParts, toggleAll, type BulkKind, type FilterId, type TabId } from "@/lib/salesBulk";
-import { salesApi, useSaleProfiles, type Catalog, type CatalogItem, type SaleProfile, type SaleRule } from "@/lib/sales";
+import { DEFAULT_PERIOD, FILTERS, PERIODS, TABS, applyBulk, joinPercent, lossOf, matchesFilter, percentParts, toggleAll, type BulkKind, type FilterId, type TabId } from "@/lib/salesBulk";
+import { salesApi, useSaleProfiles, type Catalog, type CatalogItem, type PeriodId, type SaleProfile, type SaleRule } from "@/lib/sales";
 import { useAccountIds, useAccountsMap } from "@/lib/telemetry";
 import { everyWhileVisible } from "@/lib/visible";
 
@@ -22,6 +22,7 @@ const newRule = (item: CatalogItem): SaleRule => ({
   itemId: item.id,
   strategy: "market_pct",
   value: 100,
+  period: DEFAULT_PERIOD,
   // Boss Token serve para a Torre e a Raid: começa guardando alguns.
   reserve: item.category === "tokens" ? 10 : 0,
   minPrice: 0,
@@ -45,6 +46,20 @@ function PercentControl({ name, value, onChange }: { name: string; value: number
       </span>
       <output className="tnum text-sm font-semibold">= {joinPercent(parts.base, parts.extra)}%</output>
     </div>
+  );
+}
+
+/** O período da média de mercado: obrigatório, sempre uma das três opções. */
+function PeriodSelect({ name, value, onChange }: { name: string; value: PeriodId; onChange: (p: PeriodId) => void }) {
+  return (
+    <label className="flex flex-col gap-1">
+      Média de mercado de
+      <select className="field" aria-label={`Período da média de ${name}`} value={value} onChange={(e) => onChange(e.target.value as PeriodId)}>
+        {PERIODS.map((p) => (
+          <option key={p.id} value={p.id}>{p.label}</option>
+        ))}
+      </select>
+    </label>
   );
 }
 
@@ -94,7 +109,7 @@ const ItemRow = memo(function ItemRow({ item, rule, picked, onPick, onChange }: 
               className="field"
               value={kind!}
               onChange={(e) => {
-                if (e.target.value === "percent") set({ strategy: "market_pct", value: 100, confirmed: undefined });
+                if (e.target.value === "percent") set({ strategy: "market_pct", value: 100, period: rule.period ?? DEFAULT_PERIOD, confirmed: undefined });
                 else if (e.target.value === "fixed") set({ strategy: "fixed", value: (rule.moeda === "gold" ? item.minGold ?? item.gold : item.minOrb ?? item.orb) ?? 1, confirmed: undefined });
               }}
             >
@@ -110,8 +125,11 @@ const ItemRow = memo(function ItemRow({ item, rule, picked, onPick, onChange }: 
             </label>
           )}
           {kind === "percent" && (
+            <PeriodSelect name={item.name} value={rule.period ?? DEFAULT_PERIOD} onChange={(period) => set({ period, confirmed: undefined })} />
+          )}
+          {kind === "percent" && (
             <div className="flex flex-col gap-1">
-              <span>Porcentagem do mercado</span>
+              <span>Porcentagem da média</span>
               <PercentControl name={item.name} value={rule.value} onChange={(value) => set({ value })} />
             </div>
           )}
@@ -212,7 +230,7 @@ export function SalesView() {
   /** Vendas abaixo de 70% que faltam confirmar antes de salvar (uma por vez). */
   const [pending, setPending] = useState<{ applyTo: string[]; ids: number[]; rules: Record<number, SaleRule> } | null>(null);
   const [picked, setPicked] = useState<Set<number>>(new Set());
-  const [bulk, setBulk] = useState<{ moeda: SaleRule["moeda"]; kind: BulkKind; percent: number; price: number; reserve: number }>({ moeda: "gold", kind: "percent", percent: 100, price: 0, reserve: 0 });
+  const [bulk, setBulk] = useState<{ moeda: SaleRule["moeda"]; kind: BulkKind; percent: number; price: number; reserve: number; period: PeriodId }>({ moeda: "gold", kind: "percent", percent: 100, price: 0, reserve: 0, period: DEFAULT_PERIOD });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [asking, setAsking] = useState(false);
@@ -361,7 +379,7 @@ export function SalesView() {
   const applyToPicked = () => {
     if (!catalog || picked.size === 0) return;
     const value = bulk.kind === "percent" ? bulk.percent : bulk.price;
-    setDraft({ ...draft, rules: applyBulk(draft.rules, catalog.items, picked, { moeda: bulk.moeda, kind: bulk.kind, value, reserve: bulk.reserve }) });
+    setDraft({ ...draft, rules: applyBulk(draft.rules, catalog.items, picked, { moeda: bulk.moeda, kind: bulk.kind, value, reserve: bulk.reserve, period: bulk.period }) });
     setMsg({ ok: true, text: `Aplicado a ${picked.size} ${picked.size === 1 ? "item" : "itens"}. Clique em Salvar perfil de venda para valer.` });
   };
 
@@ -471,10 +489,15 @@ export function SalesView() {
                   </select>
                 </label>
                 {bulk.kind === "percent" ? (
-                  <div className="flex flex-col gap-1 text-xs text-mute">
-                    <span>Porcentagem do mercado</span>
-                    <PercentControl name="todos os marcados" value={bulk.percent} onChange={(percent) => setBulk((b) => ({ ...b, percent }))} />
-                  </div>
+                  <>
+                    <div className="text-xs text-mute">
+                      <PeriodSelect name="todos os marcados" value={bulk.period} onChange={(period) => setBulk((b) => ({ ...b, period }))} />
+                    </div>
+                    <div className="flex flex-col gap-1 text-xs text-mute">
+                      <span>Porcentagem da média</span>
+                      <PercentControl name="todos os marcados" value={bulk.percent} onChange={(percent) => setBulk((b) => ({ ...b, percent }))} />
+                    </div>
+                  </>
                 ) : (
                   <label className="flex flex-col gap-1 text-xs text-mute">
                     Preço por unidade (0 = média)

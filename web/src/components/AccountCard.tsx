@@ -495,6 +495,7 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
               <Maximize2 className="size-4" aria-hidden />
             </button>
             <CardColorButton id={id} nick={acc.nick} />
+            <BrowserButton iconOnly accId={Number(String(acc.id).replace(/\D/g, ""))} nick={acc.nick} />
           </div>
         </div>
       ) : (

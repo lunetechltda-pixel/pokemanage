@@ -271,6 +271,7 @@ class AccountConnection:
         self.antistuck = None                     # AntiStuck, posto pelo AccountManager
         self.tower_busy = False                   # Torre em andamento: fila de hunt e anti-wipe esperam
         self.capfilter = None                     # CaptureFilter, posto pelo AccountManager
+        self.capalerts = None                     # CaptureAlerts (aviso de Shiny, P4+, nota), posto pelo AccountManager
         self.autosell = None                      # AutoSell (Market), posto pelo AccountManager
         self.huntmode = None                      # HuntMode (modos XP / Gemas), posto pelo AccountManager
         self.towerraid = None                     # TowerRaid, posto pelo AccountManager

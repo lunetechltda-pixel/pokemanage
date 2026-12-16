@@ -1,30 +1,33 @@
-"""Arbitragem ouro → Gema: compra no Market, em ouro, o que se revende por Gemas.
+"""Arbitragem sob demanda: compra em ouro, no Market, só o que está DISPONÍVEL e revende em ouro por mais.
 
-O ranking compara, item a item, o menor preço em ouro com o menor preço em Gemas e mostra quanto ouro custa cada
-Gema (`preço em ouro ÷ preço em Gemas`): quanto menor, mais barato sai a Gema por esse caminho.
+Cada arbitragem é um item escolhido pela pessoa, com o período de referência do preço justo (24h, 3 dias ou
+7 dias), "Comprar até" (X) e "Vender por" (Y). O painel mostra lado a lado o menor preço RETIDO (ordens presas na
+espera de compra do jogo, `compravelEm` no futuro) e o menor DISPONÍVEL (pronto para comprar agora); o bot mira
+só nos disponíveis. O lucro líquido desconta a taxa da loja na venda.
 
 O bot é opcional e nasce DESLIGADO. As travas são todas do usuário:
-  items          só estes itens podem ser comprados
-  maxCostPerGem  teto de ouro por Gema: nunca compra acima dele (o preço de revenda entra na conta)
-  reserveGold    ouro que fica intocado em cada conta
-  accounts       só estas contas compram e revendem
-  resell         mode "floor_pct" (X% do menor preço em Gemas agora) ou "fixed" (preço fixo em Gemas)
-  maxQty         unidades por compra
-Gemas NUNCA são gastas: a compra é só em ouro. Config em `settings`: `arbitrage` (JSON).
+  deals        só estes itens podem ser comprados, cada um com seu teto de compra e preço de venda
+  feePct       taxa (%) que a loja cobra na venda; sem ela não há como saber o lucro, então não liga
+  reserveGold  ouro que fica intocado em cada conta
+  accounts     só estas contas compram e revendem
+  maxQty       unidades por compra
+Só liga se TODAS as arbitragens dão lucro líquido positivo depois da taxa. Gemas NUNCA são gastas: a compra é só
+em ouro. A revenda tem a mesma trava de 70% do mercado da venda automática. Config em `settings`: `arbitrage`.
 """
 from __future__ import annotations
 
 import asyncio
 import json
 import logging
+import statistics
 import time
 from collections import deque
 from typing import TYPE_CHECKING, Callable
 
 from game_data import item_name
-from item_labels import is_retired
 from market_buy import buy_cheapest
 from market_sell import GUARD_RATIO, MAX_LISTINGS, reference_price
+from market_stats import REFERENCE_PERIODS, robust_average
 
 if TYPE_CHECKING:
     from manager import AccountManager
@@ -34,38 +37,62 @@ if TYPE_CHECKING:
 log = logging.getLogger("arbitrage")
 
 KEY = "arbitrage"
-RESELL_MODES = ("floor_pct", "fixed")
-MAX_ITEMS = 40
+PERIODS = tuple(REFERENCE_PERIODS)
+MAX_DEALS = 12
 MAX_ACCOUNTS = 8
 MAX_QTY = 1000
+MAX_FEE = 50.0
 CHECK_S = 60.0
-FACADE = 0.1          # preço abaixo de 10% da média não é oferta (anúncio de fachada), como no resto do painel
-DEFAULT_CAP = 5_500_000
+FEE_TTL_S = 600.0
 
 
-def _price(v) -> float | None:
-    return float(v) if isinstance(v, (int, float)) and v > 0 else None
+def _num(v) -> float | None:
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
 
 
-def rank(items: list[dict]) -> list[dict]:
-    """Itens com preço em ouro E em Gemas, do que sai mais barato por Gema ao mais caro."""
-    rows = []
-    for it in items or []:
-        gold, orb = _price(it.get("minGold")), _price(it.get("minOrb"))
-        if gold is None or orb is None or is_retired(it.get("name")):
-            continue                                   # sem os dois preços, ou item que o jogo não negocia mais
-        avg_gold, avg_orb = _price(it.get("avgGold")), _price(it.get("avgOrb"))
-        if (avg_gold and gold < avg_gold * FACADE) or (avg_orb and orb < avg_orb * FACADE):
-            continue                                   # anúncio de fachada, não vale como preço
-        rows.append({"id": it["id"], "name": it.get("name") or item_name(it["id"]), "icon": it.get("icon"),
-                     "category": it.get("category"), "ads": it.get("ads", 0), "units": it.get("units", 0),
-                     "minGold": int(gold), "minOrb": int(orb), "avgGold": avg_gold, "avgOrb": avg_orb,
-                     "costPerGem": gold / orb,
-                     "avgCostPerGem": (avg_gold / avg_orb) if avg_gold and avg_orb else None})
-    rows.sort(key=lambda r: (r["costPerGem"], r["id"]))
-    return rows
+# ---------------------------------------------------------------- retidos x disponíveis
+def split_listings(listings: list[dict], my_nick: str, server_now: float) -> dict:
+    """O menor preço RETIDO (na espera de compra do jogo) e o menor DISPONÍVEL (comprável agora), com as
+    unidades que há nesse preço. Não contam: anúncio meu, já vendido ou com comprador, e preço inválido."""
+    me = (my_nick or "").lower()
+    best: dict[str, dict | None] = {"available": None, "retained": None}
+    for a in listings or []:
+        try:
+            price, qty = int(a["preco"]), int(a.get("qtd") or 1)
+        except (KeyError, TypeError, ValueError):
+            continue
+        if price < 1 or a.get("estado") not in (None, "aberto") or a.get("comprador"):
+            continue
+        if str(a.get("vendedor") or "").lower() == me:
+            continue
+        kind = "retained" if int(a.get("compravelEm") or 0) > server_now else "available"
+        cur = best[kind]
+        if cur is None or price < cur["price"]:
+            best[kind] = {"price": price, "qty": qty}
+        elif price == cur["price"]:
+            cur["qty"] += qty
+    return best
 
 
+def net_profit(buy: float, sell: float, fee_pct: float) -> dict:
+    """Lucro por unidade ao comprar por `buy` e vender por `sell`, depois da taxa da loja sobre a venda."""
+    fee = int(sell * fee_pct / 100 + 0.5)
+    net = int(sell) - fee - int(buy)
+    pct = round(net / buy * 100, 1) if buy else 0.0
+    return {"fee": fee, "net": net, "pct": pct, "ok": net > 0}
+
+
+def detect_fee(rows: list[dict]) -> float | None:
+    """A taxa da loja (%), vista nas vendas da própria conta: 1 - líquido ÷ bruto. None sem vendas para olhar."""
+    rates = []
+    for r in rows or []:
+        gross, net = _num((r or {}).get("bruto")), _num((r or {}).get("liquido"))
+        if gross and gross > 0 and net is not None and 0 <= net <= gross:
+            rates.append((1 - net / gross) * 100)
+    return round(statistics.median(rates), 1) if rates else None
+
+
+# ---------------------------------------------------------------- configuração
 def _int(raw, what: str, low: int, high: int, default: int | None = None) -> int:
     if raw is None and default is not None:
         return default
@@ -78,57 +105,68 @@ def _int(raw, what: str, low: int, high: int, default: int | None = None) -> int
     return n
 
 
+def _deal(raw: dict) -> dict:
+    return {"itemId": _int(raw.get("itemId"), "Escolha o item da arbitragem", 1, 10**9),
+            "period": raw.get("period") if raw.get("period") in PERIODS else _bad_period(),
+            "buyUpTo": _int(raw.get("buyUpTo"), "Comprar até", 1, 10**13),
+            "sellFor": _int(raw.get("sellFor"), "Vender por", 1, 10**13)}
+
+
+def _bad_period():
+    raise ValueError("Escolha o período de referência: 24 horas, 3 dias ou 7 dias.")
+
+
 def normalize_config(raw: dict | None) -> dict:
     """Valida a configuração. Desligada, pode ficar incompleta; ligada, precisa estar segura."""
     raw = raw if isinstance(raw, dict) else {}
     on = bool(raw.get("on"))
-    items = list(dict.fromkeys(int(i) for i in raw.get("items") or [] if str(i).lstrip("-").isdigit()))
     accounts = list(dict.fromkeys(int(i) for i in raw.get("accounts") or [] if str(i).lstrip("-").isdigit()))
-    if len(items) > MAX_ITEMS:
-        raise ValueError(f"No máximo {MAX_ITEMS} itens.")
     if len(accounts) > MAX_ACCOUNTS:
         raise ValueError(f"No máximo {MAX_ACCOUNTS} contas.")
-    cap = _int(raw.get("maxCostPerGem"), "O teto de custo por Gema", 0 if not on else 1, 10**12, DEFAULT_CAP)
+    deals: list[dict] = []
+    for d in raw.get("deals") or []:
+        item = _deal(d if isinstance(d, dict) else {})
+        if all(x["itemId"] != item["itemId"] for x in deals):          # um item, uma arbitragem
+            deals.append(item)
+    if len(deals) > MAX_DEALS:
+        raise ValueError(f"No máximo {MAX_DEALS} arbitragens.")
+    fee = _num(raw.get("feePct"))
+    if fee is not None and not 0 <= fee <= MAX_FEE:
+        raise ValueError(f"A taxa da loja deve ficar entre 0% e {MAX_FEE:.0f}%.")
     reserve = _int(raw.get("reserveGold"), "A reserva de ouro", 0, 10**13, 0)
-    resell = raw.get("resell") if isinstance(raw.get("resell"), dict) else {}
-    mode = resell.get("mode", "floor_pct")
-    if mode not in RESELL_MODES:
-        raise ValueError("Regra de revenda inválida.")
-    value = _int(resell.get("value"), "Regra de revenda", 1, 200 if mode == "floor_pct" else 10**9, 100 if mode == "floor_pct" else 1)
     qty = _int(raw.get("maxQty"), "A quantidade por compra", 1, MAX_QTY, 10)
     if on:
-        if not items:
-            raise ValueError("Escolha ao menos um item para o bot comprar.")
+        if not deals:
+            raise ValueError("Adicione ao menos uma arbitragem para o bot trabalhar.")
         if not accounts:
             raise ValueError("Escolha ao menos uma conta para o bot usar.")
-        if cap < 1:
-            raise ValueError("O teto de custo por Gema precisa ser maior que zero.")
-    return {"on": on, "items": items, "accounts": accounts, "maxCostPerGem": cap, "reserveGold": reserve,
-            "resell": {"mode": mode, "value": value}, "maxQty": qty}
-
-
-def resell_price(cfg: dict, floor: float | None) -> int | None:
-    """Preço de revenda por unidade, em Gemas, ou None se não dá para decidir (sem referência)."""
-    r = cfg["resell"]
-    if r["mode"] == "fixed":
-        return int(r["value"])
-    if not floor:
-        return None
-    return max(1, round(floor * r["value"] / 100))
+        if fee is None:
+            raise ValueError("Informe a taxa da loja na venda: sem ela não dá para saber o lucro.")
+        for d in deals:
+            if not net_profit(d["buyUpTo"], d["sellFor"], fee)["ok"]:
+                raise ValueError(f"{item_name(d['itemId'])}: sem lucro depois da taxa de {fee:g}%. "
+                                 "Compre por menos ou venda por mais.")
+    return {"on": on, "accounts": accounts, "reserveGold": reserve, "maxQty": qty,
+            "feePct": fee, "deals": deals}
 
 
 def _stock(conn, iid: int) -> int:
     return int((conn.estado.get("items") or {}).get(str(iid), 0) or 0)
 
 
+def fmt(n: float) -> str:
+    return f"{int(n):,}".replace(",", ".")
+
+
 class ArbitrageBot:
-    def __init__(self, manager: "AccountManager", svc: "MarketService", store: "Store", *,
+    def __init__(self, manager: "AccountManager", svc: "MarketService | None", store: "Store", *,
                  clock: Callable[[], float] = time.time, pause_s: float = 3.0, settle_s: float = 12.0) -> None:
         self.manager, self.svc, self.store, self.clock = manager, svc, store, clock
         self.pause_s, self.settle_s = pause_s, settle_s
         self.events: deque[dict] = deque(maxlen=60)
         self._pending: dict[tuple[int, int], int] = {}      # (conta, item) -> comprado e ainda não anunciado
         self._quiet: dict[str, float] = {}                  # mensagem repetida: não enche o registro
+        self._fee: tuple[float, float | None] = (float("-inf"), None)
 
     # ---------------------------------------------------------------- config
     def config(self) -> dict:
@@ -141,7 +179,7 @@ class ArbitrageBot:
         cfg = normalize_config(raw)
         self.store.set_setting(KEY, json.dumps(cfg))
         self._log(f"Auto-Arbitragem {'ATIVA' if cfg['on'] else 'inativa'} "
-                  f"({len(cfg['items'])} item(ns), {len(cfg['accounts'])} conta(s)).")
+                  f"({len(cfg['deals'])} arbitragem(ns), {len(cfg['accounts'])} conta(s)).")
         return cfg
 
     def _log(self, text: str, *, once: bool = False) -> None:
@@ -155,20 +193,41 @@ class ArbitrageBot:
         """O que o painel mostra: a configuração e o registro do que o bot fez."""
         return {"config": self.config(), "log": list(self.events)[-25:]}
 
+    # ---------------------------------------------------------------- o que o painel consulta
+    async def detected_fee(self) -> float | None:
+        """A taxa da loja vista nas vendas de uma conta online (em cache por 10 min)."""
+        if self.clock() - self._fee[0] < FEE_TTL_S:
+            return self._fee[1]
+        fee = None
+        for conn in self.manager.connections():
+            if not getattr(conn, "can_send", False):
+                continue
+            try:
+                res = await asyncio.wait_for(conn.market.historico("vendas", 0, {}), 6)
+            except Exception:  # noqa: BLE001 - sem histórico: o painel pede a taxa
+                continue
+            fee = detect_fee(res.get("linhas") or [])
+            if fee is not None:
+                break
+        self._fee = (self.clock(), fee)
+        return fee
+
+    def period_average(self, item_id: int, period: str) -> dict | None:
+        """Preço justo do período: média das vendas do servidor, sem as que fogem do padrão (ex.: a 2 de ouro)."""
+        return robust_average(self.store, item_name(item_id), "gold", REFERENCE_PERIODS[period], int(self.clock() * 1000))
+
     # ---------------------------------------------------------------- uma rodada
     async def run_once(self) -> dict:
         totals = {"bought": 0, "listed": 0}
         cfg = self.config()
-        if not cfg["on"] or not cfg["items"] or not cfg["accounts"]:
+        if not cfg["on"] or not cfg["deals"] or not cfg["accounts"]:
             return totals
-        ov = await self.svc.overview()
-        rows = [r for r in rank(ov.get("items") or []) if r["id"] in cfg["items"]]
         for acc_id in cfg["accounts"]:
             conn = self.manager.get(acc_id)
             if conn is None or not conn.can_send:
                 continue
             try:
-                await self._account(cfg, rows, conn, totals)
+                await self._account(cfg, conn, totals)
             except asyncio.CancelledError:
                 raise
             except Exception as e:  # noqa: BLE001 - uma conta com problema não para as outras
@@ -176,7 +235,7 @@ class ArbitrageBot:
                 log.exception("[acc%s] arbitragem", acc_id)
         return totals
 
-    async def _account(self, cfg: dict, rows: list[dict], conn, totals: dict) -> None:
+    async def _account(self, cfg: dict, conn, totals: dict) -> None:
         idx, nick = conn.acc.index, conn.acc.nick
         await self._list_pending(cfg, conn, totals)
         mine = (await conn.market.meus()).get("linhas") or []
@@ -184,59 +243,59 @@ class ArbitrageBot:
             self._log(f"{nick}: sem vaga para anúncios; não compro até algo vender.", once=True)
             return
         budget = int(conn.estado.get("gold") or 0) - cfg["reserveGold"]
-        for row in rows:
-            resell = resell_price(cfg, row["minOrb"])
-            if not resell:
-                continue
-            cap = int(cfg["maxCostPerGem"] * resell)          # o mais caro (por unidade) que ainda respeita o teto
-            if row["minGold"] > cap:
-                continue
-            qty = min(cfg["maxQty"], budget // cap if cap else 0)
+        for d in cfg["deals"]:
+            qty = min(cfg["maxQty"], budget // d["buyUpTo"])
             if qty < 1:
-                self._log(f"{nick}: ouro acima da reserva insuficiente para {row['name']}.", once=True)
+                self._log(f"{nick}: ouro acima da reserva insuficiente para {item_name(d['itemId'])}.", once=True)
                 continue
-            bought = await buy_cheapest(conn, row["id"], qty, cap)
+            # buy_cheapest só considera anúncios abertos e já compráveis (sem a espera do jogo) e até o teto
+            bought = await buy_cheapest(conn, d["itemId"], qty, d["buyUpTo"])
             n = sum(q for q, _ in bought)
             if n < 1:
                 continue
             spent = sum(q * p for q, p in bought)
             totals["bought"] += n
-            self._pending[(idx, row["id"])] = self._pending.get((idx, row["id"]), 0) + n
-            self._log(f"{nick}: comprei {n}× {row['name']} por {spent:,} ouro "
-                      f"({spent / n / resell:,.0f} ouro por Gema).".replace(",", "."))
+            self._pending[(idx, d["itemId"])] = self._pending.get((idx, d["itemId"]), 0) + n
+            mean = spent / n
+            gain = net_profit(mean, d["sellFor"], cfg["feePct"])
+            self._log(f"{nick}: comprei {n}× {item_name(d['itemId'])} por {fmt(spent)} ouro. Lucro líquido esperado: "
+                      f"{fmt(gain['net'] * n)} ouro ({gain['pct']:g}%) já descontando a taxa de {cfg['feePct']:g}%.")
             await self._list_pending(cfg, conn, totals)
             return                                            # uma compra por conta a cada rodada
 
     async def _list_pending(self, cfg: dict, conn, totals: dict) -> None:
         idx, nick = conn.acc.index, conn.acc.nick
         market = conn.market
+        deals = {d["itemId"]: d for d in cfg["deals"]}
         for (acc, iid), qty in list(self._pending.items()):
             if acc != idx:
+                continue
+            deal = deals.get(iid)
+            if deal is None:
+                self._log(f"{nick}: {item_name(iid)} não está mais nas arbitragens; não anunciei.", once=True)
                 continue
             await self._wait_stock(conn, iid, qty)
             have = min(qty, _stock(conn, iid))
             if have < 1:
                 continue                                      # o item ainda não chegou à mochila: tenta na próxima
-            lines = (await market.item(iid, "orb")).get("linhas") or []
-            me = str(getattr(conn.acc, "nick", "") or "").lower()
-            others = [int(a["preco"]) for a in lines
-                      if str(a.get("vendedor") or "").lower() != me and a.get("estado") in (None, "aberto")
-                      and isinstance(a.get("preco"), (int, float))]
-            lowest = min(others) if others else None
-            price = resell_price(cfg, lowest)
-            if not price:
-                self._log(f"{nick}: sem preço de referência em Gemas para {item_name(iid)}; não anunciei.", once=True)
-                continue
-            medias = (await market.medias()).get("medias") or {}
-            avg = ((medias.get(str(iid)) or {}).get("orb") or {}).get("media")
-            ref = reference_price(lowest, avg if isinstance(avg, (int, float)) and avg > 0 else None)
+            lines = (await market.item(iid, "gold")).get("linhas") or []
+            lowest = (split_listings(lines, getattr(conn.acc, "nick", ""), _server_now(market))["available"] or {}).get("price")
+            fair = self.period_average(iid, deal["period"])
+            if fair:
+                avg = fair["avg"]
+            else:
+                medias = (await market.medias()).get("medias") or {}
+                avg = ((medias.get(str(iid)) or {}).get("gold") or {}).get("media")
+                avg = avg if isinstance(avg, (int, float)) and avg > 0 else None
+            ref = reference_price(lowest, avg)
+            price = deal["sellFor"]
             if ref is None or price < ref * GUARD_RATIO:                  # mesma trava da venda automática
-                why = f"menos de 70% do mercado ({ref} Gemas)" if ref else "sem preço de mercado para conferir"
-                self._log(f"ALERTA DE PREJUÍZO: {nick}: {item_name(iid)} a {price} Gemas é {why}. Não anunciei.",
+                why = f"menos de 70% do mercado ({fmt(ref)} ouro)" if ref else "sem preço de mercado para conferir"
+                self._log(f"ALERTA DE PREJUÍZO: {nick}: {item_name(iid)} a {fmt(price)} ouro é {why}. Não anunciei.",
                           once=True)
                 continue
             await market._send({"t": "market.criar", "tipo": "item", "itemId": iid, "pokemonId": None, "casaId": None,
-                                "bicicletaId": None, "qtd": have, "preco": price, "moeda": "orb", "dias": None,
+                                "bicicletaId": None, "qtd": have, "preco": price, "moeda": "gold", "dias": None,
                                 "dm": False})
             totals["listed"] += have
             left = qty - have
@@ -244,7 +303,7 @@ class ArbitrageBot:
                 self._pending[(acc, iid)] = left
             else:
                 del self._pending[(acc, iid)]
-            self._log(f"{nick}: anunciei {have}× {item_name(iid)} a {price} Gemas cada.")
+            self._log(f"{nick}: anunciei {have}× {item_name(iid)} a {fmt(price)} ouro cada.")
             await asyncio.sleep(self.pause_s)
 
     async def _wait_stock(self, conn, iid: int, need: int) -> None:
@@ -261,3 +320,9 @@ class ArbitrageBot:
             except Exception as e:  # noqa: BLE001 - sem conta online / mercado fora: volta sozinho
                 self._log(f"Rodada adiada: {e}", once=True)
             await asyncio.sleep(CHECK_S)
+
+
+def _server_now(market) -> float:
+    """A hora do servidor, para saber o que ainda está na espera; sem ela, nada conta como retido."""
+    now = getattr(market, "server_now_ms", lambda: None)()
+    return float(now) if isinstance(now, (int, float)) else float("inf")

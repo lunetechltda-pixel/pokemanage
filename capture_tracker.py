@@ -6,9 +6,12 @@ não entra, e o que é vendido sozinho antes de chegar à mochila só conta no t
 """
 from __future__ import annotations
 
+import logging
 import time
 from collections import deque
 from typing import Callable
+
+log = logging.getLogger("capture_tracker")
 
 MATCH_S = 15.0
 PERFECT_IV = 32
@@ -39,6 +42,7 @@ class CaptureTracker:
     def __init__(self, *, grade: Callable[[dict], float | None] = catalog_grade,
                  clock: Callable[[], float] = time.monotonic) -> None:
         self.grade, self.clock = grade, clock
+        self.on_pokemon: Callable[[dict, float | None, int], None] | None = None   # (Pokémon, nota, IVs perfeitos): o aviso
         self._n = dict.fromkeys(_KEYS, 0)
         self._known: set = set()
         self._caught: deque[float] = deque(maxlen=50)              # capturas sem Pokémon ainda
@@ -118,3 +122,8 @@ class CaptureTracker:
         self._n["p5"] += perfect >= 5
         self._n["good"] += grade > GOOD_GRADE
         self._n["top"] += grade >= TOP_GRADE
+        if self.on_pokemon is not None:
+            try:
+                self.on_pokemon(pk, grade, perfect)
+            except Exception:  # noqa: BLE001 - um aviso que falha nunca pode parar a contagem
+                log.exception("aviso de captura falhou")

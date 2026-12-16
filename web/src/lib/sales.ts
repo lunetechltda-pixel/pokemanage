@@ -4,6 +4,8 @@ import { call } from "./admin";
 import { everyWhileVisible } from "./visible";
 
 export type Currency = "gold" | "orb";
+/** Janela da média de mercado usada nas regras em %. */
+export type PeriodId = "24h" | "3d" | "7d";
 export interface SaleRule {
   itemId: number;
   /** market_pct = % do mercado agora; fixed = preço digitado. */
@@ -12,6 +14,8 @@ export interface SaleRule {
   reserve: number;
   minPrice: number;
   moeda: Currency;
+  /** Só nas regras em %: de quanto tempo é a média de vendas que serve de base. Sem ele, vale 7 dias. */
+  period?: PeriodId;
   /** Venda abaixo de 70% do mercado que a pessoa confirmou (preço e mercado daquele momento). */
   confirmed?: { price: number; ref: number | null };
 }
@@ -45,6 +49,8 @@ export interface CatalogItem {
   minOrb: number | null;
   /** Unidades que as minhas contas estão vendendo agora. */
   listed: number;
+  /** Média real de venda por período, sem as vendas fora do padrão; null com poucas vendas. */
+  avgs?: Record<PeriodId, { gold: number | null; orb: number | null }>;
 }
 export interface Catalog {
   categories: { id: string; label: string }[];

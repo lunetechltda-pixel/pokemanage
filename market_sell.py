@@ -2,9 +2,11 @@
 
 Cada regra (por conta) diz: qual item, quanto manter de reserva e como precificar:
   undercut    menor preço de outro jogador menos `value` (padrão 1)
-  market_pct  `value`% do menor preço anunciado agora (ou da média, se ninguém estiver vendendo)
-  avg_pct   `value`% da média de vendas (7 dias) do Market
+  market_pct  `value`% da média de vendas do `period` escolhido (24h, 3 dias ou 7 dias)
+  avg_pct   o mesmo: `value`% da média do `period`
   fixed     preço fixo `value`
+A média sai das vendas guardadas do servidor, sem as que fogem do padrão (um anúncio de isca a 2 de ouro não vira
+preço); com poucas vendas no período, vale a média de 7 dias do próprio jogo. Menor anúncio não entra na conta.
 `moeda` é "gold" ou "orb" (Gemas): a regra olha os anúncios e a média daquela moeda e anuncia nela.
 `minPrice` é o piso, na mesma moeda: se o preço calculado ficar abaixo dele, NÃO anuncia (e avisa no log).
 Anuncia sem prazo (itens), uma regra por vez, com pausa. Depois de anunciar um item, espera 30 min
@@ -24,6 +26,7 @@ from collections import deque
 from typing import TYPE_CHECKING, Callable
 
 from game_data import item_name
+from market_stats import REFERENCE_PERIODS, robust_average
 from tasks import dropped
 
 if TYPE_CHECKING:
@@ -33,6 +36,10 @@ if TYPE_CHECKING:
 log = logging.getLogger("market_sell")
 
 STRATEGIES = ("undercut", "market_pct", "avg_pct", "fixed")
+PERCENT_STRATEGIES = ("market_pct", "avg_pct")
+PERIODS = REFERENCE_PERIODS                  # "24h" | "3d" | "7d" -> dias
+PERIOD_LABELS = {"24h": "24 horas", "3d": "3 dias", "7d": "7 dias"}
+DEFAULT_PERIOD = "7d"
 CURRENCIES = {"gold": "ouro", "orb": "Gemas"}
 COOLDOWN_S = 30 * 60
 CHECK_S = 300.0
@@ -57,6 +64,9 @@ def normalize_rule(r: dict) -> dict:
     moeda = r.get("moeda") or "gold"
     if moeda not in CURRENCIES:
         raise ValueError("A moeda da regra deve ser ouro ou Gemas.")
+    period = r.get("period") or DEFAULT_PERIOD
+    if period not in PERIODS:
+        raise ValueError("O período da média deve ser 24 horas, 3 dias ou 7 dias.")
     if value < 1:
         raise ValueError("O valor da regra precisa ser maior que zero.")
     if strategy in ("avg_pct", "market_pct") and value > MAX_PERCENT:
@@ -65,6 +75,8 @@ def normalize_rule(r: dict) -> dict:
         raise ValueError("Reserva e preço mínimo não podem ser negativos.")
     out = {"itemId": item_id, "strategy": strategy, "value": value, "reserve": reserve, "minPrice": floor,
            "moeda": moeda}
+    if strategy in PERCENT_STRATEGIES:
+        out["period"] = period
     if (ok := _clean_confirmed(r.get("confirmed"))) is not None:
         out["confirmed"] = ok
     return out
@@ -111,9 +123,8 @@ def price_for(rule: dict, *, lowest: int | None, avg: float | None) -> int | Non
     s, v = rule["strategy"], rule["value"]
     if s == "fixed":
         price = v
-    elif s in ("avg_pct", "market_pct"):
-        base = (lowest or avg) if s == "market_pct" else avg
-        price = round(base * v / 100) if base else None
+    elif s in PERCENT_STRATEGIES:
+        price = round(avg * v / 100) if avg else None      # `avg`: a média do período, nunca o menor anúncio
     else:
         price = lowest - v if lowest else None
     if price is None or price < 1 or price < rule["minPrice"]:
@@ -190,6 +201,19 @@ class AutoSell:
         self._log(f"{item_name(item_id)}: venda a {price} {CURRENCIES[moeda]} confirmada por você.")
         return True
 
+    def _period_average(self, rule: dict, name: str, game_avg: float | None) -> tuple[float | None, str | None]:
+        """(média base da regra em %, aviso para o log). Média do período pelas vendas do servidor, sem as que
+        fogem do padrão; com poucas vendas, a média de 7 dias do jogo."""
+        got = None
+        if hasattr(self.store, "sales_query"):
+            got = robust_average(self.store, name, rule["moeda"], PERIODS[rule["period"]], int(self.clock() * 1000))
+        if got:
+            return got["avg"], None
+        if game_avg:
+            return game_avg, (f"{name}: poucas vendas nas últimas {PERIOD_LABELS[rule['period']]}; usei a média de "
+                              f"7 dias do jogo ({round(game_avg)}).")
+        return None, None
+
     def _rule_now(self, rule: dict) -> bool:
         """A regra ainda vale? (a pessoa pode ter desligado ou mudado enquanto o ciclo andava)"""
         cfg = self.config()
@@ -228,6 +252,10 @@ class AutoSell:
             m = ((medias.get(str(iid)) or {}).get(moeda) or {}).get("media")
             avg = float(m) if isinstance(m, (int, float)) and m > 0 else None
             lowest = min(others) if others else None
+            if r["strategy"] in PERCENT_STRATEGIES:
+                avg, note = self._period_average(r, name, avg)
+                if note:
+                    self._log(note)
             price = price_for(r, lowest=lowest, avg=avg)
             if price is None:
                 self._log(f"{name}: sem preço seguro (sem dados ou abaixo do piso de {r['minPrice']}); não anunciei.")

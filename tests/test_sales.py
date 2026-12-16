@@ -1,5 +1,6 @@
 """Perfis de venda e o catálogo de itens da aba Venda Automática."""
 import json
+import time
 
 from market_sell import normalize_rule, price_for
 from test_actions_api import H, env  # noqa: F401  (fixture: 1 conta online com FakeWS, sem rede)
@@ -20,18 +21,19 @@ def apply(c, acc_id, pid):
 
 
 # ------------------------------------------------------------ preço "% do mercado"
-def test_percent_of_market_prices_from_the_cheapest_listing():
-    assert price_for(normalize_rule({**STONE, "value": 100}), lowest=1000, avg=5000) == 1000
-    assert price_for(normalize_rule({**STONE, "value": 95}), lowest=1000, avg=5000) == 950
+def test_percent_of_market_prices_from_the_period_average_not_the_cheapest_listing():
+    # `avg` já chega como a média do período escolhido; o menor anúncio (aqui 1000) não entra na conta
+    assert price_for(normalize_rule({**STONE, "value": 100}), lowest=1000, avg=5000) == 5000
+    assert price_for(normalize_rule({**STONE, "value": 95}), lowest=2, avg=5000) == 4750
 
 
-def test_percent_of_market_falls_back_to_the_average_when_nobody_is_selling():
+def test_percent_of_market_needs_an_average_and_never_follows_the_lowest_listing():
     assert price_for(normalize_rule(STONE), lowest=None, avg=1000) == 990
-    assert price_for(normalize_rule(STONE), lowest=None, avg=None) is None
+    assert price_for(normalize_rule(STONE), lowest=2, avg=None) is None
 
 
 def test_percent_of_market_respects_the_minimum_price():
-    assert price_for(normalize_rule({**STONE, "minPrice": 995}), lowest=1000, avg=None) is None
+    assert price_for(normalize_rule({**STONE, "minPrice": 995}), lowest=None, avg=1000) is None
 
 
 # ------------------------------------------------------------ perfis de venda
@@ -152,6 +154,23 @@ def test_catalog_brings_live_prices_and_what_my_accounts_are_selling(env):  # no
     items = {i["id"]: i for i in c.get("/api/sales/catalog", headers=H).json()["items"]}
     assert items[209]["minGold"] == 1400 and items[209]["minOrb"] == 2 and items[209]["listed"] == 5
     assert items[209]["gold"] == 1500
+
+
+def test_catalog_brings_the_average_of_each_period(env):  # noqa: F811
+    c, conn, _, store = env
+    conn.market = Market()
+    now = int(time.time() * 1000)
+    hour = 3_600_000
+    row = lambda i, ago_h, price: (i, now - ago_h * hour, "item", "gold", float(price), 1, "Sun Stone", None, 0, None, None, None)  # noqa: E731
+    store.add_sales([row(i, i, 1000) for i in range(1, 7)] + [row(10 + i, 30 + i, 800) for i in range(4)] + [row(99, 2, 2)])
+    items = {i["id"]: i for i in c.get("/api/sales/catalog", headers=H).json()["items"]}
+    avgs = items[209]["avgs"]
+    assert set(avgs) == {"24h", "3d", "7d"}
+    assert avgs["24h"] == {"gold": 1000, "orb": None}            # a venda a 2 de ouro não entra na média
+    assert avgs["3d"]["gold"] == 920 and avgs["7d"]["gold"] == 920
+    assert items[209]["gold"] == 1500                            # a média de 7 dias do jogo segue ali, para o plano B
+    other = next(i for i in items.values() if i["name"] == "Fire Stone")
+    assert other["avgs"] == {p: {"gold": None, "orb": None} for p in ("24h", "3d", "7d")}     # sem vendas: sem média
 
 
 # ------------------------------------------------------------ chave geral do perfil

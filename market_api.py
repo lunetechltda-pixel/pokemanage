@@ -18,6 +18,7 @@ from auth import Auth
 import market_hub
 import market_stats
 import arbitrage
+from item_labels import is_retired
 from market import MarketError
 from market_hub import HubClient, HubError
 from market_service import MarketService, today_key
@@ -120,20 +121,40 @@ def register_market_routes(app: FastAPI, manager: "AccountManager", store: "Stor
         except MarketError as e:
             return fail(e)
 
-    # ---------------------------------------------------------------- arbitragem ouro → Gema
+    # ---------------------------------------------------------------- arbitragem sob demanda (ouro → ouro)
     @app.get("/api/market/arbitrage")
     async def arbitrage_view(request: Request, tok: str | None = Query(None, alias="token"), force: bool = False):
-        """Ranking do menor custo por Gema, a configuração do bot e o registro do que ele fez."""
+        """A configuração do bot, as contas, o catálogo para escolher o item, a taxa da loja vista nas vendas e o registro."""
         if (r := guard(request, tok)):
             return r
         try:
             ov = await svc.overview(force)
         except MarketError as e:
             return fail(e)
-        rows = arbitrage.rank(ov.get("items") or [])
+        catalog = sorted(({"id": i["id"], "name": i.get("name"), "icon": i.get("icon"), "minGold": i.get("minGold")}
+                          for i in ov.get("items") or [] if not is_retired(i.get("name"))),
+                         key=lambda i: str(i["name"]).lower())
         accounts = [{"id": c.acc.index, "nick": c.acc.nick, "gold": int(c.estado.get("gold") or 0),
                      "online": bool(getattr(c, "can_send", False))} for c in manager.connections()]
-        return {"ts": ov.get("ts"), "rows": rows, "accounts": accounts, **manager.arbitrage.card_view()}
+        return {"ts": ov.get("ts"), "catalog": catalog, "accounts": accounts,
+                "detectedFee": await manager.arbitrage.detected_fee(), **manager.arbitrage.card_view()}
+
+    @app.get("/api/market/arbitrage/quote")
+    async def arbitrage_quote(request: Request, itemId: int = Query(ge=1), period: str = "7d",
+                              tok: str | None = Query(None, alias="token")):
+        """Os menores preços RETIDO e DISPONÍVEL de um item (em ouro) e o preço justo do período escolhido."""
+        if (r := guard(request, tok)):
+            return r
+        if period not in arbitrage.PERIODS:
+            return JSONResponse({"error": "Escolha 24 horas, 3 dias ou 7 dias."}, status_code=400)
+        online = [c for c in manager.connections() if getattr(c, "can_send", False)]
+        try:
+            res = await svc.item_listings(itemId, "gold")
+        except MarketError as e:
+            return fail(e)
+        nick = online[0].acc.nick if online else ""
+        quote = arbitrage.split_listings(res.get("listings") or [], nick, res.get("now") or float("inf"))
+        return {"itemId": itemId, "period": period, **quote, "avg": manager.arbitrage.period_average(itemId, period)}
 
     @app.put("/api/market/arbitrage")
     async def arbitrage_save(body: dict, request: Request, tok: str | None = Query(None, alias="token")):

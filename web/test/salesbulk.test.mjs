@@ -24,12 +24,19 @@ test("marcar/desmarcar todos vale só para o que está na lista", () => {
 test("aplicar em massa: moeda, 100% do mercado e guardar, e liga os itens marcados", () => {
   const rules = { 2: { itemId: 2, strategy: "market_pct", value: 90, reserve: 3, minPrice: 7, moeda: "orb" } };
   const r = applyBulk(rules, ITEMS, new Set([1, 2]), { moeda: "gold", kind: "percent", value: 100, reserve: 4 });
-  assert.deepEqual(r[1], { itemId: 1, strategy: "market_pct", value: 100, reserve: 4, minPrice: 0, moeda: "gold" });
+  assert.deepEqual(r[1], { itemId: 1, strategy: "market_pct", value: 100, reserve: 4, minPrice: 0, moeda: "gold", period: "7d" });
   assert.equal(r[2].moeda, "gold");
   assert.equal(r[2].value, 100);
   assert.equal(r[2].minPrice, 7);                   // o que não é da edição em massa fica como está
   assert.equal(r[3], undefined);                    // não marcado: não muda
   assert.ok(rules[2].moeda === "orb");              // não altera o original
+});
+
+test("em massa, o período da média vai para todos os marcados (e o preço fixo não leva período)", () => {
+  const r = applyBulk({}, ITEMS, new Set([1, 2]), { moeda: "gold", kind: "percent", value: 95, reserve: 0, period: "24h" });
+  assert.deepEqual([r[1].period, r[2].period], ["24h", "24h"]);
+  const fixed = applyBulk({}, ITEMS, new Set([1]), { moeda: "gold", kind: "fixed", value: 2500, reserve: 0, period: "24h" });
+  assert.equal("period" in fixed[1], false);
 });
 
 test("% customizada usa o número dado", () => {

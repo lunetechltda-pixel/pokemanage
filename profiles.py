@@ -219,7 +219,7 @@ def summary(data: dict) -> str:
     if _hunt_mode_on(data):
         hunt = data["huntMode"]
         bestiary = f"Bestiário {hunt.get('bestiaryMin') or 25000:,}–{hunt.get('bestiaryMax') or 30000:,}".replace(",", ".")
-        parts.append({"xp": "modo XP", "gold": "modo Ouro", "outland": "modo Gemas", "pokedex": "completar Pokédex",
+        parts.append({"xp": "modo XP", "gold": "modo Ouro", "kills": "modo mais abates/min", "outland": "modo Gemas", "pokedex": "completar Pokédex",
                       "bestiary": bestiary,
                       "species": f"procura {hunt.get('species')}", "drop": f"drop {hunt.get('drop')}"}[hunt["mode"]])
     elif data.get("hunt"):

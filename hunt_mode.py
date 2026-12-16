@@ -2,6 +2,7 @@
 
   xp       fica sempre na hunt liberada que dá mais XP/h para o Pokémon equipado;
   gold     na que dá mais ouro por hora;
+  kills    na que o Pokémon equipado mais abate por minuto (mais rolagens de drop e de Gemas, ideal em Outland);
   outland  só caça em Outland, na área com o melhor rendimento combinado de XP, ouro e valor dos drops;
   species  onde a espécie escolhida (`species`) aparece mais vezes por hora;
   drop     onde o item escolhido (`drop`, pelo nome no loot do jogo) cai mais vezes por hora;
@@ -34,14 +35,14 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("hunt_mode")
 
-MODES = ("off", "xp", "gold", "outland", "species", "drop", "pokedex", "bestiary")
-MODE_NAMES = {"off": "desligado", "xp": "XP", "gold": "Ouro", "outland": "Gemas/Outland",
+MODES = ("off", "xp", "gold", "kills", "outland", "species", "drop", "pokedex", "bestiary")
+MODE_NAMES = {"off": "desligado", "xp": "XP", "gold": "Ouro", "kills": "Mais abates por minuto", "outland": "Gemas/Outland",
               "species": "Pokémon específico", "drop": "Drop específico",
               "pokedex": "Completar Pokédex", "bestiary": "Bestiário"}
-STATUS_MODE = {"xp": "Subir XP", "gold": "Farmar Ouro", "outland": "Farmar Gemas (Outland)",
+STATUS_MODE = {"xp": "Subir XP", "gold": "Farmar Ouro", "kills": "Mais abates por minuto", "outland": "Farmar Gemas (Outland)",
                "species": "Pokémon específico", "drop": "Drop específico",
                "pokedex": "Completar Pokédex", "bestiary": "Bestiário"}
-STATUS_REASON = {"xp": "Maior XP/h", "gold": "Maior ouro/h", "outland": "Farm de Gemas",
+STATUS_REASON = {"xp": "Maior XP/h", "gold": "Maior ouro/h", "kills": "Mais abates/min", "outland": "Farm de Gemas",
                  "species": "Pokémon específico", "drop": "Drop específico",
                  "pokedex": "Completar Pokédex", "bestiary": "Bestiário"}
 MIN_GAIN = 0.10             # só troca se a outra render pelo menos 10% a mais
@@ -80,6 +81,12 @@ def clean_regions(raw) -> list[str]:
 
 def _num(v) -> float:
     return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0.0
+
+
+def per_minute(kills_per_hour: float) -> str:
+    """Abates por hora em abates por minuto, no texto do painel (20 ou 7,5)."""
+    v = kills_per_hour / 60
+    return str(round(v)) if abs(v - round(v)) < 0.05 else f"{v:.1f}".replace(".", ",")
 
 
 def drop_value_per_kill(hunt: dict, species: dict, prices: dict[str, float]) -> float:
@@ -259,6 +266,8 @@ class HuntMode:
             rate = f" ({round(got['xp']):,} xp/h)".replace(",", ".")
         elif mode == "gold" and got.get("gold", 0) > 0:
             rate = f" ({round(got['gold']):,} ouro/h)".replace(",", ".")
+        elif mode == "kills" and got.get("kph", 0) > 0:
+            rate = f" ({per_minute(got['kph'])} abates/min)"
         text = (f"Caçando {now_name} — Modo: {STATUS_MODE[mode]}{rate}" if now_name
                 else f"Aguardando entrar numa hunt — Modo: {STATUS_MODE[mode]}")
         return {"text": text, "transition": False, "mode": mode, "target": current}
@@ -321,6 +330,9 @@ class HuntMode:
         if mode in ("xp", "gold"):
             field = "xpPokemonH" if mode == "xp" else "ouroH"
             return {l["slug"]: _num(l.get(field)) for l, _ in rows}
+        if mode == "kills":
+            # `kph` já cruza o tempo de abate do Pokémon equipado com a taxa de aparição de cada hunt (simulador do painel)
+            return {l["slug"]: _num(l.get("kph")) for l, _ in rows}
         if mode == "species":
             wanted = cfg["species"].casefold()
             return {l["slug"]: _num(l.get("kph")) * species_share(h, wanted) for l, h in rows}
@@ -367,7 +379,8 @@ class HuntMode:
             if cfg["regions"] and region_of_hunt(h) not in cfg["regions"]:
                 continue                    # território que o usuário não quer considerar
             rows.append((l, h))
-        self.rates = {l["slug"]: {"xp": _num(l.get("xpPokemonH")), "gold": _num(l.get("ouroH"))} for l in lines}
+        self.rates = {l["slug"]: {"xp": _num(l.get("xpPokemonH")), "gold": _num(l.get("ouroH")), "kph": _num(l.get("kph"))}
+                      for l in lines}
         scores = await self._scores(cfg, rows) if rows else {}
         # O cálculo espera a rede (catálogo, preços). Se o modo mudou nesse intervalo, esta decisão é do modo antigo: descarta.
         self.refresh()
@@ -404,7 +417,7 @@ class HuntMode:
         self.conn.queue_hunt(best)
         self.pending_switch = False
         self._switched_at, self._asked = now, (best, now)
-        unit = {"xp": "XP/h", "gold": "ouro/h"}.get(mode, "de rendimento")
+        unit = {"xp": "XP/h", "gold": "ouro/h", "kills": "abates/min"}.get(mode, "de rendimento")
         why = f" (+{round(gain * 100)}% {unit})" if gain is not None else ""
         self._log(f"Modo {MODE_NAMES[mode]}: indo para {hunts[best].get('nome') or best}{why}.")
         return self._result("switch", best)

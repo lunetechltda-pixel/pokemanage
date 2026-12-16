@@ -275,3 +275,41 @@ def test_the_regions_are_saved_cleaned_and_validated():
     assert hm.config()["regions"] == []
     hm.configure(mode="gold")                                          # não mexer nas regiões ao trocar só o modo
     assert hm.config()["regions"] == []
+
+
+# ------------------------------------------------------------ mais abates por minuto
+def test_kills_mode_goes_to_the_hunt_with_the_most_kills_per_minute_whatever_the_xp_and_gold():
+    hm, conn, _, _ = make(Conn(current="dragonite"), mode="kills")
+    consider(hm, [line("dragonite", 90_000, gold=9_000, kph=300), line("rattata", 10, gold=10, kph=1_200)])
+    assert conn.queued == ["rattata"]
+
+
+def test_kills_mode_in_outland_skips_other_territories_and_hunts_that_kill_the_team():
+    hm, conn, _, _ = make(mode="kills", regions=["outland"], max_deaths=1)
+    consider(hm, [line("rattata", 10, kph=5_000), line("out-comum", 10, kph=900, deaths=6), line("out-rara", 10, kph=400)])
+    assert conn.queued == ["out-rara"]                 # a mais rápida de Outland arrisca demais; Kanto nem entra
+
+
+def test_kills_mode_waits_for_a_real_gain_before_leaving_the_current_hunt():
+    hm, conn, _, _ = make(mode="kills")
+    hm.pending_switch = False
+    consider(hm, [line("rattata", 10, kph=1_000), line("dragonite", 10, kph=1_050)])
+    assert conn.queued == []                           # 5% a mais não paga a troca
+
+
+def test_kills_mode_status_tells_the_kills_per_minute():
+    hm, conn, _, _ = make(mode="kills")
+    hm.pending_switch = False
+    consider(hm, [line("rattata", 10, kph=1_200)])
+    status = hm.status()
+    assert "Mais abates por minuto" in status["text"] and "20 abates/min" in status["text"]
+    consider(hm, [line("rattata", 10, kph=450)])
+    assert "7,5 abates/min" in hm.status()["text"]
+
+
+def test_kills_mode_has_a_name_and_a_profile_summary():
+    from hunt_mode import MODE_NAMES
+    from profiles import summary
+
+    assert MODE_NAMES["kills"] == "Mais abates por minuto"
+    assert "abates" in summary({"huntMode": {"mode": "kills"}})

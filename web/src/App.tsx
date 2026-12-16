@@ -48,7 +48,7 @@ const MODES: { id: CardMode; label: string }[] = [
   { id: "sessao", label: "Sessão" },
 ];
 
-const TITLES: Record<Tab, string> = { dashboard: "Dashboard", automacao: "Automação", prey: "Prey", arbitragem: "Arbitragem (Ouro → Gema)", mapa: "Mapa", inventario: "Inventário", config: "Configurações", chat: "Chat" };
+const TITLES: Record<Tab, string> = { dashboard: "Dashboard", automacao: "Automação", prey: "Prey", arbitragem: "Arbitragem (Ouro → Ouro)", mapa: "Mapa", inventario: "Inventário", config: "Configurações", chat: "Chat" };
 /** Endereços das abas que mudaram de lugar. */
 const OLD_LINKS: Record<string, string> = { perfis: "automacao", vendas: "automacao", rotas: "automacao", mercado: "automacao", passe: "automacao", pvp: "automacao", boss: "automacao" };
 const readTab = (): Tab => {

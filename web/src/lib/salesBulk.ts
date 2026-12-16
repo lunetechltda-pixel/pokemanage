@@ -1,4 +1,17 @@
-import type { CatalogItem, Currency, SaleRule } from "@/lib/sales";
+import type { CatalogItem, Currency, PeriodId, SaleRule } from "@/lib/sales";
+
+/** Os períodos da média de mercado, na ordem em que aparecem. */
+export const PERIODS: readonly { id: PeriodId; label: string }[] = [
+  { id: "24h", label: "Últimas 24 horas" },
+  { id: "3d", label: "Últimos 3 dias" },
+  { id: "7d", label: "Últimos 7 dias (1 semana)" },
+];
+export const DEFAULT_PERIOD: PeriodId = "7d";
+
+/** Média de venda do item no período; com poucas vendas, a média de 7 dias do jogo (como o motor faz). */
+export function periodAverage(item: CatalogItem, moeda: Currency, period: PeriodId): number | null {
+  return item.avgs?.[period]?.[moeda] ?? (moeda === "gold" ? item.gold : item.orb);
+}
 
 /** As três abas da lista do Mercado & Vendas. */
 export const TABS = [
@@ -35,24 +48,26 @@ export function referencePrice(lowest: number | null, avg: number | null): numbe
   return Math.round(Math.max(lowest, avg));
 }
 
-export function marketOf(item: CatalogItem, moeda: Currency): { lowest: number | null; avg: number | null } {
-  return moeda === "gold" ? { lowest: item.minGold, avg: item.gold } : { lowest: item.minOrb, avg: item.orb };
+export function marketOf(item: CatalogItem, moeda: Currency, rule?: SaleRule): { lowest: number | null; avg: number | null } {
+  const lowest = moeda === "gold" ? item.minGold : item.minOrb;
+  // Regra em %: a base é a média do período escolhido. As outras olham a média de 7 dias do jogo.
+  const percent = rule && (rule.strategy === "market_pct" || rule.strategy === "avg_pct");
+  return { lowest, avg: percent ? periodAverage(item, moeda, rule.period ?? DEFAULT_PERIOD) : moeda === "gold" ? item.gold : item.orb };
 }
 
 /** Preço por unidade que a regra anunciaria agora, ou null quando não dá para saber. */
 export function plannedPrice(rule: SaleRule, item: CatalogItem): number | null {
-  const { lowest, avg } = marketOf(item, rule.moeda);
+  const { lowest, avg } = marketOf(item, rule.moeda, rule);
   if (rule.strategy === "fixed") return rule.value;
   if (rule.strategy === "undercut") return lowest ? lowest - rule.value : null;
-  const base = rule.strategy === "market_pct" ? lowest || avg : avg;
-  return base ? Math.round((base * rule.value) / 100) : null;
+  return avg ? Math.round((avg * rule.value) / 100) : null;       // o menor anúncio nunca entra: pode ser uma isca
 }
 
 /** Venda que precisa de confirmação (abaixo de 70% do mercado, ou preço fixo sem mercado para conferir); null se está tudo bem. */
 export function lossOf(rule: SaleRule, item: CatalogItem): { price: number; ref: number | null } | null {
   const price = plannedPrice(rule, item);
   if (price == null || price < 1 || price < rule.minPrice) return null; // o motor nem anuncia
-  const { lowest, avg } = marketOf(item, rule.moeda);
+  const { lowest, avg } = marketOf(item, rule.moeda, rule);
   const ref = referencePrice(lowest, avg);
   if (ref != null && price >= ref * GUARD_RATIO) return null;
   if (ref == null && rule.strategy !== "fixed") return null;
@@ -93,6 +108,8 @@ export interface BulkSettings {
   /** % do mercado (barra + "+%") ou preço por unidade (para "Preço fixo"; 0 = a média de cada item). */
   value: number;
   reserve: number;
+  /** Período da média, para a porcentagem (o preço fixo não usa). */
+  period?: PeriodId;
 }
 
 /** Aplica a moeda, a regra de preço e o "guardar" a todos os itens marcados (ligando-os). Não altera o original. */
@@ -104,7 +121,7 @@ export function applyBulk(rules: Readonly<Record<number, SaleRule>>, items: read
     const avg = s.moeda === "gold" ? item.gold : item.orb;
     const price =
       s.kind === "percent"
-          ? { strategy: "market_pct" as const, value: Math.max(1, Math.min(MAX_PERCENT, Math.round(s.value) || 100)) }
+          ? { strategy: "market_pct" as const, value: Math.max(1, Math.min(MAX_PERCENT, Math.round(s.value) || 100)), period: s.period ?? DEFAULT_PERIOD }
           : { strategy: "fixed" as const, value: Math.max(1, Math.round(s.value > 0 ? s.value : (avg ?? 1))) };
     out[item.id] = { itemId: item.id, minPrice: prev?.minPrice ?? 0, ...price, reserve: Math.max(0, Math.round(s.reserve)), moeda: s.moeda };
   }

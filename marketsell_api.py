@@ -21,6 +21,7 @@ class RuleIn(BaseModel):
     reserve: int = 0
     minPrice: int = 0
     moeda: str = "gold"
+    period: str | None = None          # janela da média das regras em %: 24h | 3d | 7d
     confirmed: dict | None = None      # venda abaixo de 70% do mercado que a pessoa já confirmou
 
 
