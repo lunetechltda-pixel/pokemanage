@@ -25,6 +25,7 @@ import time
 from collections import deque
 from typing import TYPE_CHECKING, Callable
 
+import holdings
 from game_data import item_name
 from market_stats import REFERENCE_PERIODS, robust_average
 from tasks import dropped
@@ -238,7 +239,7 @@ class AutoSell:
                 self._alerts.pop(iid, None)
             self._seen[iid] = r
             stock = int((self.conn.estado.get("items") or {}).get(str(iid), 0) or 0)
-            qty = stock - r["reserve"]
+            qty = stock - max(r["reserve"], holdings.activity_keep(self.conn, iid))   # e o que o Boss/Raid mandou guardar
             if qty < 1 or self.clock() - self._last.get(iid, -COOLDOWN_S) < COOLDOWN_S:
                 continue
             name = item_name(iid)
@@ -276,7 +277,7 @@ class AutoSell:
             self._last[iid] = self.clock()
             slots -= 1
             listed += 1
-            self._log(f"Anunciei {qty}× {name} a {price} {CURRENCIES[moeda]} cada (reserva {r['reserve']}).")
+            self._log(f"Anunciei {qty}× {name} a {price} {CURRENCIES[moeda]} cada (reserva {max(r['reserve'], holdings.activity_keep(self.conn, iid))}).")
             await asyncio.sleep(self.pause_s)
         return listed
 

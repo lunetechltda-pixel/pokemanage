@@ -407,6 +407,12 @@ function installMockApi(accs: AccountSnapshot[]) {
       if (acc) acc.browserOpen = game[2] === "open";
       return json({ ok: true, closed: true });
     }
+    if (path === "/api/item-holdings") {
+      const row = (id: number, nick: string, inventory: number, listed: number, guarded: number) => ({ id, nick, online: true, inventory, listed, listedKnown: true, total: inventory + listed, guarded, saleReserve: guarded, activityKeep: 0 });
+      const accounts = [row(1, "Treinador1", 2, 6, 2), row(2, "Treinador2", 5, 0, 3)];
+      const sum = (k: "inventory" | "listed" | "total" | "guarded") => accounts.reduce((s, a) => s + a[k], 0);
+      return json({ item: { id: 70000, name: "Bronze Boss Token" }, accounts, totals: { inventory: sum("inventory"), listed: sum("listed"), total: sum("total"), guarded: sum("guarded") } });
+    }
     if (path === "/api/item-log") {
       const now = Math.floor(Date.now() / 1000);
       const labels = { drop: "Dropou de abate", anunciado: "Anunciado no Market", vendido: "Vendido", retornou: "Voltou da loja (não vendeu)", comprado: "Comprado no Market", outro: "Entrou sem abate" };
@@ -421,8 +427,8 @@ function installMockApi(accs: AccountSnapshot[]) {
         row(1, 20000, "drop", 1, "Fragmento de Chave", "dropou de um abate"),
       ] });
     }
-    if (path === "/api/core") return json({ version: "6.10.1", supported: true, pending: location.search.includes("update") ? ["demo.zip"] : [], restartNeeded: false, ui: "demo", newVersion: location.search.includes("update") ? "4.1.0" : null });
-    if (path === "/api/core/update") return json({ applied: [], version: "6.10.1", restarting: false, message: "Tela recarregada. As contas continuam conectadas." });
+    if (path === "/api/core") return json({ version: "6.10.2", supported: true, pending: location.search.includes("update") ? ["demo.zip"] : [], restartNeeded: false, ui: "demo", newVersion: location.search.includes("update") ? "4.1.0" : null });
+    if (path === "/api/core/update") return json({ applied: [], version: "6.10.2", restarting: false, message: "Tela recarregada. As contas continuam conectadas." });
     if (path === "/api/logs") {
       const ev = (s: number, nick: string, account: string, source: string, text: string) => ({ ts: Date.now() - s * 1000, nick, account, source, text });
       const a = accs[0], b = accs[1] ?? accs[0];

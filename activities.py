@@ -97,6 +97,13 @@ class Activities:
             return True
         return next_run["state"] == "pendente" and self.clock() - (next_run["at"] or 0) / 1000 < TOWER_GRACE_S
 
+    def keep_for(self, item_id: int) -> int:
+        """Quantas unidades de `item_id` o Boss e o Raid precisam que fiquem na mochila (só o Boss Token)."""
+        if item_id != TOKEN_ID:
+            return 0
+        boss = self.config()["boss"]
+        return (boss["keepTokens"] if boss["on"] else 0) + self._raid_reserve()
+
     def _raid_reserve(self) -> int:
         tower = getattr(self.conn, "towerraid", None)
         cfg = tower.config() if tower is not None else {}

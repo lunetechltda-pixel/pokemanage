@@ -73,6 +73,8 @@ class MarketClient:
         self._clock: deque[tuple[float, int]] = deque(maxlen=400)   # (quando, servidorAgora - relógio local)
         self.events: list = []                 # callbacks(ev) para eventos de mercado (marketVendido etc.)
         self.on_listing = None                 # callback(item_id, qtd, preco, moeda): o bot anunciou um item (histórico)
+        self.listings: list[dict] | None = None   # anúncios abertos da última consulta `meus` (None = nunca consultou)
+        self.listings_at = 0.0
 
     # ------------------------------------------------------------ ciclo
     def bind(self, ws) -> None:
@@ -301,7 +303,25 @@ class MarketClient:
         return await self.request({"t": "market.anuncio", "id": lid}, _match_aba("anuncio", id=lid))
 
     async def meus(self) -> dict:
-        return await self.request({"t": "market.meus"}, _match_aba("meus"))
+        res = await self.request({"t": "market.meus"}, _match_aba("meus"))
+        lines = res.get("linhas") if isinstance(res, dict) else None
+        if isinstance(lines, list):
+            self.listings = [r for r in lines if isinstance(r, dict)]
+            self.listings_at = time.time()
+        return res
+
+    def listed_qty(self, item_id: int) -> int | None:
+        """Unidades deste item anunciadas agora (pela última consulta). None se ainda não consultou."""
+        if self.listings is None:
+            return None
+        total = 0
+        for r in self.listings:
+            if r.get("tipo") != "pokemon" and r.get("itemId") == item_id:
+                try:
+                    total += max(0, int(r.get("qtd") or 0))
+                except (TypeError, ValueError):
+                    pass
+        return total
 
     async def orbs_painel(self) -> dict:
         """Carteira de Gemas (saldo, preços, saques, extrato). SOMENTE LEITURA."""

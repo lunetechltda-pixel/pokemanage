@@ -25,6 +25,7 @@ import re
 import market_stats
 from game_data import ITEM_NAMES, item_meta
 from item_labels import display_name, is_retired, is_zmove_item, item_icon_path, item_name
+import holdings
 from item_log import sale_qty
 from market import MarketError
 from notify import BLUE, GOLD, GREEN
@@ -739,7 +740,8 @@ class MarketService:
                 self.notifier.send(f"💸 Mais {len(new) - 5} vendas em {c.acc.nick}", "Veja em Mercado → Vendas.", GOLD)
 
     async def item_sales_sync(self) -> None:
-        """Passa para o histórico de itens de cada conta as vendas novas do extrato (quando e quanto vendeu)."""
+        """Passa para o histórico de itens de cada conta as vendas novas do extrato (quando e quanto vendeu) e
+        confere os anúncios abertos (para o total real de Boss Tokens: mochila + anunciados)."""
         now = time.time()
         if now - self._item_sales_at < ITEM_SALES_CHECK_S:
             return
@@ -750,6 +752,11 @@ class MarketService:
                 continue
             key = f"itemsale_seen_{c.acc.index}"
             seen = int(self.store.get_setting(key) or 0)
+            try:
+                await c.market.meus()          # guarda os anúncios abertos (listed_qty)
+                holdings.log_if_changed(c, holdings.BOSS_TOKEN_ID, "Boss Token")
+            except MarketError:
+                pass
             try:
                 res = await c.market.historico("vendas", 0, {})
             except MarketError:

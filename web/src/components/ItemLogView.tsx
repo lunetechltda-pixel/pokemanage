@@ -2,6 +2,7 @@
 import { RefreshCw } from "lucide-react";
 import { useMemo, useState } from "react";
 import { KIND_STYLE, filterEntries, stamp, useItemLog, type ItemLogFilter, type ItemLogKind } from "@/lib/itemLog";
+import { listedText, pickHolding, useHoldings } from "@/lib/holdings";
 
 const FILTERS: { id: ItemLogFilter; label: string }[] = [
   { id: "all", label: "Tudo" },
@@ -13,6 +14,41 @@ const FILTERS: { id: ItemLogFilter; label: string }[] = [
   { id: "outro", label: "Sem abate" },
 ];
 
+/** Boss Tokens da conta: total real = mochila + anunciados, e quantos dos anunciados a automação mantém guardados. */
+function TokenTotals({ account }: { account: string }) {
+  const { data, error } = useHoldings();
+  if (!data) return error ? <p className="card p-3 text-xs text-poke-red">Não consegui somar os Boss Tokens: {error}</p> : null;
+  const h = pickHolding(data, account);
+  const cell = (label: string, value: string, hint?: string, tone = "") => (
+    <div className="min-w-0 rounded-xl border border-line bg-tile px-3 py-2">
+      <div className="truncate text-[11px] text-mute">{label}</div>
+      <div className={`tnum text-lg font-semibold leading-tight ${tone}`}>{value}</div>
+      {hint && <div className="truncate text-[11px] text-mute" title={hint}>{hint}</div>}
+    </div>
+  );
+  return (
+    <section aria-label={`Total de ${data.item.name}`} className="space-y-1.5">
+      <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+        {cell(`${data.item.name}: total na conta`, h.total.toLocaleString("pt-BR"), "no inventário + anunciados", "text-poke-gold")}
+        {cell("No inventário", h.inventory.toLocaleString("pt-BR"), "na mochila agora")}
+        {cell("Anunciados", h.known ? h.listed.toLocaleString("pt-BR") : "—", listedText(h.listed, h.guarded, h.known))}
+      </div>
+      {account === "all" && data.accounts.length > 1 && (
+        <ul className="grid grid-cols-1 gap-1 text-xs text-mute sm:grid-cols-2">
+          {data.accounts.map((a) => (
+            <li key={a.id} className="flex min-w-0 items-baseline justify-between gap-2 rounded-lg border border-line px-2.5 py-1" title={`${a.inventory} no inventário + ${a.listed} anunciados`}>
+              <span className="truncate">{a.nick}</span>
+              <span className="tnum shrink-0 text-fg">
+                <b>{a.total.toLocaleString("pt-BR")}</b> <span className="text-mute">= {a.inventory} + {listedText(a.listed, a.guarded, a.listedKnown)}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 export function ItemLogView({ account }: { account: string }) {
   const { data, error, refresh } = useItemLog(account);
   const [kind, setKind] = useState<ItemLogFilter>("all");
@@ -23,6 +59,7 @@ export function ItemLogView({ account }: { account: string }) {
 
   return (
     <section className="space-y-3" aria-label="Histórico de itens">
+      <TokenTotals account={account} />
       <div className="flex flex-wrap items-center gap-2">
         <div role="tablist" aria-label="Tipo de movimento" className="flex flex-wrap gap-1.5">
           {FILTERS.map((f) => (

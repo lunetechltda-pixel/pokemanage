@@ -70,11 +70,11 @@ const prettySlug = (s?: string | null) =>
 /** Contador arredondado da aba Sessão: ícone, rótulo e número. */
 function Counter({ icon, label, children }: { icon: React.ReactNode; label: string; children: React.ReactNode }) {
   return (
-    <div className="flex min-w-0 items-center gap-2.5 rounded-full border border-line bg-tile py-1.5 pl-1.5 pr-4">
-      <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#e6edec]/[0.08] text-poke-gold">{icon}</span>
+    <div className="flex min-w-0 items-center gap-2 rounded-full border border-line bg-tile py-1 pl-1 pr-3">
+      <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-full bg-[#e6edec]/[0.08] text-poke-gold">{icon}</span>
       <span className="min-w-0">
-        <span className="block truncate text-[11px] leading-tight text-mute">{label}</span>
-        <span className="tnum block text-lg font-semibold leading-tight"><Fit>{children}</Fit></span>
+        <span className="block truncate text-[10px] leading-tight text-mute">{label}</span>
+        <span className="tnum block text-base font-semibold leading-tight"><Fit>{children}</Fit></span>
       </span>
     </div>
   );
@@ -195,7 +195,7 @@ function Big({ label, children, className = "" }: { label: string; children: Rea
   return (
     <div className="min-w-0">
       <div className="text-xs text-mute">{label}</div>
-      <div className={`tnum mt-1 h-7 text-2xl font-medium leading-none sm:text-[28px] ${className}`}><Fit>{children}</Fit></div>
+      <div className={`tnum mt-1 h-6 text-xl font-medium leading-none sm:text-2xl ${className}`}><Fit>{children}</Fit></div>
     </div>
   );
 }
@@ -203,7 +203,7 @@ function Big({ label, children, className = "" }: { label: string; children: Rea
 /** Linha de rótulo e valor, separada por um fio. */
 function Line({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex min-w-0 items-baseline justify-between gap-3 border-b border-line py-2">
+    <div className="flex min-w-0 items-baseline justify-between gap-3 border-b border-line py-1.5">
       <dt className="shrink-0 text-sm text-mute">{label}</dt>
       <dd className="tnum min-w-0 flex-1 text-sm"><Fit align="right">{children}</Fit></dd>
     </div>
@@ -246,8 +246,8 @@ function ResumoBody({ id, variant }: { id: string; variant: CardStyle }) {
   // ---------------------------------------------------------------- Padrão: dois números grandes e uma ficha
   if (variant === "padrao") {
     return (
-      <div className="space-y-3">
-        <div className="grid grid-cols-2 gap-4 py-1">
+      <div className="space-y-2">
+        <div className="grid grid-cols-2 gap-4 py-0.5">
           <Big label={xpLabel}>{xpHour}</Big>
           <Big label={goldLabel}>{goldHour}</Big>
         </div>
@@ -328,12 +328,12 @@ function SessaoBody({ id }: { id: string }) {
   const outland = acc.session?.outland ?? null;
   const showShinies = !!sh && (outland !== true || sh.seen + sh.captured > 0);
   return (
-    <div className="space-y-2.5">
-      <div className="grid grid-cols-2 gap-1.5 sm:gap-2.5">
-        <Counter icon={<Clock className="size-5" />} label="Tempo da sessão">
+    <div className="space-y-2">
+      <div className="grid grid-cols-2 gap-1.5">
+        <Counter icon={<Clock className="size-4" />} label="Tempo da sessão">
           <SessionClock startedAt={acc.session?.startedAt} />
         </Counter>
-        <Counter icon={<Crosshair className="size-5" />} label="Abates nesta hunt">
+        <Counter icon={<Crosshair className="size-4" />} label="Abates nesta hunt">
           {acc.hunt ? <AnimatedNumber value={acc.hunt.kills} /> : "—"}
         </Counter>
         {showShinies && sh && (
@@ -347,9 +347,7 @@ function SessaoBody({ id }: { id: string }) {
           </>
         )}
       </div>
-      <div className="h-44 overflow-y-auto">
-        <DropGrid drops={acc.session?.drops ?? []} />
-      </div>
+      <DropGrid drops={acc.session?.drops ?? []} lead={<CaptureBadge acc={acc} tile />} />
     </div>
   );
 }
@@ -484,7 +482,7 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
       onPointerCancel={drop}
       onContextMenu={touchMode ? (e) => e.preventDefault() : undefined}
       style={color ? cardTint(color) : undefined}
-      className={`card min-w-0 ${compact ? "p-2.5 sm:p-3" : "p-3.5 sm:p-5"} ${drag?.canDrag ? "cursor-grab active:cursor-grabbing" : touchMode ? "select-none [-webkit-touch-callout:none]" : ""} ${lifted ? "ring-2 ring-poke-gold/70" : ""}`}
+      className={`card min-w-0 ${compact ? "p-2.5 sm:p-3" : "p-3 sm:p-4"} ${drag?.canDrag ? "cursor-grab active:cursor-grabbing" : touchMode ? "select-none [-webkit-touch-callout:none]" : ""} ${lifted ? "ring-2 ring-poke-gold/70" : ""}`}
     >
       {compact ? (
         <div className="flex items-center gap-2">
@@ -516,7 +514,7 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
         <div className="min-w-0 flex-1">
           {/* Primeira linha: nome e os botões do cartão. Mapa e navegador ficam embaixo, para o nome não ser cortado. */}
           <div className="flex items-center justify-between gap-2">
-            <h3 className="min-w-0 truncate text-xl font-medium leading-tight sm:text-2xl">
+            <h3 className="min-w-0 truncate text-lg font-medium leading-tight sm:text-xl">
               {acc.nick}
               {acc.vip && (
                 <span className="ml-2 rounded-full border border-edge/60 px-2 py-0.5 align-middle font-sans text-[10px] font-semibold leading-none text-poke-gold">VIP</span>
@@ -576,13 +574,13 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
         </Strip>
       </div>
 
-      <div className="mt-3 sm:mt-4">
+      <div className="mt-2.5 sm:mt-3">
         <div key={mode} className="screen-in">
           {mode === "resumo" ? <ResumoBody id={id} variant={cardStyle} /> : <SessaoBody id={id} />}
         </div>
       </div>
 
-      <footer className="mt-4 flex h-8 items-center justify-between gap-3 overflow-hidden whitespace-nowrap border-t border-line pt-3 text-xs text-mute">
+      <footer className="mt-3 flex h-7 items-center justify-between gap-3 overflow-hidden whitespace-nowrap border-t border-line pt-3 text-xs text-mute">
         <span className="flex min-w-0 items-center gap-1.5 truncate" title="Hunt em execução">
           {auto ? (
             <Compass className={`size-3.5 shrink-0 text-poke-gold ${auto.moving ? "animate-pulse" : ""}`} aria-hidden />
@@ -602,7 +600,7 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
         )}
       </footer>
 
-      <div className="mt-3">
+      <div className="mt-2">
         <AccountSelectors accId={acc.id} />
       </div>
       </>
