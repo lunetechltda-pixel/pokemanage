@@ -8,6 +8,7 @@ import { ItemSprite } from "@/components/Sprites";
 import { ConfirmDialog } from "@/components/ui";
 import { dismissLoss, lossKey } from "@/lib/lossDismissed";
 import { DEFAULT_PERIOD, FILTERS, PERIODS, TABS, applyBulk, joinPercent, lossOf, matchesFilter, percentParts, toggleAll, type BulkKind, type FilterId, type TabId } from "@/lib/salesBulk";
+import { draftChanged, sellable } from "@/lib/salesHolders";
 import { salesApi, useSaleProfiles, type Catalog, type CatalogItem, type PeriodId, type SaleProfile, type SaleRule } from "@/lib/sales";
 import { useAccountIds, useAccountsMap } from "@/lib/telemetry";
 import { everyWhileVisible } from "@/lib/visible";
@@ -70,9 +71,34 @@ function Prices({ item }: { item: CatalogItem }) {
       <span className="text-poke-yellow">{show(item.minGold, item.gold)} ouro</span>
       <span className="mx-2">|</span>
       <span className="text-edge">{show(item.minOrb, item.orb)} gemas</span>
-      <span className="ml-2">{item.stock > 0 ? `você tem ${num(item.stock)}` : "nenhum guardado"}</span>
+      <span className="ml-2">{item.stock > 0 ? `você tem ${num(item.stock)} somando as contas` : "nenhum guardado"}</span>
       {item.listed > 0 && <span className="ml-2 text-fg">{num(item.listed)} anunciados</span>}
     </p>
+  );
+}
+
+/** Conta por conta: o que tem na mochila, o que já está anunciado e, com a regra ligada, o que o bot vai anunciar. */
+function Holders({ item, reserve }: { item: CatalogItem; reserve: number | null }) {
+  const { rows, total } = sellable(item.accounts, reserve ?? 0);
+  if (rows.length === 0) return null;
+  return (
+    <div className="mt-0.5 space-y-0.5 text-xs text-mute" aria-label={`${item.name} por conta`}>
+      <ul className="flex flex-wrap gap-x-3 gap-y-0.5">
+        {rows.map((a) => (
+          <li key={a.id} className="tnum">
+            <b className="font-medium text-fg">{a.nick}</b>: {num(a.stock)} na mochila
+            {a.listed > 0 && <>, {num(a.listed)} anunciados</>}
+            {reserve != null && <span className={a.sell > 0 ? "text-poke-green" : ""}> → {a.sell > 0 ? `anuncia ${num(a.sell)}` : "guarda tudo"}</span>}
+          </li>
+        ))}
+      </ul>
+      {reserve != null && (
+        <p>
+          O guardar vale para <b className="text-fg">cada conta</b>, não para a soma: com {num(reserve)} guardados,{" "}
+          {total > 0 ? <>o bot anuncia <b className="text-fg">{num(total)}</b> agora.</> : "nenhuma conta tem o que anunciar agora."}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -82,7 +108,7 @@ const ItemRow = memo(function ItemRow({ item, rule, picked, onPick, onChange }: 
   const loss = rule ? lossOf(rule, item) : null;
   const kind = rule ? kindOf(rule) : null;
   return (
-    <li className={`border-b border-line px-3 py-2.5 last:border-b-0 ${loss ? "bg-poke-red/10" : rule ? "bg-edge/[0.06]" : ""}`} style={{ contentVisibility: "auto", containIntrinsicSize: rule ? "auto 116px" : "auto 64px" }}>
+    <li className={`border-b border-line px-3 py-2.5 last:border-b-0 ${loss ? "bg-poke-red/10" : rule ? "bg-edge/[0.06]" : ""}`} style={{ contentVisibility: "auto", containIntrinsicSize: rule ? "auto 150px" : "auto 80px" }}>
       <div className="flex items-center gap-x-2.5">
         <input type="checkbox" aria-label={`Marcar ${item.name}`} checked={picked} onChange={() => onPick(item.id)} className="size-4 shrink-0 accent-[#2EEBC8]" />
         <span className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-line bg-void">
@@ -91,6 +117,7 @@ const ItemRow = memo(function ItemRow({ item, rule, picked, onPick, onChange }: 
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold" title={item.name}>{item.name}</p>
           <Prices item={item} />
+          <Holders item={item} reserve={rule ? rule.reserve : null} />
         </div>
         <Switch label={`Vender ${item.name} automaticamente`} on={!!rule} onChange={(on) => onChange(item.id, on ? newRule(item) : null)} />
       </div>
@@ -282,6 +309,7 @@ export function SalesView() {
 
   if (!data || !draft) return <p className="card p-10 text-center text-mute">Carregando vendas…</p>;
   const activeCount = Object.keys(draft.rules).length;
+  const unsaved = draftChanged(data.profiles.find((p) => p.id === draft.id), draft);
   const users = draft.id == null ? [] : ids.filter((a) => data.active[a] === draft.id);
   const visibleIds = shown.map((i) => i.id);
   const pickedHere = visibleIds.filter((id) => picked.has(id)).length;
@@ -537,6 +565,7 @@ export function SalesView() {
           <p className="mr-auto text-sm text-mute">
             <span className="tnum text-fg">{activeCount}</span> {activeCount === 1 ? "item à venda" : "itens à venda"}
             {users.length > 0 && <> neste perfil, usado por {users.map((a) => accounts[a]?.nick ?? a).join(", ")}</>}
+            {unsaved && <b role="status" className="ml-2 text-poke-yellow">Mudanças ainda não salvas: o bot só usa o que for salvo.</b>}
           </p>
           <button type="button" className="btn-primary" disabled={busy} onClick={() => save([])}>
             {busy ? "Salvando…" : "Salvar perfil de venda"}

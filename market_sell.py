@@ -9,8 +9,9 @@ A média sai das vendas guardadas do servidor, sem as que fogem do padrão (um a
 preço); com poucas vendas no período, vale a média de 7 dias do próprio jogo. Menor anúncio não entra na conta.
 `moeda` é "gold" ou "orb" (Gemas): a regra olha os anúncios e a média daquela moeda e anuncia nela.
 `minPrice` é o piso, na mesma moeda: se o preço calculado ficar abaixo dele, NÃO anuncia (e avisa no log).
-Anuncia sem prazo (itens), uma regra por vez, com pausa. Depois de anunciar um item, espera 30 min
-antes de tentar o mesmo de novo, para não empilhar anúncios se o jogo recusar. Não reajusta anúncios antigos.
+Anuncia sem prazo (itens), uma regra por vez, com pausa. Depois de anunciar um item, espera 10 min
+antes de tentar o mesmo de novo: o que cair nesse meio-tempo junta num anúncio só (um anúncio por unidade gastaria
+os 20 espaços do Market) e, se o jogo recusar, o bot não insiste a cada ciclo. Não reajusta anúncios antigos.
 Trava de prejuízo: preço abaixo de 70% do preço de mercado (ou sem preço de mercado para conferir) não é
 anunciado; vira um alerta, e só anuncia depois de a pessoa confirmar no painel (`confirmed` na regra).
 
@@ -42,7 +43,7 @@ PERIODS = REFERENCE_PERIODS                  # "24h" | "3d" | "7d" -> dias
 PERIOD_LABELS = {"24h": "24 horas", "3d": "3 dias", "7d": "7 dias"}
 DEFAULT_PERIOD = "7d"
 CURRENCIES = {"gold": "ouro", "orb": "Gemas"}
-COOLDOWN_S = 30 * 60
+COOLDOWN_S = 10 * 60
 CHECK_S = 300.0
 MAX_LISTINGS = 20            # limite de anúncios do próprio jogo
 MAX_PERCENT = 1000

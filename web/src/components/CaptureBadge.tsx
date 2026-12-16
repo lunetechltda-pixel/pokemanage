@@ -58,7 +58,7 @@ export function CaptureBadge({ acc, compact = false }: { acc: AccountSnapshot; c
           </b>
         </button>
       ) : (
-        <div className="relative h-12 w-14 shrink-0">
+        <div className="relative h-10 w-12 shrink-0">
           <button
             type="button"
             aria-label={label}

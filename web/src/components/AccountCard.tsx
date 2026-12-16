@@ -92,7 +92,7 @@ function Pill({ icon, title, warn = false, children }: { icon?: React.ReactNode;
 
 /** Uma linha de altura fixa: o que não couber rola para o lado, sem empurrar o resto do cartão. */
 function Strip({ children }: { children?: React.ReactNode }) {
-  return <div className="flex h-6 min-w-0 items-center gap-2 overflow-x-auto overflow-y-hidden whitespace-nowrap [scrollbar-width:none] [&>*]:!mt-0 [&>*]:shrink-0 [&>div]:flex-nowrap">{children}</div>;
+  return <div className="flex h-5 min-w-0 items-center gap-2 overflow-x-auto overflow-y-hidden whitespace-nowrap [scrollbar-width:none] [&>*]:!mt-0 [&>*]:shrink-0 [&>div]:flex-nowrap">{children}</div>;
 }
 
 const n = (v: number) => v.toLocaleString("pt-BR");
@@ -167,10 +167,10 @@ function MapChip({ map }: { map?: MapInfo | null }) {
   const o = map.outland;
   return (
     <span
-      className={`inline-flex max-w-full shrink-0 items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-bold leading-none sm:text-sm ${o ? "border-[#2c5e5a] bg-[#1c2b2a] text-poke-gold" : "border-line bg-void text-fg"}`}
+      className={`inline-flex max-w-full shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-bold leading-none ${o ? "border-[#2c5e5a] bg-[#1c2b2a] text-poke-gold" : "border-line bg-void text-fg"}`}
       title={o ? `${map.label}: itens raros ×${o.mult}` : `Mapa: ${map.label}`}
     >
-      <MapPin className="size-3.5 shrink-0 sm:size-4" aria-hidden />
+      <MapPin className="size-3 shrink-0" aria-hidden />
       <span className="truncate">{map.label}</span>
       {o && <span className="tnum font-semibold opacity-80">×{String(o.mult).replace(".", ",")}</span>}
     </span>
@@ -194,8 +194,8 @@ function Stat({ icon, label, children }: { icon?: React.ReactNode; label: string
 function Big({ label, children, className = "" }: { label: string; children: React.ReactNode; className?: string }) {
   return (
     <div className="min-w-0">
-      <div className="text-xs text-mute">{label}</div>
-      <div className={`tnum mt-1 h-6 text-xl font-medium leading-none sm:text-2xl ${className}`}><Fit>{children}</Fit></div>
+      <div className="text-[11px] leading-tight text-mute">{label}</div>
+      <div className={`tnum mt-0.5 h-5 text-lg font-medium leading-5 ${className}`}><Fit>{children}</Fit></div>
     </div>
   );
 }
@@ -205,7 +205,7 @@ function Mini({ label, children }: { label: string; children: React.ReactNode })
   return (
     <div className="min-w-0">
       <dt className="truncate text-[11px] leading-tight text-mute">{label}</dt>
-      <dd className="tnum mt-1 h-6 text-base font-medium leading-6"><Fit>{children}</Fit></dd>
+      <dd className="tnum mt-0.5 h-5 text-sm font-medium leading-5"><Fit>{children}</Fit></dd>
     </div>
   );
 }
@@ -478,7 +478,7 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
       onPointerCancel={drop}
       onContextMenu={touchMode ? (e) => e.preventDefault() : undefined}
       style={color ? cardTint(color) : undefined}
-      className={`card min-w-0 ${compact ? "p-2.5 sm:p-3" : "p-3 sm:p-4"} ${drag?.canDrag ? "cursor-grab active:cursor-grabbing" : touchMode ? "select-none [-webkit-touch-callout:none]" : ""} ${lifted ? "ring-2 ring-poke-gold/70" : ""}`}
+      className={`card min-w-0 ${compact ? "p-2.5 sm:p-3" : "p-2"} ${drag?.canDrag ? "cursor-grab active:cursor-grabbing" : touchMode ? "select-none [-webkit-touch-callout:none]" : ""} ${lifted ? "ring-2 ring-poke-gold/70" : ""}`}
     >
       {compact ? (
         <div className="flex items-center gap-2">
@@ -504,13 +504,13 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
         </div>
       ) : (
       <>
-      <header className="flex items-center gap-2.5 sm:gap-3.5">
-        <LeadPicker acc={acc} ring={cardStyle === "padrao" && mode === "resumo" ? secondaryColor(color ?? "#76b5ae") : undefined} />
+      <header className="flex items-center gap-2.5">
+        <LeadPicker acc={acc} dense ring={cardStyle === "padrao" && mode === "resumo" ? secondaryColor(color ?? "#76b5ae") : undefined} />
 
         <div className="min-w-0 flex-1">
           {/* Primeira linha: nome e os botões do cartão. Mapa e navegador ficam embaixo, para o nome não ser cortado. */}
           <div className="flex items-center justify-between gap-2">
-            <h3 className="min-w-0 truncate text-lg font-medium leading-tight sm:text-xl">
+            <h3 className="min-w-0 truncate text-base font-medium leading-tight">
               {acc.nick}
               {acc.vip && (
                 <span className="ml-2 rounded-full border border-edge/60 px-2 py-0.5 align-middle font-sans text-[10px] font-semibold leading-none text-poke-gold">VIP</span>
@@ -524,7 +524,7 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
               </button>
             </div>
           </div>
-          <div className="mt-0.5 flex h-6 items-center justify-between gap-2 overflow-hidden">
+          <div className="mt-0.5 flex h-5 items-center justify-between gap-2 overflow-hidden">
             <div className="flex min-w-0 items-center gap-2.5 overflow-hidden">
               <MapChip map={acc.map} />
               {/* Nos modelos com barras de XP os níveis já aparecem no bloco; no Padrão e na aba Sessão ficam aqui. */}
@@ -538,7 +538,7 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
                 </span>
               </div>
             </div>
-            <BrowserButton accId={Number(String(acc.id).replace(/\D/g, ""))} nick={acc.nick} className="!px-3 !py-1 shrink-0 whitespace-nowrap" />
+            <BrowserButton accId={Number(String(acc.id).replace(/\D/g, ""))} nick={acc.nick} className="!h-5 !px-2 !py-0 !text-[11px] shrink-0 whitespace-nowrap" />
           </div>
           <div
             className="mt-1 h-1 overflow-hidden rounded-full bg-black/50"
@@ -553,7 +553,7 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
         </div>
       </header>
 
-      <div className="mt-2 space-y-1">
+      <div className="mt-1 space-y-1 [&:not(:has(>*:not(:empty)))]:hidden">
         {special && <HuntState acc={acc} huntName={huntName} />}
         <Strip>
           <TowerLine accId={acc.id} tower={acc.tower} huntMode={acc.huntMode} huntStatus={acc.huntStatus} />
@@ -564,13 +564,13 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
         </Strip>
       </div>
 
-      <div className="mt-2">
+      <div className="mt-1">
         <div key={mode} className="screen-in">
           {mode === "resumo" ? <ResumoBody id={id} variant={cardStyle} /> : <SessaoBody id={id} />}
         </div>
       </div>
 
-      <footer className="mt-2 flex h-6 items-center justify-between gap-3 overflow-hidden whitespace-nowrap border-t border-line pt-1.5 text-xs text-mute">
+      <footer className="mt-1 flex h-5 items-center justify-between gap-3 overflow-hidden whitespace-nowrap text-[11px] text-mute">
         <span className="flex min-w-0 items-center gap-1.5 truncate" title="Hunt em execução">
           {auto ? (
             <Compass className={`size-3.5 shrink-0 text-poke-gold ${auto.moving ? "animate-pulse" : ""}`} aria-hidden />
@@ -590,7 +590,7 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
         )}
       </footer>
 
-      <div className="mt-1.5">
+      <div className="mt-0.5">
         <AccountSelectors accId={acc.id} dense />
       </div>
       </>

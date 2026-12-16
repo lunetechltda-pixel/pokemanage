@@ -49,6 +49,8 @@ export interface CatalogItem {
   minOrb: number | null;
   /** Unidades que as minhas contas estão vendendo agora. */
   listed: number;
+  /** O que cada conta tem na mochila e anunciado (a reserva da regra vale por conta, não pela soma). */
+  accounts?: { id: number; nick: string; stock: number; listed: number }[];
   /** Média real de venda por período, sem as vendas fora do padrão; null com poucas vendas. */
   avgs?: Record<PeriodId, { gold: number | null; orb: number | null }>;
 }

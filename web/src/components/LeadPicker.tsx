@@ -10,7 +10,7 @@ import { fmtShort } from "@/lib/utils";
 import { xpBonusLabel, xpBonusTitle } from "@/lib/xpBonus";
 
 /** A foto do Pokémon líder, com o bônus de XP ativo da conta em cima (só a %; o XP por hora fica nas métricas). Clicar abre a equipe para trocar o líder. */
-export function LeadPicker({ acc, small = false, big = false, ring }: { acc: AccountSnapshot; small?: boolean; /** Sprite grande (cartão Padrão). */ big?: boolean; /** Cor da borda de destaque em volta do Pokémon. */ ring?: string }) {
+export function LeadPicker({ acc, small = false, big = false, dense = false, ring }: { acc: AccountSnapshot; small?: boolean; /** Sprite grande (cartão Padrão). */ big?: boolean; /** Cartão enxuto: foto pequena e o selo de XP por cima dela. */ dense?: boolean; /** Cor da borda de destaque em volta do Pokémon. */ ring?: string }) {
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [team, setTeam] = useState<TeamMember[] | null>(null);
@@ -47,11 +47,11 @@ export function LeadPicker({ acc, small = false, big = false, ring }: { acc: Acc
     }
   };
 
-  const size = small ? 40 : big ? 76 : 52;
+  const size = dense ? 30 : small ? 40 : big ? 76 : 52;
   return (
-    <div className="flex shrink-0 flex-col items-center gap-1">
+    <div className={`flex shrink-0 flex-col items-center gap-1 ${dense ? "relative" : ""}`}>
       {/* Fora do jogo o selo só fica invisível: o cartão não muda de altura. */}
-      <span aria-hidden={!online} className={`tnum whitespace-nowrap rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${online ? "" : "invisible "}${acc.xpBonus && acc.xpBonus.trainerPct > 0 ? "bg-poke-green text-void" : "bg-raised text-mute"}`} title={xpBonusTitle(acc.xpBonus)}>
+      <span aria-hidden={!online} className={`tnum whitespace-nowrap rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${dense ? "absolute -bottom-1.5 left-1/2 z-10 -translate-x-1/2 scale-90 shadow " : ""}${online ? "" : "invisible "}${acc.xpBonus && acc.xpBonus.trainerPct > 0 ? "bg-poke-green text-void" : "bg-raised text-mute"}`} title={xpBonusTitle(acc.xpBonus)}>
         {xpBonusLabel(acc.xpBonus)}
       </span>
       <button
@@ -67,7 +67,7 @@ export function LeadPicker({ acc, small = false, big = false, ring }: { acc: Acc
           setOpen(!open);
         }}
         style={ring ? { borderColor: ring, borderWidth: 3, boxShadow: `0 0 0 3px color-mix(in srgb, ${ring} 16%, transparent), 0 0 20px -4px ${ring}` } : undefined}
-        className={`flex items-center justify-center rounded-full border bg-tile transition-colors ${ring ? "" : "border-line hover:border-edge"} ${small ? "size-11" : big ? "size-[5.75rem] sm:size-[6.5rem]" : "size-14"}`}
+        className={`flex items-center justify-center rounded-full border bg-tile transition-colors ${ring ? "" : "border-line hover:border-edge"} ${dense ? "size-10" : small ? "size-11" : big ? "size-[5.75rem] sm:size-[6.5rem]" : "size-14"}`}
       >
         <PokemonSprite looktype={pk?.looktype} size={size} />
       </button>

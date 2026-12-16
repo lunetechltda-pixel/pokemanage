@@ -1,3 +1,4 @@
+import { CalendarCheck, Crosshair, Store } from "lucide-react";
 import { useState } from "react";
 import { errorText } from "@/components/form";
 import { activitiesApi, useActivityProfiles } from "@/lib/activities";
@@ -11,7 +12,20 @@ const NONE = 0; // "Nenhum": desliga o módulo para a conta
 
 type Msg = { ok: boolean; text: string } | null;
 
+const ICONS: [string, typeof Crosshair][] = [["Hunt", Crosshair], ["Mercado", Store], ["Atividades", CalendarCheck]];
+
 function Select({ label, value, disabled, onPick, children, dense = false }: { label: string; value: number; disabled: boolean; onPick: (id: number) => void; children: React.ReactNode; dense?: boolean }) {
+  const Icon = ICONS.find(([k]) => label.includes(k))?.[1];
+  if (dense && Icon)
+    return (
+      <label className="relative flex min-w-0 text-mute" title={label}>
+        <span className="sr-only">{label}</span>
+        <Icon className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2" aria-hidden />
+        <select aria-label={label} className="field w-full min-w-0 !h-6 !pl-7 !pr-1.5 !text-xs font-medium" value={value} disabled={disabled} onChange={(e) => onPick(Number(e.target.value))}>
+          {children}
+        </select>
+      </label>
+    );
   return (
     <label className={`flex min-w-0 flex-col text-mute ${dense ? "gap-0.5 text-[10px] leading-none" : "gap-1 text-xs"}`}>
       {label}
@@ -104,14 +118,14 @@ function Selectors({ accIds, dense = false }: { accIds: string[]; dense?: boolea
 
   return (
     <div className="relative" onPointerDown={(e) => e.stopPropagation()}>
-      <div className={`grid grid-cols-2 sm:grid-cols-3 ${dense ? "gap-1.5" : "gap-2"}`}>
+      <div className={`grid ${dense ? "grid-cols-3 gap-1" : "grid-cols-2 gap-2 sm:grid-cols-3"}`}>
         <Select dense={dense} label="Perfil de Hunt" value={autoValue} disabled={busy} onPick={pickAuto}>
           {options(autoValue, auto.data.profiles, "")}
         </Select>
         <Select dense={dense} label="Perfil de Mercado" value={saleValue} disabled={busy} onPick={pickSale}>
           {options(saleValue, sale.data.profiles, "Regras antigas da conta")}
         </Select>
-        <div className="col-span-2 grid sm:col-span-1">
+        <div className={dense ? "grid" : "col-span-2 grid sm:col-span-1"}>
           <Select dense={dense} label="Perfil de Atividades" value={activityValue} disabled={busy} onPick={pickActivity}>
             {options(activityValue, activity.data.profiles, "Ajustes antigos da conta")}
           </Select>

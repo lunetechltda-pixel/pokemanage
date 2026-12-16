@@ -106,7 +106,7 @@ def catalog_items(conns: list) -> list[dict]:
 
 def register_sales_routes(app: FastAPI, manager: "AccountManager", store: "Store", auth: "Auth") -> None:
     cache: dict = {"at": float("-inf"), "medias": {}}
-    live: dict = {"at": float("-inf"), "floor": {}, "listed": {}}
+    live: dict = {"at": float("-inf"), "floor": {}, "listed": {}, "by": {}}
     period: dict = {"at": float("-inf"), "tables": {}}
 
     def err(e: sp.SaleError) -> JSONResponse:
@@ -132,12 +132,14 @@ def register_sales_routes(app: FastAPI, manager: "AccountManager", store: "Store
                 return medias
         return cache["medias"]
 
-    async def live_market() -> tuple[dict, dict]:
-        """(menor anúncio por item, unidades anunciadas pelas minhas contas). Falha de uma conta não derruba a lista."""
+    async def live_market() -> tuple[dict, dict, dict]:
+        """(menor anúncio por item, unidades anunciadas pelas minhas contas, as mesmas por conta). Falha de uma conta
+        não derruba a lista."""
         if time.monotonic() - live["at"] < LIVE_TTL_S:
-            return live["floor"], live["listed"]
+            return live["floor"], live["listed"], live["by"]
         floor: dict = {}
         listed: dict[int, int] = {}
+        by: dict[int, dict[int, int]] = {}
         for conn in manager.connections():
             if not conn.can_send:
                 continue
@@ -146,11 +148,14 @@ def register_sales_routes(app: FastAPI, manager: "AccountManager", store: "Store
                     floor = (await conn.market.itens()).get("resumo") or {}
                 for line in (await conn.market.meus()).get("linhas") or []:
                     if line.get("tipo") != "pokemon" and isinstance(line.get("itemId"), int):
-                        listed[line["itemId"]] = listed.get(line["itemId"], 0) + int(line.get("qtd") or 0)
+                        qty = int(line.get("qtd") or 0)
+                        listed[line["itemId"]] = listed.get(line["itemId"], 0) + qty
+                        mine = by.setdefault(line["itemId"], {})
+                        mine[conn.acc.index] = mine.get(conn.acc.index, 0) + qty
             except Exception as e:  # noqa: BLE001 - mostra o que deu para juntar
                 log.warning("[acc%s] sem os anúncios do Market (%s)", conn.acc.index, type(e).__name__)
-        live.update(at=time.monotonic(), floor=floor or live["floor"], listed=listed)
-        return live["floor"], live["listed"]
+        live.update(at=time.monotonic(), floor=floor or live["floor"], listed=listed, by=by)
+        return live["floor"], live["listed"], live["by"]
 
     def period_tables() -> dict:
         """{moeda: {período: {nome em minúsculas: média confiável}}}, das vendas guardadas do servidor."""
@@ -168,7 +173,7 @@ def register_sales_routes(app: FastAPI, manager: "AccountManager", store: "Store
             value = ((medias.get(str(item_id)) or {}).get(currency) or {}).get("media")
             return round(value) if isinstance(value, (int, float)) and value > 0 else None
 
-        floor, listed = await live_market()
+        floor, listed, by_account = await live_market()
 
         def cheapest(item_id: int, key: str) -> int | None:
             value = (floor.get(str(item_id)) or {}).get(key)
@@ -187,8 +192,20 @@ def register_sales_routes(app: FastAPI, manager: "AccountManager", store: "Store
                 return round(got["avg"]) if got else None
             return {key: {"gold": one("gold", key), "orb": one("orb", key)} for key in market_stats.REFERENCE_PERIODS}
 
+        def holders(item_id: int) -> list[dict]:
+            """O que cada conta tem na mochila e anunciado: a reserva da regra vale POR CONTA, não pela soma."""
+            out = []
+            for c in conns:
+                have = int(((c.estado.get("items") or {}).get(str(item_id)) or 0) or 0)
+                on_sale = int((by_account.get(item_id) or {}).get(c.acc.index, 0))
+                if have > 0 or on_sale > 0:
+                    out.append({"id": c.acc.index, "nick": str(getattr(c.acc, "nick", "") or f"Conta {c.acc.index}"),
+                                "stock": have, "listed": on_sale})
+            return out
+
         items = [{**i, "gold": avg(i["id"], "gold"), "orb": avg(i["id"], "orb"), "minGold": cheapest(i["id"], "minGold"),
-                  "minOrb": cheapest(i["id"], "minOrb"), "listed": listed.get(i["id"], 0), "avgs": by_period(i["name"])}
+                  "minOrb": cheapest(i["id"], "minOrb"), "listed": listed.get(i["id"], 0), "avgs": by_period(i["name"]),
+                  "accounts": holders(i["id"])}
                  for i in catalog_items(conns) if is_real(i, server=server, market=market, keep=keep)]
         return {"categories": CATEGORIES, "items": items, "pricesOk": bool(medias)}
 

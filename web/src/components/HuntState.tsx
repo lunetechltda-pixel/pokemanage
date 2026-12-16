@@ -84,7 +84,7 @@ export function HuntState({ acc, huntName }: { acc: AccountSnapshot; huntName: s
   }
 
   return (
-    <div role="status" className={`flex h-10 min-w-0 items-center gap-2 overflow-hidden rounded-xl border px-2.5 text-xs ${TONE[tone]}`} onPointerDown={(e) => e.stopPropagation()}>
+    <div role="status" className={`flex h-8 min-w-0 items-center gap-2 overflow-hidden rounded-xl border px-2.5 text-xs ${TONE[tone]}`} onPointerDown={(e) => e.stopPropagation()}>
       {icon}
       <span className="min-w-0 flex-1 leading-tight" title={error || undefined}>
         <Fit>{title}</Fit>

@@ -156,6 +156,24 @@ def test_catalog_brings_live_prices_and_what_my_accounts_are_selling(env):  # no
     assert items[209]["gold"] == 1500
 
 
+def test_catalog_says_what_each_account_has_and_listed_because_the_reserve_is_per_account(env):  # noqa: F811
+    class Mine(Market):
+        async def itens(self):
+            return {"resumo": {}}
+
+        async def meus(self):
+            return {"linhas": [{"tipo": "item", "itemId": 209, "qtd": 3}, {"tipo": "item", "itemId": 209, "qtd": 2}]}
+
+    c, conn, acc_id, _ = env
+    conn.market = Mine()
+    conn.estado["items"] = {"209": 4}
+    items = {i["id"]: i for i in c.get("/api/sales/catalog", headers=H).json()["items"]}
+    assert items[209]["stock"] == 4 and items[209]["listed"] == 5
+    (mine,) = items[209]["accounts"]
+    assert mine["stock"] == 4 and mine["listed"] == 5 and mine["id"] == conn.acc.index and mine["nick"]
+    assert all(i["accounts"] == [] for i in items.values() if i["id"] != 209)      # sem mochila nem anúncio: lista vazia
+
+
 def test_catalog_brings_the_average_of_each_period(env):  # noqa: F811
     c, conn, _, store = env
     conn.market = Market()

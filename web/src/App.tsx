@@ -161,7 +161,7 @@ function Dashboard({ mode }: { mode: CardMode }) {
       {ids.length === 0 ? (
         <p className="card p-10 text-center text-mute">Aguardando as contas… Para adicionar uma, abra Configurações.</p>
       ) : (
-        <div className="grid grid-cols-1 items-start gap-3 sm:gap-4 lg:grid-cols-2">
+        <div className="grid items-start justify-center gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,462px),462px))]">
           {order.map((id, i) => (
             <AccountCard key={id} id={id} mode={mode} index={i} drag={drag} />
           ))}

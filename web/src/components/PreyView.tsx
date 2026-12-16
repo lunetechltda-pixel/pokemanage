@@ -19,7 +19,7 @@ const BONUS: Record<PreyBonus, { icon: typeof Swords; tone: string }> = {
   spawn: { icon: Sparkles, tone: "border-[#e0c46c] bg-[#e0c46c]/15 text-[#f0d98a]" },
 };
 /** Todos os quadrados da cartela têm o mesmo tamanho, para os três blocos terminarem na mesma linha. */
-const SQUARE = "h-[4.5rem]";
+const SQUARE = "aspect-square w-full";
 
 interface Ask {
   title: string;
@@ -128,11 +128,11 @@ function Cartela({ index, card, data, busy, onAsk, onRoll, onChoose, onHunt, onS
           </div>
         </header>
 
-        <div className="mt-3 grid gap-3 sm:grid-cols-[auto_minmax(9rem,1fr)_auto]">
+        <div className="mt-3 grid grid-cols-3 gap-2.5">
           <Block title="POKÉMON" action={free || reroll("pokemon", "Trocar os Pokémon")}>
-            <ul className="grid grid-cols-3 gap-1.5">
+            <ul className="grid grid-cols-3 gap-1">
               {Array.from({ length: 9 }, (_, k) => card?.options[k] ?? null).map((o, k) => {
-                if (!o) return <li key={`vazio-${k}`} className={`${SQUARE} w-[4.5rem] rounded-xl border border-dashed border-line/60`} aria-hidden />;
+                if (!o) return <li key={`vazio-${k}`} className={`${SQUARE} rounded-xl border border-dashed border-line/60`} aria-hidden />;
                 const on = card?.pk === o.id;
                 return (
                   <li key={o.id} className="min-w-0">
@@ -142,9 +142,9 @@ function Cartela({ index, card, data, busy, onAsk, onRoll, onChoose, onHunt, onS
                       title={o.hunt ? `${o.name}: ${o.hunt.name}, nível ${o.hunt.level}` : `${o.name}: sem hunt nesta conta`}
                       disabled={busy || card?.pk != null}
                       onClick={() => onAsk({ title: `Escolher ${o.name}?`, message: "A escolha vale para esta cartela hoje. Para mudar depois, só trocando os Pokémon (custa ouro).", label: "Escolher", run: () => onChoose(o.id) })}
-                      className={`flex ${SQUARE} w-[4.5rem] flex-col items-center justify-center gap-0.5 rounded-xl border px-1 transition-colors ${on ? "border-poke-gold bg-poke-gold/15" : "border-line bg-tile enabled:hover:border-edge"} ${card?.pk != null && !on ? "opacity-45" : ""}`}
+                      className={`flex ${SQUARE} flex-col items-center justify-center gap-0.5 rounded-xl border px-0.5 transition-colors ${on ? "border-poke-gold bg-poke-gold/15" : "border-line bg-tile enabled:hover:border-edge"} ${card?.pk != null && !on ? "opacity-45" : ""}`}
                     >
-                      <PokemonSprite species={o.id} size={44} />
+                      <PokemonSprite species={o.id} size={40} />
                       <span className={`w-full truncate text-center text-[11px] ${o.hunt?.allowed ? "text-mute" : "text-poke-yellow"}`}>{o.hunt ? `Nv ${o.hunt.level}` : "sem hunt"}</span>
                     </button>
                   </li>
@@ -154,18 +154,18 @@ function Cartela({ index, card, data, busy, onAsk, onRoll, onChoose, onHunt, onS
           </Block>
 
           <Block title="BÔNUS" action={rolled ? reroll("bonus", "Trocar o bônus") : null}>
-            <ul className="grid flex-1 grid-cols-2 grid-rows-2 gap-1.5">
+            <ul className="grid flex-1 grid-cols-2 grid-rows-2 gap-1">
               {bonusSquares(data.bonusTable, card?.stars ?? null, card?.bonus ?? null).map((b) => {
                 const Icon = BONUS[b.id].icon;
                 return (
                   <li
                     key={b.id}
                     aria-current={b.selected || undefined}
-                    className={`flex min-h-[4.5rem] min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl border-2 px-1 text-center ${b.selected ? BONUS[b.id].tone : "border-line bg-tile text-mute opacity-70"}`}
+                    className={`flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl border-2 px-0.5 text-center ${b.selected ? BONUS[b.id].tone : "border-line bg-tile text-mute opacity-70"}`}
                   >
                     <Icon className="size-4 shrink-0" aria-hidden />
-                    <span className="line-clamp-2 w-full break-words text-[11px] leading-3">{b.name}</span>
-                    <b className="tnum w-full truncate text-sm leading-4">{b.value}</b>
+                    <span className="line-clamp-2 w-full break-words text-[10px] leading-3">{b.name}</span>
+                    <b className="tnum w-full truncate text-xs leading-4">{b.value}</b>
                   </li>
                 );
               })}
@@ -173,7 +173,7 @@ function Cartela({ index, card, data, busy, onAsk, onRoll, onChoose, onHunt, onS
           </Block>
 
           <Block title="ESTRELAS" action={rolled ? reroll("estrelas", "Trocar as estrelas") : null}>
-            <ul className="grid flex-1 grid-rows-5 gap-1.5">
+            <ul className="grid flex-1 grid-rows-5 gap-1">
               {[1, 2, 3, 4, 5].map((n) => {
                 const on = n === stars;
                 return (
