@@ -27,7 +27,7 @@ export function BrowserButton({ accId, nick, className = "", iconOnly = false }:
   return (
     <button
       type="button"
-      className={iconOnly ? `icon-btn ${open ? "!border-[#b85c5c] !bg-[#9e4747] !text-white hover:!bg-[#b85c5c]" : ""} ${className}` : `btn ${open ? "btn-close" : "btn-open"} ${className}`}
+      className={iconOnly ? `icon-btn ${open ? "!border-[#b85c5c] !bg-[#9e4747] !text-white hover:!bg-[#b85c5c]" : "!border-teal-mid !bg-teal-deep !text-fg hover:!border-teal-soft hover:!bg-[#376f6a]"} ${className}` : `btn ${open ? "btn-close" : "btn-open"} ${className}`}
       disabled={busy}
       onClick={() => void run()}
       title={open ? "Voltar ao Background: fecha a janela e deixa a conta rodando só no bot" : "Abrir Navegador: abre o jogo numa janela, já logado nesta conta (o bot segue rodando)"}

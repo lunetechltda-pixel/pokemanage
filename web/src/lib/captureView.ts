@@ -1,5 +1,5 @@
 /** O contador de capturas do cartão: o critério (como o Auto-Coleção do jogo) e a cor da pokébola. */
-export type CaptureRule = "all" | "p4" | "p5" | "top";
+export type CaptureRule = "alerts" | "all" | "p4" | "p5" | "top";
 export type BallColor = "poke" | "great" | "ultra" | "master" | "shiny";
 
 export interface CaptureChoice {
@@ -8,6 +8,7 @@ export interface CaptureChoice {
 }
 
 export const RULES: { id: CaptureRule; short: string; label: string }[] = [
+  { id: "alerts", short: "Meus avisos", label: "Só o que marquei em Captura e avisos" },
   { id: "all", short: "Todos", label: "Todos os capturados" },
   { id: "p4", short: "P4+", label: "P4+ (4 ou mais IVs perfeitos)" },
   { id: "p5", short: "P5+", label: "P5+ (5 ou mais IVs perfeitos)" },
@@ -24,12 +25,13 @@ export const BALLS: { id: BallColor; label: string; top: string; band: string }[
 ];
 
 export function readChoice(raw: { rule?: string; ball?: string } | undefined | null): CaptureChoice {
-  const rule = RULES.find((r) => r.id === raw?.rule)?.id ?? "all";
+  const rule = RULES.find((r) => r.id === raw?.rule)?.id ?? "alerts";
   const ball = BALLS.find((b) => b.id === raw?.ball)?.id ?? "poke";
   return { rule, ball };
 }
 
-export function captureCount(c: { session: number; p4?: number; p5?: number; top?: number } | null | undefined, rule: CaptureRule): number {
+export function captureCount(c: { session: number; p4?: number; p5?: number; top?: number; alert?: number } | null | undefined, rule: CaptureRule): number {
   if (!c) return 0;
-  return rule === "all" ? c.session : (c[rule] ?? 0);
+  if (rule === "all") return c.session;
+  return (rule === "alerts" ? c.alert : c[rule]) ?? 0;
 }

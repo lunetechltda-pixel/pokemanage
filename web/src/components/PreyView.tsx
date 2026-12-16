@@ -1,7 +1,7 @@
 /** Aba Prey: os slots do dia lado a lado, como na janela do jogo, cada um com o seu reroll, e a caça com prioridade sobre o perfil. */
 import { ChevronDown, Crosshair, Dices, Lock, RefreshCw, Shield, Sparkles, Star, Swords, Target } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { AccountBar } from "@/components/AccountBar";
+import { AccountBar, AccountPanel } from "@/components/AccountBar";
 import { PokemonSprite } from "@/components/Sprites";
 import { Notice, errorText } from "@/components/form";
 import { ConfirmDialog } from "@/components/ui";
@@ -248,8 +248,9 @@ export function PreyView() {
   if (!acc) return <p className="card p-10 text-center text-mute">Aguardando as contas… Para adicionar uma, abra Configurações.</p>;
   const data = state?.acc === acc ? state.data : null;
   return (
-    <div className="space-y-3">
+    <div>
       <AccountBar value={acc} onChange={setPicked} label="Conta da Prey" />
+      <AccountPanel account={acc}>
       <div className="card flex flex-wrap items-center justify-between gap-2 p-3 text-sm text-mute">
         <span>Enquanto a conta caça a Prey, ela tem prioridade sobre o Perfil de Hunt e o modo automático. O painel só gasta ouro quando você confirma uma troca.</span>
         {data && (
@@ -281,6 +282,7 @@ export function PreyView() {
         </div>
       )}
       <ConfirmDialog open={!!ask} title={ask?.title ?? ""} message={ask?.message ?? ""} confirmLabel={ask?.label} danger={false} busy={busy} onCancel={() => !busy && setAsk(null)} onConfirm={() => ask?.run()} />
+      </AccountPanel>
     </div>
   );
 }

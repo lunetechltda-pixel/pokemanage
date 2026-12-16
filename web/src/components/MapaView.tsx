@@ -1,4 +1,4 @@
-import { AccountBar } from "@/components/AccountBar";
+import { AccountBar, AccountPanel } from "@/components/AccountBar";
 import { AnimatePresence, motion } from "framer-motion";
 import { ChevronDown, Loader2, Lock, Search, Swords, Timer, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -322,27 +322,24 @@ export function MapaView() {
   if (!ids.length) return <p className="card p-10 text-center text-mute">Aguardando dados da VPS…</p>;
 
   return (
-    <div className="space-y-3 sm:space-y-4">
+    <div>
       {/* Conta que vai caçar */}
-      <Reveal index={0}>
-        <div className="flex flex-wrap items-center gap-2">
-          <AccountBar
-            value={selected}
-            label="Conta que vai caçar"
-            onChange={(id) => {
-              setPicked(id);
-              setStatus(null);
-              setTierMsg(null);
-              setFocus(null);
-            }}
-          />
-          {acc && (
-            <span className="ml-auto text-sm text-mute">
-              Caçando em <b className="font-semibold text-fg">{acc.huntName ?? cat?.hunts.find((h) => h.slug === currentSlug)?.nome ?? "—"}</b>
-            </span>
-          )}
-        </div>
-      </Reveal>
+      <AccountBar
+        value={selected}
+        label="Conta que vai caçar"
+        onChange={(id) => {
+          setPicked(id);
+          setStatus(null);
+          setTierMsg(null);
+          setFocus(null);
+        }}
+      />
+      <AccountPanel account={selected} className="space-y-3 sm:space-y-4">
+      {acc && (
+        <p className="text-sm text-mute">
+          Caçando em <b className="font-semibold text-fg">{acc.huntName ?? cat?.hunts.find((h) => h.slug === currentSlug)?.nome ?? "—"}</b>
+        </p>
+      )}
 
       {!online && acc && (
         <p className="rounded-lg border border-[#2c5e5a] bg-[#1c2b2a] px-3 py-2 text-sm text-poke-gold" role="status">
@@ -583,6 +580,7 @@ export function MapaView() {
           </div>
         </Reveal>
       )}
+      </AccountPanel>
     </div>
   );
 }

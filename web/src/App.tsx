@@ -9,7 +9,8 @@ import { ConnectionIndicator } from "@/components/ConnectionIndicator";
 import { GlassNav } from "@/components/GlassNav";
 import { ReconnectToasts } from "@/components/ReconnectToasts";
 import { SlidePill } from "@/components/SlidePill";
-import { AccountSelect, InventoryView } from "@/components/InventoryView";
+import { InventoryView } from "@/components/InventoryView";
+import { setAutoFit } from "@/lib/uiScale";
 import { MapaView } from "@/components/MapaView";
 import { AutomationTabs, AutomationView, useAutomationPage } from "@/components/AutomationView";
 import { SettingsView } from "@/components/SettingsView";
@@ -17,8 +18,6 @@ import { GlobalBar } from "@/components/GlobalBar";
 import { TotalDrops } from "@/components/SessionDrops";
 import { HuntAutopilot } from "@/components/HuntAutopilot";
 import { CoreUpdate } from "@/components/CoreUpdate";
-import { KamiPanel } from "@/components/KamiPanel";
-import { desktopBridge } from "@/lib/desktop";
 import { AllAccountSelectors } from "@/components/AccountSelectors";
 import { LogsBox } from "@/components/LogsBox";
 import { UpdateBanner } from "@/components/UpdateCard";
@@ -177,7 +176,6 @@ export default function App() {
   const [tab, setTab] = useState<Tab>(readTab);
   const [mode, setMode] = useState<CardMode>("resumo");
   const [resetOpen, setResetOpen] = useState(false);
-  const [adminOpen, setAdminOpen] = useState(false);
   const [resetBusy, setResetBusy] = useState(false);
   const [resetErr, setResetErr] = useState("");
   const doReset = async () => {
@@ -219,6 +217,11 @@ export default function App() {
   useEffect(() => {
     toTop();      // em bloco: scrollTo devolve uma promessa no Chrome novo, e o React a chamaria como limpeza
   }, [tab, autoPage]);
+  // Na Automação a janela menor encolhe o conjunto todo (mesma estrutura, controles no mesmo lugar) em vez de esticar.
+  useEffect(() => {
+    setAutoFit(tab === "automacao");
+    return () => setAutoFit(false);
+  }, [tab]);
 
   const go = (t: Tab) => {
     location.hash = t === "dashboard" ? "" : t;
@@ -228,7 +231,7 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <HuntAutopilot />
-      <div className="flex h-dvh flex-col overflow-hidden">
+      <div className="app-h flex flex-col overflow-hidden">
         {/* Topo fixo: menu, totais de todas as contas e os controles da aba. */}
         <header className="z-30 shrink-0 px-2 pt-[max(0.5rem,env(safe-area-inset-top))] sm:px-6">
           <div className="frame-w mx-auto w-full space-y-2">
@@ -243,22 +246,15 @@ export default function App() {
                   {online}/{ids.length} online
                 </span>
                 <CoreUpdate />
-                {(desktopBridge() || import.meta.env.VITE_MOCK) && (
-                  <button className="btn hidden lg:inline-flex" onClick={() => setAdminOpen(true)} title="Gerenciar Usuários (Admin)">
-                    Admin
-                  </button>
-                )}
                 <ConnectionIndicator />
               </div>
             </div>
             <GlobalBar />
             {tab === "dashboard" && <DashboardControls mode={mode} onMode={setMode} onReset={() => setResetOpen(true)} />}
             {tab === "automacao" && <AutomationTabs page={autoPage} go={goAutoPage} />}
-            {tab === "inventario" && <AccountSelect value={account} onChange={setAccount} />}
           </div>
         </header>
 
-        <KamiPanel open={adminOpen} onClose={() => setAdminOpen(false)} />
         <ConfirmDialog
           open={resetOpen}
           title="Zerar a sessão das contas?"
@@ -285,7 +281,7 @@ export default function App() {
               <UpdateBanner />
               {/* Troca imediata: a chave desmonta a aba anterior na hora (nada de esperar animação de saída). */}
               <div key={tab} className="screen-in">
-                <TabBoundary>{tab === "dashboard" ? <Dashboard mode={mode} /> : tab === "automacao" ? <AutomationView page={autoPage} /> : tab === "prey" ? <PreyView /> : tab === "arbitragem" ? <ArbitrageView /> : tab === "inventario" ? <InventoryView account={account} /> : tab === "mapa" ? <MapaView /> : tab === "chat" ? <ChatView /> : <SettingsView />}</TabBoundary>
+                <TabBoundary>{tab === "dashboard" ? <Dashboard mode={mode} /> : tab === "automacao" ? <AutomationView page={autoPage} /> : tab === "prey" ? <PreyView /> : tab === "arbitragem" ? <ArbitrageView /> : tab === "inventario" ? <InventoryView account={account} onAccount={setAccount} /> : tab === "mapa" ? <MapaView /> : tab === "chat" ? <ChatView /> : <SettingsView />}</TabBoundary>
               </div>
               {dock !== "wide" && tab === "dashboard" && <CommunityStrip className="mt-4" />}
             </main>

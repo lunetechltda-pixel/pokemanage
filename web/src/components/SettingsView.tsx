@@ -12,6 +12,9 @@ import { DeleteTrigger } from "@/components/DeleteButton";
 import { AboutSection } from "@/components/AboutSection";
 import { UpdateSection } from "@/components/UpdateCard";
 import { ConfirmDialog, Reveal } from "@/components/ui";
+import { KamiPanel } from "@/components/KamiPanel";
+import { desktopBridge } from "@/lib/desktop";
+import { UI_SCALES, setScale, useUiScale } from "@/lib/uiScale";
 import {
   AuthError,
   BOOKMARKLET,
@@ -216,6 +219,8 @@ function proxyInput(f: ProxyForm, keepPassword = false): ProxyInput | null {
   };
 }
 
+const PROXY_SCHEMES = ["socks5", "socks5h", "http", "socks4"];
+
 function ProxyFields({ value, onChange, accountId, hasSavedPassword }: { value: ProxyForm; onChange: (v: ProxyForm) => void; accountId?: number; hasSavedPassword?: boolean }) {
   const [res, setRes] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -239,9 +244,10 @@ function ProxyFields({ value, onChange, accountId, hasSavedPassword }: { value: 
       <div className="grid grid-cols-3 gap-2">
         <Labeled label="Tipo">
           <select className="field w-full" value={value.scheme} onChange={(e) => set("scheme", e.target.value)}>
-            {["socks5", "socks5h", "http", "https", "socks4"].map((s) => (
+            {PROXY_SCHEMES.map((s) => (
               <option key={s}>{s}</option>
             ))}
+            {!PROXY_SCHEMES.includes(value.scheme) && <option value={value.scheme}>{value.scheme} (não suportado)</option>}
           </select>
         </Labeled>
         <div className="col-span-2">
@@ -266,6 +272,10 @@ function ProxyFields({ value, onChange, accountId, hasSavedPassword }: { value: 
           />
         </Labeled>
       </div>
+      <p className="text-xs text-mute">
+        Tipos aceitos: <b>socks5</b> (ou socks5h), <b>socks4</b> e <b>http</b>, com ou sem usuário e senha. O tipo <b>https</b> não é aceito. A mesma conta usa esse proxy no bot e na janela do jogo, e
+        o proxy de uma conta nunca é usado por outra. Se o proxy não responder, a janela do jogo não abre (para não usar o seu IP) e o motivo aparece aqui.
+      </p>
       <div className="flex flex-wrap items-center gap-2">
         <button className="btn" type="button" onClick={test} disabled={busy}>
           {busy ? "Testando…" : "Testar proxy"}
@@ -994,6 +1004,38 @@ function SecurityGroup() {
 
 const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
 
+/** Escala da interface: 100% é o normal; 50% é o modo bem compacto. Vale na hora e fica salva neste aparelho. */
+function UiScalePicker() {
+  const scale = useUiScale();
+  return (
+    <fieldset>
+      <legend className="text-sm font-medium">Escala da interface</legend>
+      <p className="mt-1 text-xs text-mute">Menos que 100% encolhe tudo e mostra mais coisa na mesma tela. 50% é o modo bem compacto.</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {UI_SCALES.map((s) => (
+          <button key={s} type="button" className="btn tnum" data-active={scale === s ? "true" : undefined} aria-pressed={scale === s} onClick={() => setScale(s)}>
+            {s}%
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+/** Entrada discreta da administradora (Kami), no fim de Configurações: pede a senha dela. */
+function AdminEntry() {
+  const [open, setOpen] = useState(false);
+  if (!(desktopBridge() || import.meta.env.VITE_MOCK)) return null;
+  return (
+    <div className="flex justify-end pt-2">
+      <button type="button" className="text-xs text-mute/60 underline-offset-2 transition-colors hover:text-mute hover:underline" onClick={() => setOpen(true)}>
+        Sou admin
+      </button>
+      <KamiPanel open={open} onClose={() => setOpen(false)} />
+    </div>
+  );
+}
+
 /** Vale na hora para os cartões e o resumo do Dashboard; fica salvo neste aparelho. */
 function RateUnitPicker() {
   const unit = useRateUnit();
@@ -1055,8 +1097,9 @@ export function SettingsView() {
 
       <Reveal as="section" index={1} className="space-y-3">
         <h2 className="text-lg font-semibold">Exibição</h2>
-        <div className="tile p-3 sm:p-4">
+        <div className="tile space-y-4 p-3 sm:p-4">
           <RateUnitPicker />
+          <UiScalePicker />
         </div>
       </Reveal>
 
@@ -1111,6 +1154,8 @@ export function SettingsView() {
           <SecurityGroup />
         </div>
       </Reveal>
+
+      <AdminEntry />
 
       <AnimatePresence>{adding && <AddAccountDialog onClose={() => setAdding(false)} onDone={load} />}</AnimatePresence>
     </div>

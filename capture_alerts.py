@@ -94,14 +94,15 @@ def attach(conn, store) -> CaptureAlerts:
     alerts = CaptureAlerts(store, conn.acc.index)
     conn.capalerts = alerts
 
-    def on_pokemon(pk: dict, grade: float | None, perfect: int) -> None:
+    def on_pokemon(pk: dict, grade: float | None, perfect: int) -> bool:
         pk = {**pk, "name": pk.get("name") or POKEMON_NAMES.get(pk.get("speciesId")) or ""}
         why = alerts.reasons(pk, grade, perfect)
         if not why:
-            return
+            return False
         shiny = " ✨ Shiny" if pk.get("shiny") else ""
         note = f", nota {_shown(grade)}" if grade is not None else ""
         conn.notifier.send(conn.acc.nick, f"🎯 Capturou **{pk['name'] or 'um Pokémon'}**{shiny}{note}. Motivo: {', '.join(why)}.", GOLD)
+        return True                          # também entra no contador do cartão ("Meus avisos")
 
     conn.captures.on_pokemon = on_pokemon
     return alerts

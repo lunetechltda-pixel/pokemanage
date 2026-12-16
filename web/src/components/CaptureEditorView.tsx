@@ -1,7 +1,7 @@
 /** Editor de captura e avisos, por conta: a espécie decide a bola; Shiny, P4+ e nota decidem o aviso. */
 import { Plus, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { AccountBar } from "@/components/AccountBar";
+import { AccountBar, AccountPanel } from "@/components/AccountBar";
 import { Switch } from "@/components/bossUi";
 import { Notice, errorText } from "@/components/form";
 import { captureApi, type FilterConfig, type FilterMode } from "@/lib/captureApi";
@@ -226,10 +226,12 @@ export function CaptureEditorView() {
   const acc = ids.includes(picked) ? picked : (ids[0] ?? "");
   if (!acc) return <p className="card p-10 text-center text-mute">Aguardando as contas… Para adicionar uma, abra Configurações.</p>;
   return (
-    <div className="space-y-3">
+    <div>
       <AccountBar value={acc} onChange={setPicked} label="Conta do editor de captura" />
-      <BallFilter key={`f${acc}`} acc={acc} />
-      <Alerts key={`a${acc}`} acc={acc} />
+      <AccountPanel account={acc} className="space-y-3">
+        <BallFilter key={`f${acc}`} acc={acc} />
+        <Alerts key={`a${acc}`} acc={acc} />
+      </AccountPanel>
     </div>
   );
 }

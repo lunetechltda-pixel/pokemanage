@@ -1,4 +1,4 @@
-import { AccountBar } from "@/components/AccountBar";
+import { AccountBar, AccountPanel } from "@/components/AccountBar";
 import { useState } from "react";
 import { GlobalHighlights } from "@/components/GlobalHighlights";
 import { Reveal } from "@/components/ui";
@@ -9,14 +9,16 @@ import { useValuation } from "@/lib/valuation";
 import { useAccountIds } from "@/lib/telemetry";
 
 /** Seletor de conta (controlado pelo App, fica no cabeçalho) + abas Itens / Pokémon. */
-export function InventoryView({ account }: { account: string }) {
+export function InventoryView({ account, onAccount }: { account: string; onAccount: (v: string) => void }) {
   const ids = useAccountIds();
   const [sub, setSub] = useState<"items" | "pokemons">("items");
   const selected = account === "all" || ids.includes(account) ? account : "all";
   const val = useValuation();
 
   return (
-    <div className="space-y-2.5 sm:space-y-4">
+    <div>
+    <AccountBar all value={selected} onChange={onAccount} label="Ver itens e Pokémon de" />
+    <AccountPanel account={selected} className="space-y-2.5 sm:space-y-4">
       <Reveal index={0}>
         <ValueCard account={selected} valuation={val.data} error={val.error} />
       </Reveal>
@@ -34,13 +36,7 @@ export function InventoryView({ account }: { account: string }) {
       <Reveal key={sub} index={2}>
         {sub === "items" ? <ItemsView account={selected} valuation={val.data} /> : <PokemonsView account={selected} valuation={val.data} />}
       </Reveal>
+    </AccountPanel>
     </div>
   );
-}
-
-/** Filtro de conta no topo do Inventário: todas juntas (visão consolidada) ou uma conta só. */
-export function AccountSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const ids = useAccountIds();
-  const current = value === "all" || ids.includes(value) ? value : "all";
-  return <AccountBar all value={current} onChange={onChange} label="Ver itens e Pokémon de" />;
 }

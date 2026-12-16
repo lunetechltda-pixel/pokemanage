@@ -12,7 +12,7 @@ interface Props {
   onClick: () => void;
 }
 
-/** Botão redondo das duas setas, no topo. Gira enquanto trabalha. */
+/** Botão redondo das duas setas, no topo. Gira devagar e com curva suave (Bézier) enquanto trabalha. */
 export function UpdateButton({ current, next, busy, progress, note, onClick }: Props) {
   const label = progress ?? (next ? `Atualizar (v${next})` : "Procurar atualização");
   return (
@@ -30,7 +30,7 @@ export function UpdateButton({ current, next, busy, progress, note, onClick }: P
         title={label}
         aria-label={label}
       >
-        <RefreshCw className={`size-4 ${busy ? "animate-spin" : ""}`} aria-hidden />
+        <RefreshCw className={`size-4 ${busy ? "spin-soft" : ""}`} aria-hidden />
         {next && (
           <span className="tnum">
             <span className="hidden sm:inline">{label}</span>

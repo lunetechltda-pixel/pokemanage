@@ -1,7 +1,7 @@
 import type { AccountStatus } from "@/lib/types";
 
 const MAP: Record<AccountStatus, { label: string; text: string; dot: string; pulse: boolean }> = {
-  online: { label: "Conectado", text: "text-poke-green", dot: "bg-poke-green", pulse: true },
+  online: { label: "Conectado", text: "text-poke-green", dot: "bg-poke-green", pulse: false },     // verde fixo: sem piscar
   paused_cooldown: { label: "Pausado", text: "text-poke-yellow", dot: "bg-poke-yellow", pulse: false },
   blocked: { label: "Ação necessária", text: "text-poke-red", dot: "bg-poke-red", pulse: true },
   offline: { label: "Offline", text: "text-poke-red", dot: "bg-poke-red", pulse: false },

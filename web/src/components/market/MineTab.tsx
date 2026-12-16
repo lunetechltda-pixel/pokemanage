@@ -11,6 +11,7 @@ import { PokemonSelos } from "@/components/PokemonSelos";
 import { sheetTrigger, useSheet } from "@/lib/sheet";
 import { useItemLabel } from "@/lib/lang";
 import { CalcCard } from "./CalcTab";
+import { AccountPanel } from "@/components/AccountBar";
 import { AccountPicker, ErrorBox, Loading, Money, fmtWhen, secondsLabel, useAsync, useOnlineAccounts } from "./shared";
 
 const MOTIVO: Record<string, string> = {
@@ -231,8 +232,9 @@ export function MineTab() {
   const locked = wallets.filter((w) => w.withdrawLocked);
 
   return (
-    <div className="space-y-4 sm:space-y-5">
-      <AccountPicker value={sel} onChange={setSel} label="Ver" allowAll />
+    <div>
+      <AccountPicker value={sel} onChange={setSel} label="Ver" allowAll tabs />
+      <AccountPanel account={sel ? `acc${sel}` : "all"} className="space-y-4 sm:space-y-5">
 
       {accs.length === 0 ? (
         <p className="card p-6 text-center text-sm text-mute">Nenhuma conta online.</p>
@@ -373,6 +375,7 @@ export function MineTab() {
           </Fold>
         </div>
       )}
+      </AccountPanel>
     </div>
   );
 }

@@ -229,6 +229,10 @@ def register_action_routes(app: FastAPI, manager: "AccountManager", store: Store
                                     status_code=429)
             lead_asked[acc_id] = time.monotonic()
         await conn.hunt._ws.send(json.dumps({"t": "team.active", "pokemonId": body.pokemonId}))
+        # Troca de propósito: se a conta tem um Pokémon principal definido, o escolhido passa a ser ele. Sem isso a
+        # guarda do principal desfaria a escolha da pessoa e devolveria a liderança ao antigo.
+        if isinstance(body.pokemonId, int) and store.get_setting(f"focus_id:{acc_id}").strip():
+            store.set_setting(f"focus_id:{acc_id}", str(body.pokemonId))
         return {"ok": True}
 
     @app.get("/api/hunts")

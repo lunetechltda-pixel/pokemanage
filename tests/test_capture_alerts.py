@@ -141,3 +141,25 @@ def test_a_matching_capture_sends_a_notification(env):  # noqa: F811
     assert "Pikachu" in sent[0][1] and "Shiny" in sent[0][1] and "P4+" in sent[0][1]
     conn.captures.on_pokemon({"id": 10, "speciesId": 25, "name": "Pikachu"}, 4.3, 1)
     assert len(sent) == 1                                                 # sem critério batendo: não avisa
+
+
+def test_the_card_counter_follows_the_alert_criteria(env):  # noqa: F811
+    c, conn, acc_id, store = env
+    attach(conn, store)
+    conn.notifier.send = lambda *a, **k: None
+    conn.captures.grade = lambda pk: 4.3
+    conn.captures._known = set()
+    conn.capalerts.configure(on=True, shiny=True)
+    conn.captures.caught()
+    conn.captures.update({"pokemons": [{"id": 1, "speciesId": 25, "shiny": True, "ivs": {"a": 10}}]})
+    conn.captures.caught()
+    conn.captures.update({"pokemons": [{"id": 1, "speciesId": 25, "shiny": True, "ivs": {"a": 10}},
+                                       {"id": 2, "speciesId": 25, "ivs": {"a": 10}}]})
+    n = conn.captures.counts()
+    assert n["total"] == 2 and n["alert"] == 1                            # só o Shiny bateu no que foi marcado
+    from telemetry import account_snapshot
+    assert account_snapshot(conn)["captured"]["alert"] == 1
+    conn.capalerts.configure(on=False)
+    conn.captures.caught()
+    conn.captures.update({"pokemons": [{"id": i, "speciesId": 25, "shiny": True, "ivs": {"a": 10}} for i in (1, 2, 3)]})
+    assert conn.captures.counts()["alert"] == 1                           # aviso desligado: não conta nada novo

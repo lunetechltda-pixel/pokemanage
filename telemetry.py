@@ -284,6 +284,7 @@ def account_snapshot(c: "AccountConnection") -> dict:
             "good": c.captures.counts()["good"],          # nota acima de 4
             "p5": c.captures.counts()["p5"],
             "top": c.captures.counts()["top"],            # nota máxima (8,5 ou mais)
+            "alert": c.captures.counts()["alert"],        # o que bateu em "Captura e avisos" (espécie, Shiny, P4+, nota)
             "failed": c.balls.failed,
             "total": summary["total"],
             "shiny": summary["shiny"],

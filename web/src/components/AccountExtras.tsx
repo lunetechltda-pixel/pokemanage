@@ -1,4 +1,4 @@
-import { AccountBar } from "@/components/AccountBar";
+import { AccountBar, AccountPanel } from "@/components/AccountBar";
 import { useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { EvolveBox } from "@/components/EvolveBox";
@@ -35,9 +35,11 @@ export function AccountExtras() {
         <ChevronDown className={`size-5 shrink-0 text-mute transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
       </button>
       {open && (
-        <div className="mt-4 space-y-3">
+        <div className="mt-4">
           <AccountBar value={id!} onChange={setPick} label="Conta" />
-          <Boxes key={id} id={id} others={ids.filter((o) => o !== id)} />
+          <AccountPanel account={id!}>
+            <Boxes key={id} id={id} others={ids.filter((o) => o !== id)} />
+          </AccountPanel>
         </div>
       )}
     </section>

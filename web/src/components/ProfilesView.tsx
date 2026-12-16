@@ -1,4 +1,3 @@
-import { AccountBar } from "@/components/AccountBar";
 import { Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Switch } from "@/components/bossUi";
@@ -348,17 +347,6 @@ export function ProfilesView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [first]);
 
-  const copyFrom = async (accId: string) => {
-    setError("");
-    try {
-      const r = await profilesApi.create(`Cópia de ${accounts[accId]?.nick ?? accId}`, accId);
-      await reload();
-      await open(r.profile.id);
-    } catch (e) {
-      setError(errorText(e, "Não consegui copiar."));
-    }
-  };
-
   if (!data || !options) return <p className="card p-10 text-center text-mute">{error || "Carregando perfis…"}</p>;
   const activeIds = draft?.id != null ? ids.filter((a) => data.active[a] === draft.id) : [];
 
@@ -382,12 +370,6 @@ export function ProfilesView() {
             );
           })}
         </ul>
-        {ids.length > 0 && (
-          <div className="space-y-1.5">
-            <p className="text-xs text-mute">Copiar a configuração de uma conta</p>
-            <AccountBar value="" onChange={(a) => void copyFrom(a)} label="Copiar a configuração de uma conta" className="[&>button]:w-full" />
-          </div>
-        )}
         {error && <Notice msg={{ ok: false, text: error }} />}
       </aside>
 

@@ -11,6 +11,7 @@ import os
 import tempfile
 import time
 
+from drop_gate import DropGate, Gains
 from item_labels import display_name, is_retired, item_icon_path, item_name
 
 log = logging.getLogger(__name__)
@@ -47,21 +48,30 @@ def _counts(estado: dict) -> dict[str, int]:
 
 
 class SessionItems:
-    def __init__(self) -> None:
+    def __init__(self, gate: DropGate | None = None) -> None:
         self.gained = {k: 0 for k in TRACKED}
         self._last: dict[str, int] | None = None
+        self._gains = Gains(gate, "items") if gate is not None else None   # sem gate conta todo aumento (testes)
 
     def reset(self, estado: dict) -> None:
         """Novo baseline (welcome); mantém o acumulado."""
         self._last = _counts(estado)
+        if self._gains is not None:
+            self._gains.clear()
 
     def update(self, estado: dict) -> None:
         now = _counts(estado)
         if self._last is not None:
             for k, v in now.items():
                 if v > self._last[k]:
-                    self.gained[k] += v - self._last[k]
+                    if self._gains is None:
+                        self.gained[k] += v - self._last[k]
+                    else:                    # compra e devolução do Market não são drop: só vale com ficha de abate
+                        self._gains.add(k, min(TRACKED[k]), ITEM_LABELS[k], v - self._last[k])
         self._last = now
+        if self._gains is not None:
+            for k, n in self._gains.settle().items():
+                self.gained[k] += n
 
 
 # Drops que valem Gemas: (chave, nome, ícone, itemId). Aparecem sempre na aba Sessão; os outros fragmentos,
@@ -96,10 +106,11 @@ def drop_key(item_id: int, name: str) -> str | None:
 class SessionDrops:
     """Quanto de cada drop de Gemas entrou na mochila desde o início da sessão. Gastar ou vender não desconta."""
 
-    def __init__(self) -> None:
+    def __init__(self, gate: DropGate | None = None) -> None:
         self.gained: dict[str, int] = {}
         self.info: dict[str, dict] = {}             # chave -> {name, icon} como o jogo mandou
         self._last: dict[str, int] | None = None
+        self._gains = Gains(gate, "drops") if gate is not None else None   # sem gate conta todo aumento (testes)
 
     def _read(self, estado: dict, server_items: dict) -> dict[str, int]:
         out: dict[str, int] = {}
@@ -120,6 +131,8 @@ class SessionDrops:
     def reset(self, estado: dict, server_items: dict) -> None:
         """Novo ponto de partida (welcome); mantém o acumulado."""
         self._last = self._read(estado, server_items)
+        if self._gains is not None:
+            self._gains.clear()
 
     def clear(self, estado: dict, server_items: dict) -> None:
         """Zera o acumulado e recomeça a contar a partir de agora."""
@@ -132,9 +145,20 @@ class SessionDrops:
         new = {k: v - (self._last or {}).get(k, 0) for k, v in now.items()} if self._last is not None else {}
         self._last = now
         dropped = {k: n for k, n in new.items() if n > 0}
+        if self._gains is not None:
+            for key, n in dropped.items():
+                self._gains.add(key, self._item_id(key), (self.info.get(key) or {}).get("name") or key, n)
+            dropped = self._gains.settle()
         for key, n in dropped.items():
             self.gained[key] = self.gained.get(key, 0) + n
         return bool(dropped)
+
+    @staticmethod
+    def _item_id(key: str) -> int:
+        for k, _name, _icon, fixed_id in GEM_DROPS:
+            if k == key and fixed_id is not None:
+                return fixed_id
+        return int(key[1:]) if key[:1] == "i" and key[1:].isdigit() else -1
 
     def rows(self) -> list[dict]:
         out = [{"key": key, "name": name, "icon": (self.info.get(key) or {}).get("icon") or icon,

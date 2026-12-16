@@ -24,6 +24,12 @@ const TONE = {
   prey: "border-poke-gold bg-poke-gold text-void",
 };
 
+/** Há algo a avisar além da hunt normal (pausa, Prey, Foco caído, perfil Nenhum, Centro)? Sem isso a hunt só aparece embaixo. */
+export function huntStateIsSpecial(acc: AccountSnapshot): boolean {
+  const focus = acc.focus;
+  return !!(acc.huntPauseUntil || acc.prey || (focus && (focus.state !== "idle" || (focus.inTeam && focus.hp <= 0))) || acc.huntOff || (acc.inCenter && acc.status === "online"));
+}
+
 export function HuntState({ acc, huntName }: { acc: AccountSnapshot; huntName: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");

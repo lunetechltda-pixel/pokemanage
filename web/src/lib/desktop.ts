@@ -16,6 +16,8 @@ export interface DesktopBridge {
     install: () => Promise<DesktopUpdateState | null>;
     onChange: (listener: (state: DesktopUpdateState) => void) => () => void;
   };
+  /** Zoom do navegador do app (a escala da interface). Apps antigos não têm. */
+  zoom?: { set: (factor: number) => void };
 }
 
 export const desktopBridge = (): DesktopBridge | undefined => (window as unknown as { pokeidleDesktop?: DesktopBridge }).pokeidleDesktop;

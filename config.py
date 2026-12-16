@@ -73,7 +73,8 @@ class ProxyConfig:
             if self.password:
                 auth += ":" + quote(self.password, safe="")
             auth += "@"
-        return f"{self.scheme}://{auth}{self.host}:{self.port}"
+        scheme = "socks5" if self.scheme == "socks5h" else self.scheme     # python-socks: nome resolvido no proxy
+        return f"{scheme}://{auth}{self.host}:{self.port}"
 
     @property
     def label(self) -> str:

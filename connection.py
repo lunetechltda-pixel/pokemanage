@@ -39,6 +39,7 @@ from boss import BossManager
 from pvp import PvpManager
 from notify import GOLD, GREEN, RED, DailyStats, Notifier, fmt_duration, rare_icon_url
 from item_labels import item_name
+from drop_gate import DropGate
 from session_stats import ITEM_LABELS, TRACKED, SessionDrops, SessionItems, SessionStore, ShinyTracker
 from shop import (AutoRestock, ShopManager, ball_ids_resolver, potion_ids_resolver, restock_cycle,
                   revive_ids_resolver)
@@ -103,6 +104,8 @@ def friendly_reason(e: BaseException) -> str:
         return "A conexão com o jogo foi interrompida."
     if isinstance(e, ProxyError):
         return "O proxy da conta não respondeu."
+    if isinstance(e, ValueError) and "scheme" in str(e).lower():
+        return "O proxy da conta usa um formato que o bot não suporta (use http, socks5 ou socks4)."
     if isinstance(e, (asyncio.TimeoutError, TimeoutError, ConnectionError)):
         return "O jogo demorou demais para responder."
     if isinstance(e, (OSError, aiohttp.ClientError)):
@@ -236,8 +239,9 @@ class AccountConnection:
         self.outland_tiers: list[dict] = normalize_tiers(None)   # welcome.outlandTiers (nível de cada tier de Outland)
         self.itens_nossos: dict[int, dict] = {}   # welcome.itensNossos: itens só do servidor (nome/ícone)
         self.session_started: float | None = None  # epoch do 1º ONLINE deste processo
-        self.session_items = SessionItems()
-        self.drops = SessionDrops()                # Boss Tokens e fragmentos da sessão (aba Sessão)
+        self.drop_gate = DropGate()                # só vale como drop o que o jogo avisou num abate (não compra/devolução)
+        self.session_items = SessionItems(self.drop_gate)
+        self.drops = SessionDrops(self.drop_gate)  # Boss Tokens e fragmentos da sessão (aba Sessão)
         self.shinies = ShinyTracker()
         self.captures = CaptureTracker()           # capturas da sessão: todas, P4 e nota acima de 4
         self._catalog_task: asyncio.Task | None = None
@@ -277,6 +281,7 @@ class AccountConnection:
         self.towerraid = None                     # TowerRaid, posto pelo AccountManager
         self.autoevo = None                       # AutoEvolve, posto pelo AccountManager
         self.antiwipe = None                      # AntiWipe (Pokémon Foco), posto pelo AccountManager
+        self.leadguard = None                     # LeadGuard (devolve o principal quando o jogo o tira), posto pelo AccountManager
         self.route = None                         # RouteRunner (rota de evolução por nível), posto pelo AccountManager
         self.return_to_hunt = None                # ReturnToHunt (voltar à hunt ao morrer/resetar), posto pelo AccountManager
         self.pokedex = None                       # PokedexHunter (completar a Pokédex), posto pelo AccountManager
@@ -678,6 +683,8 @@ class AccountConnection:
             background.append(go("rota", lambda: self.route.run_forever()))
         if self.antiwipe is not None:
             background.append(go("anti-wipe", lambda: self.antiwipe.run_forever()))
+        if self.leadguard is not None:
+            background.append(go("principal", lambda: self.leadguard.run_forever()))
         if self.autosell is not None:
             background.append(go("venda", lambda: self.autosell.run_forever()))
         if self.towerraid is not None:
@@ -733,6 +740,7 @@ class AccountConnection:
         if self.on_chat and str(msg.get("t", "")).startswith("chat"):
             self.on_chat(self, msg)
         self._track_shinies(msg)
+        self._credit_drops(msg)
         self.hunt.handle_frame(msg)
         caught = self.balls.caught
         self.balls.handle_frame(msg)
@@ -762,10 +770,31 @@ class AccountConnection:
         before = dict(self.session_items.gained)
         self.session_items.update(self.estado)
         dropped = self.drops.update(self.estado, self.itens_nossos)
+        self._log_refused()
         if self.session_items.gained != before:
             self._on_rare_items(before)
         if dropped or self.session_items.gained != before:
             self._save_session()
+
+    def _credit_drops(self, msg: dict) -> None:
+        """Cada abate (e cada boss vencido) diz o que dropou: vira ficha para os contadores da sessão."""
+        if msg.get("t") != "batalha":
+            return
+        for ev in msg.get("ev") or []:
+            if not isinstance(ev, dict):
+                continue
+            k = ev.get("k")
+            if (k == "morte" and ev.get("quem") == "selvagem") or k == "bossMorto":
+                self.drop_gate.credit(ev.get("drops"))
+
+    def _log_refused(self) -> None:
+        """Aumento de item sem drop de abate (compra no Market, anúncio devolvido...): fica fora, e o log diz quais."""
+        for gains in (self.drops._gains, self.session_items._gains):
+            if gains is not None and gains.refused:
+                for key, name, n in gains.refused:
+                    log.info("[%s] +%s %s no inventário sem drop de abate: não conta como drop (compra ou devolução)",
+                             self.acc.name, n, name)
+                gains.refused.clear()
 
     async def _frame_watchdog(self, ws) -> None:
         """Reconecta uma sessão "zumbi": o servidor do jogo continua respondendo ao ping, mas para de mandar

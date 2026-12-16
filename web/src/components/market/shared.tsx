@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AccountBar } from "@/components/AccountBar";
 import { Coin } from "@/components/ui";
 import { Notice } from "@/components/SettingsView";
 import { useClockTick } from "@/lib/clock";
@@ -90,13 +91,19 @@ export function useOnlineAccounts() {
 }
 
 /** Escolhe a conta. Com `allowAll`, o valor 0 significa "todas as contas". */
-export function AccountPicker({ value, onChange, label = "Conta", allowAll = false }: { value: number | undefined; onChange: (v: number | undefined) => void; label?: string; allowAll?: boolean }) {
+export function AccountPicker({ value, onChange, label = "Conta", allowAll = false, tabs = false }: { value: number | undefined; onChange: (v: number | undefined) => void; label?: string; allowAll?: boolean; tabs?: boolean }) {
   const accs = useOnlineAccounts();
   useEffect(() => {
     if (value === undefined && accs.length) onChange(allowAll ? 0 : accs[0].id);
     else if (value !== undefined && value !== 0 && accs.length && !accs.some((a) => a.id === value)) onChange(accs[0].id);
   }, [accs, value, onChange, allowAll]);
   if (!accs.length) return <span className="text-sm text-mute">Nenhuma conta online</span>;
+  if (tabs) {
+    // Abas estilo Chrome, na cor de cada conta (quem usa envolve o conteúdo em <AccountPanel>).
+    const current = value ? `acc${value}` : "all";
+    return <AccountBar all={allowAll} only={accs.map((a) => a.key)} value={current} label={label || "Conta"}
+      onChange={(id) => onChange(id === "all" ? 0 : Number(id.replace(/\D/g, "")))} />;
+  }
   return (
     <label className="flex items-center gap-2">
       {label && <span className="text-sm font-semibold text-mute">{label}</span>}

@@ -112,6 +112,7 @@ def test_snapshot_lists_drops_with_icons_and_reset_clears_them(env):  # noqa: F8
     conn.itens_nossos = SERVER_ITEMS
     conn.estado["items"] = {}
     conn.drops.clear(conn.estado, conn.itens_nossos)
+    conn.drop_gate.credit([{"nome": "Fragmento de Mega Stone", "qtd": 2}])    # o abate avisou o drop
     conn.estado["items"] = {"70014": 2}
     conn.drops.update(conn.estado, conn.itens_nossos)
     rows = {r["key"]: r for r in account_snapshot(conn)["session"]["drops"]}

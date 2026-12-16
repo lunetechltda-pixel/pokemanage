@@ -375,3 +375,107 @@
 @media (prefers-reduced-motion: reduce) {
   .wing-host:hover .wing-fly .bill, .wing-host:hover .wing-fly .wing, .wing-host:focus-visible .wing-fly .bill, .wing-host:focus-visible .wing-fly .wing { animation: none; }
 }
+
+/* ---------------------------------------------------------------------------------------------
+   Abas de conta estilo Chrome: a aba escolhida se funde ao painel, que desce em degradê da cor dela.
+   As cores vêm das variáveis --tab-* (ver tintVars em AccountBar.tsx). */
+.acc-tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 0 14px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.acc-tabs::-webkit-scrollbar { display: none; }
+.acc-tab {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.5rem;
+  width: 10.5rem;
+  height: 2.1rem;
+  margin-bottom: -1px;
+  padding: 0 0.9rem;
+  border: 1px solid var(--tab-line);
+  border-bottom: 0;
+  border-radius: 14px 14px 0 0;
+  background: var(--tab-idle);
+  color: #c4cfce;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-align: left;
+  transition: background-color 120ms, color 120ms;
+}
+.acc-tab:hover { background: color-mix(in srgb, var(--tab-dot) 28%, #1d2224); color: #e6edec; }
+.acc-tab[aria-selected="true"] {
+  z-index: 3;
+  height: 2.45rem;
+  background: var(--tab-top);
+  color: #0f1214;
+}
+/* cantos côncavos que ligam a aba ao painel */
+.acc-tab[aria-selected="true"]::before,
+.acc-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  width: 12px;
+  height: 12px;
+  pointer-events: none;
+}
+.acc-tab[aria-selected="true"]::before {
+  left: -12px;
+  background: radial-gradient(circle at 0 0, transparent 11.5px, var(--tab-top) 12px);
+}
+.acc-tab[aria-selected="true"]::after {
+  right: -12px;
+  background: radial-gradient(circle at 100% 0, transparent 11.5px, var(--tab-top) 12px);
+}
+.acc-dot { width: 0.6rem; height: 0.6rem; flex: none; border-radius: 9999px; border: 1px solid rgba(0, 0, 0, 0.45); }
+.acc-panel {
+  position: relative;
+  z-index: 2;
+  padding: 0.75rem;
+  border: 1px solid var(--tab-line);
+  border-radius: 0 18px 18px 18px;
+  background: linear-gradient(180deg, var(--tab-top) 0, var(--tab-mid) 34%, var(--tab-end) 100%);
+}
+.acc-panel > * + * { margin-top: 0.75rem; }
+@media (min-width: 640px) { .acc-panel { padding: 1rem; } .acc-panel > * + * { margin-top: 1rem; } }
+
+/* ---------------------------------------------------------------------------------------------
+   Botão de atualizar: giro suave (curva de Bézier), em vez do giro seco e acelerado. */
+@keyframes spin-soft { to { transform: rotate(360deg); } }
+.spin-soft { animation: spin-soft 1.3s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+@media (prefers-reduced-motion: reduce) { .spin-soft { animation: none; } }
+
+/* ---------------------------------------------------------------------------------------------
+   Escala da interface. No app de Windows o zoom é do próprio navegador; fora dele (modo de teste) usa
+   `zoom` no <html> e a altura da janela é compensada para o app continuar ocupando a tela inteira. */
+.app-h { height: 100dvh; }
+html[data-zoom-css] .app-h { height: calc(100dvh / var(--ui-zoom, 1)); }
+
+/* Densidade: com a interface reduzida, tudo fica mais junto e o texto ganha um pouco de corpo para continuar legível. */
+html[data-ui="dense"] { font-size: calc(16px * var(--dense-rem, 1)); }
+html[data-ui="dense"] .frame-w { max-width: 120rem; }   /* a janela "virou" maior: usa a largura para mostrar mais cartões lado a lado */
+html[data-ui="dense"] .card { border-radius: 14px; }
+html[data-ui="dense"] .tile { border-radius: 10px; }
+html[data-ui="dense"] .btn { padding-block: 0.25rem; }
+html[data-ui="dense"] .field { height: 2rem; }
+html[data-ui="dense"] .acc-panel { padding: 0.5rem; }
+html[data-ui="dense"] .acc-panel > * + * { margin-top: 0.5rem; }
+html[data-ui="dense"] .space-y-3 > :not([hidden]) ~ :not([hidden]),
+html[data-ui="dense"] .space-y-4 > :not([hidden]) ~ :not([hidden]),
+html[data-ui="dense"] .space-y-5 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.5rem; }
+html[data-ui="dense"] .gap-3 { gap: 0.5rem; }
+html[data-ui="dense"] .gap-4 { gap: 0.625rem; }
+html[data-ui="dense"] .p-4, html[data-ui="dense"] .sm\:p-4 { padding: 0.625rem; }
+html[data-ui="dense"] .p-5, html[data-ui="dense"] .sm\:p-5 { padding: 0.75rem; }
+
+/* ---------------------------------------------------------------------------------------------
+   Automação: a mesma estrutura em qualquer tamanho de janela. Abaixo da largura de projeto o conjunto inteiro
+   encolhe junto (como uma foto), em vez de os controles esticarem e mudarem de lugar. */
+.auto-fit { width: 100%; }

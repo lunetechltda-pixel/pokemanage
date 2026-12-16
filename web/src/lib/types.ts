@@ -149,7 +149,7 @@ export interface AccountSnapshot {
     options?: { potion: EquippedItem[]; ball: EquippedItem[] };
   };
   /** `p4` = quatro IVs 32; `good` = nota acima de 4 (capturas da sessão). */
-  captured?: { session: number; p4?: number; p5?: number; top?: number; good?: number; failed: number; total: number; shiny: number };
+  captured?: { session: number; p4?: number; p5?: number; top?: number; good?: number; alert?: number; failed: number; total: number; shiny: number };
   /** Parado no Centro Pokémon (não está caçando nada). */
   inCenter?: boolean;
   inventory?: {

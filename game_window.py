@@ -63,12 +63,13 @@ _windows: dict[int, Window] = {}     # conta -> janela aberta por este processo
 _ended: set[int] = set()             # contas cuja janela foi fechada sem o painel pedir (no "X" do navegador)
 
 
-def launch(nick: str, token: str, device_id: str, browser: str = "") -> Window:
-    """Dispara a janela e volta na hora (não espera ela fechar)."""
+def launch(nick: str, token: str, device_id: str, browser: str = "", proxy: str = "") -> Window:
+    """Dispara a janela e volta na hora (não espera ela fechar). `proxy` é a URL do proxy da conta (com login):
+    vai no mesmo arquivo temporário da sessão, que o processo da janela apaga ao ler."""
     import tempfile
     fd, path = tempfile.mkstemp(prefix="pokeidle-game-", suffix=".json")
     with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump({"nick": nick, "token": token, "dispositivo": device_id}, f)
+        json.dump({"nick": nick, "token": token, "dispositivo": device_id, **({"proxy": proxy} if proxy else {})}, f)
     close_flag = f"{path}.close"
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     command = [*_command(), "--in", path, "--close-flag", close_flag]
@@ -177,10 +178,34 @@ def main() -> int:
         return 2
     sess = read_payload(argv[argv.index("--in") + 1])
     flag = argv[argv.index("--close-flag") + 1] if "--close-flag" in argv else ""
-    if "--browser" in argv:
-        import browser_session
-        if browser_session.run(argv[argv.index("--browser") + 1], sess, flag, on_ready=_publish_port(flag)):
-            return 0                        # senão, cai na janela do próprio app
+    relay = None
+    extra: tuple = ()
+    if sess.get("proxy"):
+        # Conta com proxy: a janela sai SÓ pelo proxy dela. Se o relé não subir, a janela não abre (nunca cai no seu IP).
+        import browser_proxy
+        try:
+            relay = browser_proxy.LocalRelay(sess["proxy"])
+            extra = browser_proxy.chromium_args(relay.start())
+        except Exception as e:  # noqa: BLE001
+            log.error("janela de %s não aberta: relé do proxy falhou (%s)", sess.get("nick"), type(e).__name__)
+            return 4
+    try:
+        if "--browser" in argv:
+            import browser_session
+            if browser_session.run(argv[argv.index("--browser") + 1], sess, flag, extra_args=extra,
+                                   on_ready=_publish_port(flag)):
+                return 0                    # senão, cai na janela do próprio app
+            if relay is not None:
+                return 5                    # com proxy não há janela do app: ela não sairia pelo proxy
+        elif relay is not None:
+            return 5                        # sem navegador escolhido, a janela do app não usa o proxy
+        return _app_window(sess, flag)
+    finally:
+        if relay is not None:
+            relay.stop()
+
+
+def _app_window(sess: dict, flag: str) -> int:
     try:
         import webview
     except ImportError:

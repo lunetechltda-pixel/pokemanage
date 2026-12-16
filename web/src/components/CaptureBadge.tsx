@@ -71,6 +71,11 @@ export function CaptureBadge({ acc, compact = false }: { acc: AccountSnapshot; c
                 </button>
               ))}
             </div>
+            {choice.rule === "alerts" && (
+              <a href="#automacao/captura" onClick={close} className="mt-2 block text-xs text-edge underline-offset-2 hover:underline">
+                Mudar o que conta: Automação, Captura e avisos
+              </a>
+            )}
             <p className="mb-1.5 mt-3 text-sm font-semibold">Cor da pokébola</p>
             <div className="flex justify-between gap-1">
               {BALLS.map((b) => (

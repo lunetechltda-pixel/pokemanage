@@ -7,7 +7,7 @@ import { CardColorButton } from "@/components/CardColorButton";
 import { CompactCounters } from "@/components/CompactCounters";
 import { CaptureBadge } from "@/components/CaptureBadge";
 import { Fit } from "@/components/Fit";
-import { HuntState } from "@/components/HuntState";
+import { HuntState, huntStateIsSpecial } from "@/components/HuntState";
 import { LeadPicker } from "@/components/LeadPicker";
 import { setCardCompact, useCardColor, useCardCompact } from "@/lib/cardPrefs";
 import { cardTint, secondaryColor } from "@/lib/color";
@@ -447,6 +447,7 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
   const hpPct = pk && pk.maxHp > 0 ? Math.min(100, (pk.hp / pk.maxHp) * 100) : 0;
   const hpColor = hpPct > 50 ? "#a3c99a" : hpPct > 20 ? "#76b5ae" : "#d98080";
   const huntName = acc.huntName ?? prettySlug(acc.hunt?.slug);
+  const special = huntStateIsSpecial(acc);
 
   return (
     <motion.article
@@ -488,7 +489,15 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
         <div className="flex items-center gap-2">
           <div className="min-w-0 flex-1 space-y-1.5">
             <CompactBody acc={acc} />
-            <HuntState acc={acc} huntName={huntName} />
+            {special ? (
+              <HuntState acc={acc} huntName={huntName} />
+            ) : (
+              <p className="flex items-center gap-1.5 truncate text-xs text-mute" title="Hunt em execução">
+                <Crosshair className="size-3.5 shrink-0 text-poke-gold" aria-hidden />
+                <span className="sr-only">Hunt atual: </span>
+                <b className="truncate font-semibold text-fg">{huntName}</b>
+              </p>
+            )}
           </div>
           <div className="flex shrink-0 flex-col gap-1">
             <button type="button" className="icon-btn" aria-label={`Expandir o cartão de ${acc.nick}`} title="Expandir" onClick={() => setCardCompact(id, false)}>
@@ -523,11 +532,6 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
           <div className="mt-1 flex h-7 items-center justify-between gap-3 overflow-hidden">
             <div className="flex min-w-0 items-center gap-3 overflow-hidden">
               <MapChip map={acc.map} />
-              <span className="flex min-w-0 items-center gap-1.5 text-sm text-mute sm:hidden">
-                <Crosshair className="size-4 shrink-0 text-poke-gold" aria-hidden />
-                <span className="sr-only">Hunt atual: </span>
-                <b className="truncate font-semibold text-fg">{acc.huntName ?? prettySlug(acc.hunt?.slug)}</b>
-              </span>
             </div>
             <BrowserButton accId={Number(String(acc.id).replace(/\D/g, ""))} nick={acc.nick} className="!px-3 !py-1" />
           </div>
@@ -558,11 +562,8 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
         </div>
       </header>
 
-      <div className="mt-3">
-        <AccountSelectors accId={acc.id} />
-      </div>
-      <div className="mt-2 space-y-1">
-        <HuntState acc={acc} huntName={huntName} />
+      <div className="mt-3 space-y-1">
+        {special && <HuntState acc={acc} huntName={huntName} />}
         <Strip>
           <TowerLine accId={acc.id} tower={acc.tower} huntMode={acc.huntMode} huntStatus={acc.huntStatus} />
           <RouteLine route={acc.route} />
@@ -580,19 +581,25 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
         </div>
       </div>
 
-      <footer className="mt-4 hidden h-8 items-center justify-between gap-3 overflow-hidden whitespace-nowrap border-t border-line pt-3 text-xs text-mute sm:flex">
-        <span className="min-w-0 truncate">
-          Hunt: <b className="font-semibold text-fg">{huntName}</b>
-          {acc.hunt && <> · {fmtDuration(acc.hunt.minutes)}</>}
-          {acc.hunt && acc.hunt.kills > 0 && <> · <span className="tnum">{fmtShort(acc.hunt.kills)} abates</span></>}
+      <footer className="mt-4 flex h-8 items-center justify-between gap-3 overflow-hidden whitespace-nowrap border-t border-line pt-3 text-xs text-mute">
+        <span className="flex min-w-0 items-center gap-1.5 truncate" title="Hunt em execução">
+          <Crosshair className="size-3.5 shrink-0 text-poke-gold" aria-hidden />
+          <span className="sr-only">Hunt atual: </span>
+          <b className="truncate font-semibold text-fg">{huntName}</b>
+          {acc.hunt && <span className="shrink-0">· {fmtDuration(acc.hunt.minutes)}</span>}
+          {acc.hunt && acc.hunt.kills > 0 && <span className="tnum hidden shrink-0 sm:inline">· {fmtShort(acc.hunt.kills)} abates</span>}
         </span>
         {acc.captured && (
-          <span className="tnum shrink-0">
+          <span className="tnum hidden shrink-0 sm:inline">
             {fmtShort(acc.captured.total)} Pokémons
             {acc.captured.shiny ? ` · ${acc.captured.shiny} shiny` : ""}
           </span>
         )}
       </footer>
+
+      <div className="mt-3">
+        <AccountSelectors accId={acc.id} />
+      </div>
       </>
       )}
     </motion.article>

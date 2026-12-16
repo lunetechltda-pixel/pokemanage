@@ -17,7 +17,7 @@ MATCH_S = 15.0
 PERFECT_IV = 32
 GOOD_GRADE = 4.0
 TOP_GRADE = 8.5          # a nota do selo dourado do jogo (o jogo não tem letras S/SS)
-_KEYS = ("total", "checked", "p4", "p5", "good", "top")
+_KEYS = ("total", "checked", "p4", "p5", "good", "top", "alert")
 
 
 def catalog_grade(pk: dict) -> float | None:
@@ -42,7 +42,8 @@ class CaptureTracker:
     def __init__(self, *, grade: Callable[[dict], float | None] = catalog_grade,
                  clock: Callable[[], float] = time.monotonic) -> None:
         self.grade, self.clock = grade, clock
-        self.on_pokemon: Callable[[dict, float | None, int], None] | None = None   # (Pokémon, nota, IVs perfeitos): o aviso
+        # (Pokémon, nota, IVs perfeitos) -> True se bateu nos critérios de "Captura e avisos" (o contador do cartão)
+        self.on_pokemon: Callable[[dict, float | None, int], bool | None] | None = None
         self._n = dict.fromkeys(_KEYS, 0)
         self._known: set = set()
         self._caught: deque[float] = deque(maxlen=50)              # capturas sem Pokémon ainda
@@ -124,6 +125,6 @@ class CaptureTracker:
         self._n["top"] += grade >= TOP_GRADE
         if self.on_pokemon is not None:
             try:
-                self.on_pokemon(pk, grade, perfect)
+                self._n["alert"] += bool(self.on_pokemon(pk, grade, perfect))
             except Exception:  # noqa: BLE001 - um aviso que falha nunca pode parar a contagem
                 log.exception("aviso de captura falhou")

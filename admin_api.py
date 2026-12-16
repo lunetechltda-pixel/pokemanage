@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 import secrets
 import time
@@ -20,6 +21,7 @@ from pydantic import BaseModel, Field
 import config
 from hunt_control import parse_pause_minutes
 import browser_choice
+import browser_proxy
 import game_window
 import login_window
 from auth import Auth
@@ -27,6 +29,8 @@ from config import ProxyConfig, build_account_config
 from connection import State, probe_account, probe_exit_ip
 from notify import BLUE
 from store import DEVICE_ID_RE, Store, mask, new_device_id
+
+log = logging.getLogger("admin_api")
 
 if TYPE_CHECKING:
     from manager import AccountManager
@@ -165,8 +169,11 @@ def _proxy_dict(p: ProxyIn | None, keep_password: str = "") -> dict | None:
     if p is None:
         return None
     scheme = p.scheme.strip().lower()
+    if scheme == "https":
+        raise ValueError("Proxy https:// não é suportado (o motor não fala TLS com o proxy). Use http, socks5 ou socks4: "
+                         "o túnel até o jogo já é HTTPS.")
     if scheme not in config.VALID_SCHEMES:
-        raise ValueError(f"Esquema de proxy inválido: {scheme} (use {', '.join(sorted(config.VALID_SCHEMES))})")
+        raise ValueError(f"Esquema de proxy inválido: {scheme} (use {', '.join(sorted(config.VALID_SCHEMES - {'https'}))})")
     return {"scheme": scheme, "host": p.host.strip(), "port": p.port, "username": p.username,
             "password": keep_password if p.password is None else p.password}
 
@@ -380,10 +387,33 @@ def register_admin_routes(app: FastAPI, manager: "AccountManager", store: Store,
             return JSONResponse({"error": "Nenhum navegador disponível. Escolha um em Configurações."}, status_code=400)
         if not game_window.is_open(acc_id):
             conn = manager.get(acc_id)
+            extra = (browser,) if browser else ()
+            proxy_url = ""
+            if row["proxy"]:
+                # A janela sai pelo proxy da conta, nunca pelo seu IP: antes de abrir, confere que o proxy responde
+                # e que o formato serve para o navegador. Se não, avisa o porquê e não abre.
+                try:
+                    proxy_url = browser_proxy.proxy_url(row["proxy"])
+                except browser_proxy.ProxyFormatError as e:
+                    return JSONResponse({"error": f"{e} A janela não foi aberta para não usar o seu IP."}, status_code=400)
+                p = row["proxy"]
+                try:
+                    await asyncio.wait_for(probe_exit_ip(ProxyConfig(p["scheme"], p["host"], p["port"], p["username"],
+                                                                     p["password"])), 20)
+                except Exception as e:  # noqa: BLE001 - só o tipo no log: a mensagem pode trazer o proxy
+                    log.warning("janela da conta %s não aberta: o proxy %s não respondeu (%s)", acc_id,
+                                browser_proxy.label(proxy_url), type(e).__name__)
+                    return JSONResponse({"error": f"O proxy da conta ({p['scheme']}://{p['host']}:{p['port']}) não respondeu "
+                                                  f"({type(e).__name__}). A janela não foi aberta para não usar o seu IP."},
+                                        status_code=502)
+                if not browser:
+                    return JSONResponse({"error": "A conta usa proxy: escolha um navegador (Brave, Chrome ou Edge) em "
+                                                  "Configurações. A janela do próprio app não consegue usar o proxy."},
+                                        status_code=400)
             if conn is not None:        # o jogo só aceita uma sessão: o bot espera até a janela fechar
                 conn.hold_for_browser()
-            extra = (browser,) if browser else ()
-            game_window.track(acc_id, game_window.launch(row["nick"], row["token"], row["device_id"], *extra))
+            game_window.track(acc_id, game_window.launch(row["nick"], row["token"], row["device_id"], *extra,
+                                                         **({"proxy": proxy_url} if proxy_url else {})))
         return {"ok": True}
 
     @app.get("/api/browser")
