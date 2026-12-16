@@ -49,6 +49,14 @@ def register_focus_routes(app: FastAPI, manager: "AccountManager", store: "Store
             return JSONResponse({"error": "Escolha o Pokémon Foco antes de ligar a proteção."}, status_code=400)
         if body.focusId is not None and not any(p.get("id") == body.focusId for p in team_of(conn.estado)):
             return JSONResponse({"error": "O Pokémon Foco precisa estar na equipe da conta."}, status_code=400)
-        store.set_setting(f"focus_id:{acc_id}", "" if body.focusId is None else str(body.focusId))
+        previous = store.get_setting(f"focus_id:{acc_id}").strip()
+        new = "" if body.focusId is None else str(body.focusId)
+        store.set_setting(f"focus_id:{acc_id}", new)
         store.set_setting(f"antiwipe_mode:{acc_id}", body.mode)
+        # Escolha explícita do Pokémon principal (guarda do líder). Só trocar o modo, com o mesmo Foco, não conta:
+        # o Foco pode ter vindo sozinho de um perfil e não é a escolha da pessoa.
+        if body.focusId is None:
+            store.set_setting(f"lead_id:{acc_id}", "")
+        elif new != previous:
+            store.set_setting(f"lead_id:{acc_id}", new)
         return {"ok": True}

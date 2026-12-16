@@ -1,14 +1,17 @@
 """Guarda do Pokémon principal: devolve a liderança a quem a pessoa escolheu quando o JOGO a tira.
 
-Por que isto existe: o painel só envia `team.active` quando a pessoa clica na foto do cartão. Mesmo assim o
-líder já apareceu trocado sozinho. O log mostra a causa: quando o líder desmaia o próprio jogo coloca outro
-da equipe em campo (evento `troca`, "Entrou em campo") e, depois do Revive ou da cura, ninguém devolve o lugar
-ao principal. A conta seguia caçando com um Pokémon mais fraco.
+Por que isto existe: quando o líder desmaia o próprio jogo coloca outro da equipe em campo (evento `troca`,
+"Entrou em campo") e, depois do Revive ou da cura, ninguém devolve o lugar ao principal. A conta seguia
+caçando com um Pokémon mais fraco.
 
-Regra (única e explícita): se a conta tem um Pokémon principal definido (o mesmo "Pokémon Foco" que a proteção
-defende) e ele está na equipe, vivo e usável, mas não é o que está em campo, a guarda pede `team.active` para ele.
-Ela NUNCA escolhe outro Pokémon, nunca age sem principal definido, e quando a pessoa troca o líder de propósito
-pelo cartão, o escolhido passa a ser o principal (ver `actions_api`).
+Regras (todas explícitas, para nunca trocar o líder sem a pessoa ter pedido):
+- O principal é o que a PESSOA escolheu (`lead_id`: o "Pokémon principal" de Automações, ou o clique no cartão
+  quando já há um principal). O "Pokémon Foco" que um perfil define sozinho NÃO conta: ele só protege contra wipe.
+  (Foi o erro da 6.10.0: o Foco padrão era o primeiro slot do time e, ao relogar, a guarda o punha em campo no
+  lugar do Pokémon que a pessoa usava. Ex.: Typhlosion virava Tyranitar.)
+- Só age depois de VER o principal em campo nesta conexão e de vê-lo desmaiar: é a troca feita pelo jogo.
+  Relogar, reconectar ou trocar à mão no jogo nunca mexem no líder.
+- Só pede `team.active` para o principal, vivo, na equipe e usável. Nunca escolhe outro Pokémon.
 """
 from __future__ import annotations
 
@@ -43,11 +46,13 @@ class LeadGuard:
         self._last_try = float("-inf")
         self._gave_up = False
         self._warned_missing = False
+        self._seen = False                    # o principal já esteve em campo nesta conexão
+        self._fainted = False                 # e desmaiou: a troca que veio depois foi do jogo
         self.restored = 0                     # quantas vezes devolveu (aparece no log de execução)
 
     # ------------------------------------------------------------ configuração
     def principal_id(self) -> int | None:
-        raw = self.store.get_setting(f"focus_id:{self.conn.acc.index}").strip()
+        raw = self.store.get_setting(f"lead_id:{self.conn.acc.index}").strip()
         return int(raw) if raw.isdigit() else None
 
     def _say(self, text: str) -> None:
@@ -56,6 +61,11 @@ class LeadGuard:
             aw._say(text)                      # entra no mesmo log de execução do cartão do Foco
         else:
             log.info("[%s] %s", self.conn.acc.name, text)
+
+    def _forget(self) -> None:
+        """Conexão nova (ou sem principal): nada do que foi visto antes vale."""
+        self._seen = self._fainted = False
+        self._reset()
 
     def _reset(self) -> None:
         self._since = None
@@ -71,14 +81,16 @@ class LeadGuard:
         c = self.conn
         pid = self.principal_id()
         if pid is None or not c.can_send:
-            self._reset()
+            self._forget()
             return None
         est = c.estado
-        if est.get("activeId") == pid:
-            self._reset()
-            return None
         mons = team_of(est)
         principal = next((p for p in mons if p.get("id") == pid), None)
+        if est.get("activeId") == pid:
+            self._seen = True
+            self._fainted = principal is not None and (principal.get("hp") or 0) <= 0
+            self._reset()
+            return None
         if principal is None:
             if not self._warned_missing:
                 self._warned_missing = True
@@ -87,6 +99,11 @@ class LeadGuard:
             return None
         self._warned_missing = False
         alive = (principal.get("hp") or 0) > 0
+        if self._seen and not alive:
+            self._fainted = True               # desmaiou depois de ter estado em campo: o jogo escolheu outro
+        if not (self._seen and self._fainted):
+            self._reset()                      # relogou, ou a pessoa trocou à mão: não é com a guarda
+            return None
         busy = bool(est.get("noCentro")) or getattr(c, "tower_busy", False)
         aw = getattr(c, "antiwipe", None)
         if aw is not None and aw.state != "idle":

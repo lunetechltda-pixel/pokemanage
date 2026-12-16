@@ -22,6 +22,7 @@ from market_service import MarketService
 from notify import DailyStats, Notifier
 from anti_stuck import AntiStuck
 from anti_wipe import AntiWipe
+from item_log import ItemLog
 from lead_guard import LeadGuard
 from auto_evolve import AutoEvolve
 from tower_raid import TowerRaid
@@ -96,6 +97,7 @@ class AccountManager:
         conn.route = RouteRunner(conn, self.store)
         conn.antiwipe = AntiWipe(conn, self.store)
         conn.leadguard = LeadGuard(conn, self.store)
+        conn.itemlog = ItemLog(self.store, acc.index)
         conn.autoevo = AutoEvolve(conn, self.store)
         conn.towerraid = TowerRaid(conn, self.store)
         conn.autosell = AutoSell(conn, self.store)

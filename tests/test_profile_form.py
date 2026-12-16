@@ -108,6 +108,18 @@ def test_protection_picks_the_team_leader_when_the_account_has_no_main_pokemon(e
     assert any("Charizard" in w for w in r["warnings"])
 
 
+def test_protection_picks_the_pokemon_in_use_not_the_first_slot(env):  # noqa: F811
+    """O bug do Typhlosion/Tyranitar: o primeiro slot virava Foco mesmo com outro em campo. E o Foco padrão
+    nunca vira o principal da guarda do líder."""
+    c, conn, acc_id, store = env
+    conn.estado["pokemons"] = [{"id": 1, "nome": "Tyranitar", "slot": 0}, {"id": 2, "nome": "Typhlosion", "slot": 1}]
+    conn.estado["activeId"] = 2
+    pid = create(c).json()["profile"]["id"]
+    c.post(f"/api/accounts/{acc_id}/profile", json={"profileId": pid}, headers=H)
+    assert store.get_setting(f"focus_id:{acc_id}") == "2"
+    assert store.get_setting(f"lead_id:{acc_id}").strip() == ""
+
+
 def test_a_chosen_main_pokemon_is_kept(env):  # noqa: F811
     c, conn, acc_id, store = env
     conn.estado["pokemons"] = [{"id": 7, "nome": "Charizard", "slot": 0}]

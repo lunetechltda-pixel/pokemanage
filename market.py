@@ -72,6 +72,7 @@ class MarketClient:
         self._fixed_offset = 0                 # usado enquanto não há amostra (e nos testes)
         self._clock: deque[tuple[float, int]] = deque(maxlen=400)   # (quando, servidorAgora - relógio local)
         self.events: list = []                 # callbacks(ev) para eventos de mercado (marketVendido etc.)
+        self.on_listing = None                 # callback(item_id, qtd, preco, moeda): o bot anunciou um item (histórico)
 
     # ------------------------------------------------------------ ciclo
     def bind(self, ws) -> None:
@@ -233,6 +234,11 @@ class MarketClient:
             await asyncio.sleep(gap)
         self._last_sent = time.monotonic()
         await self._ws.send(json.dumps(frame))
+        if frame.get("t") == "market.criar" and frame.get("tipo") == "item" and self.on_listing is not None:
+            try:
+                self.on_listing(frame.get("itemId"), int(frame.get("qtd") or 0), frame.get("preco"), frame.get("moeda"))
+            except Exception:  # noqa: BLE001 - o histórico nunca derruba um anúncio
+                log.exception("[%s] histórico de itens falhou", self.account_name)
 
     async def request(self, frame: dict, match, timeout: float = REQUEST_TIMEOUT_S) -> dict:
         """Envia `frame` e devolve a primeira resposta que `match` aceitar."""

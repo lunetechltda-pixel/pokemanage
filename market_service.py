@@ -25,6 +25,7 @@ import re
 import market_stats
 from game_data import ITEM_NAMES, item_meta
 from item_labels import display_name, is_retired, is_zmove_item, item_icon_path, item_name
+from item_log import sale_qty
 from market import MarketError
 from notify import BLUE, GOLD, GREEN
 
@@ -50,6 +51,7 @@ SELL_RISE = 0.25                 # ...a menos que o ágio suba mais 25 pontos
 SELL_MIN_SOLD = 3                # média de 7 dias só vale com algumas vendas
 COLLECT_EVERY_S = 60             # coleta das vendas do servidor (aba Análise)
 SALE_CHECK_S = 60              # confere as vendas das contas
+ITEM_SALES_CHECK_S = 90        # passa as vendas de itens para o histórico da aba Inventário
 NO_BUDGET_CAP = 10**15            # regra sem orçamento diário: só o saldo da conta limita
 WIN_BATCH_S = 3                 # espera para juntar as compras de várias contas no mesmo anúncio
 SITE = "https://pokeidle.io"
@@ -165,6 +167,7 @@ class MarketService:
         self._sell_alerted: dict[tuple[int, str], tuple[float, float]] = {}   # (item, moeda) -> (quando, ágio)
         self._sell_at = 0.0
         self._sale_at = 0.0
+        self._item_sales_at = 0.0
         self._collect_at = 0.0
 
     # ------------------------------------------------------------ contas
@@ -735,6 +738,45 @@ class MarketService:
             if len(new) > 5:
                 self.notifier.send(f"💸 Mais {len(new) - 5} vendas em {c.acc.nick}", "Veja em Mercado → Vendas.", GOLD)
 
+    async def item_sales_sync(self) -> None:
+        """Passa para o histórico de itens de cada conta as vendas novas do extrato (quando e quanto vendeu)."""
+        now = time.time()
+        if now - self._item_sales_at < ITEM_SALES_CHECK_S:
+            return
+        self._item_sales_at = now
+        for c in self.online():
+            itemlog = getattr(c, "itemlog", None)
+            if itemlog is None:
+                continue
+            key = f"itemsale_seen_{c.acc.index}"
+            seen = int(self.store.get_setting(key) or 0)
+            try:
+                res = await c.market.historico("vendas", 0, {})
+            except MarketError:
+                continue
+            rows = []
+            for r in res.get("linhas") or []:
+                try:
+                    if isinstance(r, dict) and r.get("tipo") in (None, "item"):
+                        rows.append((int(r["em"]), r))
+                except (KeyError, TypeError, ValueError):
+                    continue
+            rows.sort(key=lambda x: x[0])
+            if not seen:     # primeira leitura: marca o ponto de partida sem inventar o passado
+                self.store.set_setting(key, str(rows[-1][0] if rows else int(now * 1000)))
+                continue
+            new = [(em, r) for em, r in rows if em > seen]
+            if not new:
+                continue
+            self.store.set_setting(key, str(max(em for em, _ in new)))
+            for em, r in new:
+                iid = r.get("itemId") if isinstance(r.get("itemId"), int) else None
+                name = (self.item_info(iid)["name"] if iid else None) or str(r.get("descricao") or "item")
+                moeda = "Gemas" if r.get("moeda") == "orb" else "Gold"
+                bruto = r.get("bruto")
+                price = f"{int(bruto):,} {moeda}".replace(",", ".") if isinstance(bruto, (int, float)) else moeda
+                itemlog.record("vendido", iid, name, sale_qty(r), f"vendido por {price}", ts=em / 1000)
+
     # ------------------------------------------------------------ laço
     async def collect_sales(self) -> None:
         """Guarda as vendas novas do servidor para a aba Análise (uma consulta por minuto)."""
@@ -753,7 +795,7 @@ class MarketService:
         except Exception:  # noqa: BLE001
             log.exception("coleta de vendas falhou")
         await self.snapshot_if_due()
-        for job in (self.sell_alerts, self.sale_alerts):
+        for job in (self.sell_alerts, self.sale_alerts, self.item_sales_sync):
             try:
                 await job()
             except MarketError as e:

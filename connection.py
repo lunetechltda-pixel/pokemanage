@@ -242,6 +242,8 @@ class AccountConnection:
         self.drop_gate = DropGate()                # só vale como drop o que o jogo avisou num abate (não compra/devolução)
         self.session_items = SessionItems(self.drop_gate)
         self.drops = SessionDrops(self.drop_gate)  # Boss Tokens e fragmentos da sessão (aba Sessão)
+        self.itemlog = None                        # histórico de itens da conta (o AccountManager liga)
+        self._last_buy_at = float("-inf")          # última compra no Market desta conta (para explicar um aumento sem abate)
         self.shinies = ShinyTracker()
         self.captures = CaptureTracker()           # capturas da sessão: todas, P4 e nota acima de 4
         self._catalog_task: asyncio.Task | None = None
@@ -269,6 +271,8 @@ class AccountConnection:
         self.balls = BallManager(account.name, self.estado, account.ball_priority)
         self.shop = ShopManager(account.name, self.estado)
         self.market = MarketClient(account.name, self.estado)
+        self.market.events.append(self._on_market_event)
+        self.market.on_listing = self._on_listing
         self.pending_hunt: str | None = None      # hunt pedida no painel, aguardando a trava de combate acabar
         self._force_slug: str | None = None       # hunt a reenviar mesmo que a sessão diga que já está nela
         self.center_hold = False                  # foi ao Centro a pedido: o vigia não puxa de volta
@@ -770,6 +774,7 @@ class AccountConnection:
         before = dict(self.session_items.gained)
         self.session_items.update(self.estado)
         dropped = self.drops.update(self.estado, self.itens_nossos)
+        self._log_item_history()
         self._log_refused()
         if self.session_items.gained != before:
             self._on_rare_items(before)
@@ -786,6 +791,30 @@ class AccountConnection:
             k = ev.get("k")
             if (k == "morte" and ev.get("quem") == "selvagem") or k == "bossMorto":
                 self.drop_gate.credit(ev.get("drops"))
+
+    def _log_item_history(self) -> None:
+        """Passa para o histórico da conta o que acabou de ser contado como drop e o que ficou de fora."""
+        if self.itemlog is None:
+            return
+        for key, n in self.drops.last_settled.items():
+            self.itemlog.record("drop", SessionDrops._item_id(key), self.drops.name_of(key), n,
+                                "dropou de um abate")
+        gains = self.drops._gains
+        if gains is not None:
+            recent_buy = time.monotonic() - self._last_buy_at < 90
+            for key, name, n in gains.refused:
+                self.itemlog.returned_or_other(SessionDrops._item_id(key), name, n, recent_buy)
+
+    def _on_market_event(self, ev: dict) -> None:
+        if ev.get("k") == "marketComprado":
+            self._last_buy_at = time.monotonic()
+
+    def _on_listing(self, item_id, qty: int, price, moeda) -> None:
+        """O bot anunciou um item no Market: entra no histórico (o desfecho vem depois: vendido ou voltou da loja)."""
+        if self.itemlog is None or not isinstance(item_id, int) or qty <= 0:
+            return
+        coin = "Gemas" if moeda == "orb" else "Gold"
+        self.itemlog.record("anunciado", item_id, item_name(item_id), qty, f"anunciado a {price} {coin} cada")
 
     def _log_refused(self) -> None:
         """Aumento de item sem drop de abate (compra no Market, anúncio devolvido...): fica fora, e o log diz quais."""

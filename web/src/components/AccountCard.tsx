@@ -1,5 +1,5 @@
 import { motion, useDragControls, type PanInfo } from "framer-motion";
-import { Clock, Crosshair, Crown, MapPin, Maximize2, Minimize2, Swords, Ticket, TriangleAlert } from "lucide-react";
+import { Clock, Compass, Crosshair, Crown, MapPin, Maximize2, Minimize2, Swords, Ticket, TriangleAlert } from "lucide-react";
 import { BrowserButton } from "@/components/BrowserButton";
 import { Rate } from "@/components/Rate";
 import { DropGrid } from "@/components/SessionDrops";
@@ -16,7 +16,7 @@ import { memo, useEffect, useRef, useState } from "react";
 import { PokemonSprite, ShinyMark } from "@/components/Sprites";
 import { AccountSelectors } from "@/components/AccountSelectors";
 import { StatusPill } from "@/components/StatusPill";
-import { TowerLine } from "@/components/TowerLine";
+import { TowerLine, autoHuntText } from "@/components/TowerLine";
 import { XpMedallion, XpRace, XpSpark, XpVersus } from "@/components/XpMeters";
 import { AnimatedNumber, Coin, GoldPerHourIcon } from "@/components/ui";
 import { serverNow, useAccount } from "@/lib/telemetry";
@@ -448,6 +448,7 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
   const hpColor = hpPct > 50 ? "#a3c99a" : hpPct > 20 ? "#76b5ae" : "#d98080";
   const huntName = acc.huntName ?? prettySlug(acc.hunt?.slug);
   const special = huntStateIsSpecial(acc);
+  const auto = autoHuntText(acc.huntMode, acc.huntStatus);
 
   return (
     <motion.article
@@ -495,7 +496,7 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
               <p className="flex items-center gap-1.5 truncate text-xs text-mute" title="Hunt em execução">
                 <Crosshair className="size-3.5 shrink-0 text-poke-gold" aria-hidden />
                 <span className="sr-only">Hunt atual: </span>
-                <b className="truncate font-semibold text-fg">{huntName}</b>
+                <b className="truncate font-semibold text-fg">{auto ? auto.text : huntName}</b>
               </p>
             )}
           </div>
@@ -583,9 +584,13 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
 
       <footer className="mt-4 flex h-8 items-center justify-between gap-3 overflow-hidden whitespace-nowrap border-t border-line pt-3 text-xs text-mute">
         <span className="flex min-w-0 items-center gap-1.5 truncate" title="Hunt em execução">
-          <Crosshair className="size-3.5 shrink-0 text-poke-gold" aria-hidden />
-          <span className="sr-only">Hunt atual: </span>
-          <b className="truncate font-semibold text-fg">{huntName}</b>
+          {auto ? (
+            <Compass className={`size-3.5 shrink-0 text-poke-gold ${auto.moving ? "animate-pulse" : ""}`} aria-hidden />
+          ) : (
+            <Crosshair className="size-3.5 shrink-0 text-poke-gold" aria-hidden />
+          )}
+          <span className="sr-only">{auto ? "Hunt automática: " : "Hunt atual: "}</span>
+          <b className="truncate font-semibold text-fg" role={auto ? "status" : undefined}>{auto ? auto.text : huntName}</b>
           {acc.hunt && <span className="shrink-0">· {fmtDuration(acc.hunt.minutes)}</span>}
           {acc.hunt && acc.hunt.kills > 0 && <span className="tnum hidden shrink-0 sm:inline">· {fmtShort(acc.hunt.kills)} abates</span>}
         </span>

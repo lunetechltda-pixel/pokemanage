@@ -121,6 +121,17 @@ CREATE TABLE IF NOT EXISTS market_log (
     status TEXT NOT NULL,
     text TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS item_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts REAL NOT NULL,
+    account_id INTEGER NOT NULL,
+    kind TEXT NOT NULL,              -- drop | anunciado | vendido | retornou | comprado | outro
+    item_id INTEGER,
+    name TEXT NOT NULL,
+    qty INTEGER NOT NULL,
+    text TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_item_log_acc ON item_log(account_id, id);
 CREATE TABLE IF NOT EXISTS route_steps (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     account_id INTEGER NOT NULL,
@@ -529,6 +540,45 @@ class Store:
             rows = self._db.execute("SELECT * FROM market_log ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
         return [{"id": r["id"], "ts": r["ts"], "accountId": r["account_id"], "ruleId": r["rule_id"],
                  "status": r["status"], "text": r["text"]} for r in rows]
+
+    # ----------------------------------------------------------- histórico de itens (aba Inventário)
+    ITEM_LOG_KEEP = 1500        # por conta
+
+    def add_item_log(self, account_id: int, kind: str, item_id: int | None, name: str, qty: int, text: str,
+                     ts: float | None = None) -> None:
+        with self._lock:
+            self._db.execute("INSERT INTO item_log(ts, account_id, kind, item_id, name, qty, text) VALUES(?,?,?,?,?,?,?)",
+                             (time.time() if ts is None else ts, account_id, kind, item_id, name[:120], int(qty), text[:300]))
+            self._db.execute(
+                "DELETE FROM item_log WHERE account_id=? AND id NOT IN "
+                "(SELECT id FROM item_log WHERE account_id=? ORDER BY id DESC LIMIT ?)",
+                (account_id, account_id, self.ITEM_LOG_KEEP))
+            self._db.commit()
+
+    def item_log(self, account_id: int | None = None, limit: int = 200, item_id: int | None = None) -> list[dict]:
+        sql, args = "SELECT * FROM item_log WHERE 1=1", []
+        if account_id is not None:
+            sql += " AND account_id=?"
+            args.append(account_id)
+        if item_id is not None:
+            sql += " AND item_id=?"
+            args.append(item_id)
+        sql += " ORDER BY id DESC LIMIT ?"
+        args.append(max(1, min(int(limit), 1000)))
+        with self._lock:
+            rows = self._db.execute(sql, args).fetchall()
+        return [{"id": r["id"], "ts": r["ts"], "accountId": r["account_id"], "kind": r["kind"], "itemId": r["item_id"],
+                 "name": r["name"], "qty": r["qty"], "text": r["text"]} for r in rows]
+
+    def item_open_listed(self, account_id: int, item_id: int, max_age_s: float) -> int:
+        """Unidades anunciadas sem desfecho: anunciado − vendido − retornou, olhando só os últimos `max_age_s`."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT kind, SUM(qty) AS n FROM item_log WHERE account_id=? AND item_id=? AND ts>=? "
+                "AND kind IN ('anunciado','vendido','retornou') GROUP BY kind",
+                (account_id, item_id, time.time() - max_age_s)).fetchall()
+        n = {r["kind"]: r["n"] or 0 for r in rows}
+        return max(0, n.get("anunciado", 0) - n.get("vendido", 0) - n.get("retornou", 0))
 
     # ----------------------------------------------------------- migração do .env
     def import_env_once(self) -> int:

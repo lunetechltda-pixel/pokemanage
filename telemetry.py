@@ -557,6 +557,8 @@ def create_app(
         register_profile_routes(app, manager, store, auth)
         from sales_api import register_sales_routes
         register_sales_routes(app, manager, store, auth)
+        from item_log_api import register_item_log_routes
+        register_item_log_routes(app, manager, store, auth)
         from prey_api import register_prey_routes
         register_prey_routes(app, manager, auth)
         from activity_api import register_activity_routes

@@ -13,7 +13,6 @@ import { AboutSection } from "@/components/AboutSection";
 import { UpdateSection } from "@/components/UpdateCard";
 import { ConfirmDialog, Reveal } from "@/components/ui";
 import { KamiPanel } from "@/components/KamiPanel";
-import { desktopBridge } from "@/lib/desktop";
 import { UI_SCALES, setScale, useUiScale } from "@/lib/uiScale";
 import {
   AuthError,
@@ -1022,17 +1021,20 @@ function UiScalePicker() {
   );
 }
 
-/** Entrada discreta da administradora (Kami), no fim de Configurações: pede a senha dela. */
+/** Fim de Configurações: "Sou admin" abre o campo da senha da Kami e libera o painel de usuários. Aparece sempre. */
 function AdminEntry() {
   const [open, setOpen] = useState(false);
-  if (!(desktopBridge() || import.meta.env.VITE_MOCK)) return null;
   return (
-    <div className="flex justify-end pt-2">
-      <button type="button" className="text-xs text-mute/60 underline-offset-2 transition-colors hover:text-mute hover:underline" onClick={() => setOpen(true)}>
+    <section aria-labelledby="admin-title" className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+      <div className="min-w-0">
+        <h3 id="admin-title" className="text-sm font-semibold">Administração</h3>
+        <p className="text-xs text-mute">Só para quem administra os usuários do app. Pede a senha da Kami.</p>
+      </div>
+      <button type="button" className="btn" onClick={() => setOpen(true)} aria-haspopup="dialog">
         Sou admin
       </button>
       <KamiPanel open={open} onClose={() => setOpen(false)} />
-    </div>
+    </section>
   );
 }
 

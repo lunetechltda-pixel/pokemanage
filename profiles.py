@@ -319,9 +319,12 @@ async def apply(manager: "AccountManager", store: "Store", acc_id: int, profile:
     store.set_setting(f"antiwipe_mode:{acc_id}", protect)
     if protect != "off" and not store.get_setting(f"focus_id:{acc_id}").strip():
         team = team_of(conn.estado)
-        if team:                               # sem Pokémon principal a proteção não age: fica o líder do time
-            store.set_setting(f"focus_id:{acc_id}", str(team[0].get("id")))
-            warnings.append(f"Pokémon principal protegido: {team[0].get('nome')}. Troque em Automações se quiser outro.")
+        # sem Pokémon principal a proteção não age: fica o líder que a conta está usando (não o primeiro slot,
+        # que pode ser outro). Isto só protege contra wipe: NÃO decide quem fica em campo (ver lead_guard).
+        lead = next((p for p in team if p.get("id") == conn.estado.get("activeId")), None) or (team[0] if team else None)
+        if lead is not None:
+            store.set_setting(f"focus_id:{acc_id}", str(lead.get("id")))
+            warnings.append(f"Pokémon protegido contra wipe: {lead.get('nome')}. Troque em Automações se quiser outro.")
     if "returnToHunt" in data:
         store.set_flag(f"return_to_hunt:{acc_id}", bool(data["returnToHunt"]))
     for name, prefix in SECTIONS.items():

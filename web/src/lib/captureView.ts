@@ -24,8 +24,9 @@ export const BALLS: { id: BallColor; label: string; top: string; band: string }[
   { id: "shiny", label: "Dourada (Shiny)", top: "#e9b824", band: "#8a6410" },
 ];
 
+/** O critério do contador é sempre o de Captura e avisos: escolhas antigas ("todos", "P4+"...) salvas no aparelho são ignoradas. */
 export function readChoice(raw: { rule?: string; ball?: string } | undefined | null): CaptureChoice {
-  const rule = RULES.find((r) => r.id === raw?.rule)?.id ?? "alerts";
+  const rule: CaptureRule = "alerts";
   const ball = BALLS.find((b) => b.id === raw?.ball)?.id ?? "poke";
   return { rule, ball };
 }

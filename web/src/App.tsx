@@ -217,9 +217,10 @@ export default function App() {
   useEffect(() => {
     toTop();      // em bloco: scrollTo devolve uma promessa no Chrome novo, e o React a chamaria como limpeza
   }, [tab, autoPage]);
-  // Na Automação a janela menor encolhe o conjunto todo (mesma estrutura, controles no mesmo lugar) em vez de esticar.
+  // No Dashboard e na Automação a janela menor encolhe o conjunto todo (mesma estrutura, 2 colunas, controles no mesmo
+  // lugar) em vez de esticar, quebrar ou trocar de 2 colunas para 1.
   useEffect(() => {
-    setAutoFit(tab === "automacao");
+    setAutoFit(tab === "automacao" || tab === "dashboard");
     return () => setAutoFit(false);
   }, [tab]);
 

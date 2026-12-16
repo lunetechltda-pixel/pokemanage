@@ -3,6 +3,7 @@ import { useState } from "react";
 import { GlobalHighlights } from "@/components/GlobalHighlights";
 import { Reveal } from "@/components/ui";
 import { ItemsView } from "@/components/ItemsView";
+import { ItemLogView } from "@/components/ItemLogView";
 import { PokemonsView } from "@/components/PokemonsView";
 import { ValueCard } from "@/components/ValueCard";
 import { useValuation } from "@/lib/valuation";
@@ -11,7 +12,7 @@ import { useAccountIds } from "@/lib/telemetry";
 /** Seletor de conta (controlado pelo App, fica no cabeçalho) + abas Itens / Pokémon. */
 export function InventoryView({ account, onAccount }: { account: string; onAccount: (v: string) => void }) {
   const ids = useAccountIds();
-  const [sub, setSub] = useState<"items" | "pokemons">("items");
+  const [sub, setSub] = useState<"items" | "pokemons" | "history">("items");
   const selected = account === "all" || ids.includes(account) ? account : "all";
   const val = useValuation();
 
@@ -31,10 +32,13 @@ export function InventoryView({ account, onAccount }: { account: string; onAccou
         <button role="tab" aria-selected={sub === "pokemons"} className="btn" data-active={sub === "pokemons"} onClick={() => setSub("pokemons")}>
           Pokémon
         </button>
+        <button role="tab" aria-selected={sub === "history"} className="btn" data-active={sub === "history"} onClick={() => setSub("history")}>
+          Histórico
+        </button>
       </div>
       </Reveal>
       <Reveal key={sub} index={2}>
-        {sub === "items" ? <ItemsView account={selected} valuation={val.data} /> : <PokemonsView account={selected} valuation={val.data} />}
+        {sub === "items" ? <ItemsView account={selected} valuation={val.data} /> : sub === "pokemons" ? <PokemonsView account={selected} valuation={val.data} /> : <ItemLogView account={selected} />}
       </Reveal>
     </AccountPanel>
     </div>

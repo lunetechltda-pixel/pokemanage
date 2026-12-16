@@ -407,8 +407,22 @@ function installMockApi(accs: AccountSnapshot[]) {
       if (acc) acc.browserOpen = game[2] === "open";
       return json({ ok: true, closed: true });
     }
-    if (path === "/api/core") return json({ version: "6.10.0", supported: true, pending: location.search.includes("update") ? ["demo.zip"] : [], restartNeeded: false, ui: "demo", newVersion: location.search.includes("update") ? "4.1.0" : null });
-    if (path === "/api/core/update") return json({ applied: [], version: "6.10.0", restarting: false, message: "Tela recarregada. As contas continuam conectadas." });
+    if (path === "/api/item-log") {
+      const now = Math.floor(Date.now() / 1000);
+      const labels = { drop: "Dropou de abate", anunciado: "Anunciado no Market", vendido: "Vendido", retornou: "Voltou da loja (não vendeu)", comprado: "Comprado no Market", outro: "Entrou sem abate" };
+      const row = (id: number, ago: number, kind: string, qty: number, name: string, text: string, nick = "Treinador1") => ({ id, ts: now - ago, accountId: 1, nick, kind, itemId: 70000, name, qty, text });
+      return json({ labels, entries: [
+        row(7, 120, "retornou", 2, "Bronze Boss Token", "voltou da loja: o anúncio acabou sem vender"),
+        row(6, 3300, "vendido", 1, "Bronze Boss Token", "vendido por 48.000 Gold"),
+        row(5, 7200, "anunciado", 3, "Bronze Boss Token", "anunciado a 48000 Gold cada"),
+        row(4, 7260, "drop", 1, "Bronze Boss Token", "dropou de um abate"),
+        row(3, 9000, "drop", 1, "Fragmento de Shiny Stone", "dropou de um abate"),
+        row(2, 15000, "comprado", 2, "Bronze Boss Token", "entrou por compra no Market"),
+        row(1, 20000, "drop", 1, "Fragmento de Chave", "dropou de um abate"),
+      ] });
+    }
+    if (path === "/api/core") return json({ version: "6.10.1", supported: true, pending: location.search.includes("update") ? ["demo.zip"] : [], restartNeeded: false, ui: "demo", newVersion: location.search.includes("update") ? "4.1.0" : null });
+    if (path === "/api/core/update") return json({ applied: [], version: "6.10.1", restarting: false, message: "Tela recarregada. As contas continuam conectadas." });
     if (path === "/api/logs") {
       const ev = (s: number, nick: string, account: string, source: string, text: string) => ({ ts: Date.now() - s * 1000, nick, account, source, text });
       const a = accs[0], b = accs[1] ?? accs[0];

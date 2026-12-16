@@ -110,6 +110,7 @@ class SessionDrops:
         self.gained: dict[str, int] = {}
         self.info: dict[str, dict] = {}             # chave -> {name, icon} como o jogo mandou
         self._last: dict[str, int] | None = None
+        self.last_settled: dict[str, int] = {}      # o que a última atualização contou como drop (vira linha do histórico)
         self._gains = Gains(gate, "drops") if gate is not None else None   # sem gate conta todo aumento (testes)
 
     def _read(self, estado: dict, server_items: dict) -> dict[str, int]:
@@ -149,9 +150,13 @@ class SessionDrops:
             for key, n in dropped.items():
                 self._gains.add(key, self._item_id(key), (self.info.get(key) or {}).get("name") or key, n)
             dropped = self._gains.settle()
+        self.last_settled = dict(dropped)
         for key, n in dropped.items():
             self.gained[key] = self.gained.get(key, 0) + n
         return bool(dropped)
+
+    def name_of(self, key: str) -> str:
+        return (self.info.get(key) or {}).get("name") or key
 
     @staticmethod
     def _item_id(key: str) -> int:

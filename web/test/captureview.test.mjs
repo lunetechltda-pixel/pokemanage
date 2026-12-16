@@ -24,8 +24,9 @@ test("escolha inválida ou antiga volta ao padrão", () => {
   // O padrão é o que a pessoa marcou em Automação > Captura e avisos.
   assert.deepEqual(readChoice(undefined), { rule: "alerts", ball: "poke" });
   assert.deepEqual(readChoice({ rule: "good", ball: "rosa" }), { rule: "alerts", ball: "poke" });
-  assert.deepEqual(readChoice({ rule: "all", ball: "poke" }), { rule: "all", ball: "poke" });
-  assert.deepEqual(readChoice({ rule: "p5", ball: "master" }), { rule: "p5", ball: "master" });
+  // O contador do cartão segue só Captura e avisos: o critério antigo salvo no aparelho ("todos", "P5+") é ignorado.
+  assert.deepEqual(readChoice({ rule: "all", ball: "poke" }), { rule: "alerts", ball: "poke" });
+  assert.deepEqual(readChoice({ rule: "p5", ball: "master" }), { rule: "alerts", ball: "master" });
 });
 
 test("há as cinco pokébolas pedidas", () => {
