@@ -19,6 +19,7 @@ export function startMock(emit: (m: SnapshotMessage) => void, setState: (s: Conn
     goldPerHour: 15_000 + i * 3_000,
     captured: { session: 140 + i * 37, p4: i, p5: i > 1 ? 1 : 0, top: i, good: 20 + i, failed: 3 + i, total: 2_400 + i * 311, shiny: i },
     huntPauseUntil: i === 1 ? Date.now() + 165_000 : null,
+    proxy: i === 2 ? "socks5" : null,
     prey: i === 0 ? { pk: 19, name: "Rattata", bonus: "captura" as const, stars: 4, value: 8 } : null,
     huntOff: i === 3,
     inCenter: i === 2,
@@ -430,8 +431,8 @@ function installMockApi(accs: AccountSnapshot[]) {
         row(1, 20000, "drop", 1, "Fragmento de Chave", "dropou de um abate"),
       ] });
     }
-    if (path === "/api/core") return json({ version: "6.10.4", supported: true, pending: location.search.includes("update") ? ["demo.zip"] : [], restartNeeded: false, ui: "demo", newVersion: location.search.includes("update") ? "4.1.0" : null });
-    if (path === "/api/core/update") return json({ applied: [], version: "6.10.4", restarting: false, message: "Tela recarregada. As contas continuam conectadas." });
+    if (path === "/api/core") return json({ version: "6.10.5", supported: true, pending: location.search.includes("update") ? ["demo.zip"] : [], restartNeeded: false, ui: "demo", newVersion: location.search.includes("update") ? "4.1.0" : null });
+    if (path === "/api/core/update") return json({ applied: [], version: "6.10.5", restarting: false, message: "Tela recarregada. As contas continuam conectadas." });
     if (path === "/api/logs") {
       const ev = (s: number, nick: string, account: string, source: string, text: string) => ({ ts: Date.now() - s * 1000, nick, account, source, text });
       const a = accs[0], b = accs[1] ?? accs[0];

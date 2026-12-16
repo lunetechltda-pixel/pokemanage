@@ -44,6 +44,7 @@ PERIOD_LABELS = {"24h": "24 horas", "3d": "3 dias", "7d": "7 dias"}
 DEFAULT_PERIOD = "7d"
 CURRENCIES = {"gold": "ouro", "orb": "Gemas"}
 COOLDOWN_S = 10 * 60
+CROWDED_COOLDOWN_S = 30 * 60   # com metade dos espaços ou mais ocupada, junta mais por anúncio
 CHECK_S = 300.0
 MAX_LISTINGS = 20            # limite de anúncios do próprio jogo
 MAX_PERCENT = 1000
@@ -145,6 +146,7 @@ class AutoSell:
         self._seen: dict[int, dict] = {}         # itemId -> regra do último ciclo (perfil de venda grava direto)
         self.reasons: dict[int, str] = {}        # itemId -> por que o que sobra da reserva ainda não foi anunciado
         self._reason_code: dict[int, str] = {}   # idem, o código estável (o texto muda com a contagem de minutos)
+        self._refused: dict[int, str] = {}       # itemId -> o que o jogo disse ao recusar o último anúncio
 
     @property
     def _key(self) -> str:
@@ -190,6 +192,11 @@ class AutoSell:
             self._reason_code[iid] = code
             log.info("[%s] venda automática: %s sobra acima da reserva e não foi anunciado: %s",
                      getattr(self.conn.acc, "name", "?"), name, text)
+
+    def refused(self, iid: int, reason: str) -> None:
+        """O jogo recusou o último anúncio deste item: fica registrado como o motivo de ele não estar à venda."""
+        self._refused[iid] = reason
+        self._log(f"{item_name(iid)}: o jogo recusou o anúncio ({reason}).")
 
     def card(self) -> dict:
         return {**self.config(), "log": list(self.events)[-15:], "alerts": self.sell_alerts()}
@@ -243,6 +250,11 @@ class AutoSell:
         market = self.conn.market
         mine = (await market.meus()).get("linhas") or []
         slots = self.max_listings - len(mine)
+        crowded = len(mine) * 2 >= self.max_listings
+        per_item: dict[int, int] = {}
+        for line in mine:
+            if isinstance(line.get("itemId"), int):
+                per_item[line["itemId"]] = per_item.get(line["itemId"], 0) + 1
         medias = None
         listed = 0
         for pos, r in enumerate(cfg["rules"]):
@@ -251,8 +263,12 @@ class AutoSell:
                 for rest in cfg["rules"][pos:]:
                     stock = int((self.conn.estado.get("items") or {}).get(str(rest["itemId"]), 0) or 0)
                     if stock - max(rest["reserve"], holdings.activity_keep(self.conn, rest["itemId"])) >= 1:
+                        who = ""
+                        if per_item:
+                            top = max(per_item, key=per_item.get)
+                            who = f"; {item_name(top)} ocupa {per_item[top]}"
                         self._why(rest["itemId"], item_name(rest["itemId"]), "slots",
-                                  f"limite de {self.max_listings} anúncios abertos no Market ({len(mine)} agora): espero algum vender")
+                                  f"limite de {self.max_listings} anúncios abertos no Market ({len(mine)} agora{who}): espero algum vender")
                 break
             iid = r["itemId"]
             if self._seen.get(iid, r) != r:                  # a regra mudou: esquece a espera e o alerta antigos
@@ -265,10 +281,15 @@ class AutoSell:
             if qty < 1:
                 self._why(iid, name, None)
                 continue
-            wait = COOLDOWN_S - (self.clock() - self._last.get(iid, -COOLDOWN_S))
+            pause = CROWDED_COOLDOWN_S if crowded else COOLDOWN_S
+            wait = pause - (self.clock() - self._last.get(iid, -pause))
             if wait > 0:
-                self._why(iid, name, "cooldown", f"pausa de {COOLDOWN_S // 60} min entre anúncios do mesmo item: "
-                                                  f"anuncio de novo em cerca de {max(1, round(wait / 60))} min")
+                if iid in self._refused:
+                    self._why(iid, name, "refused", f"o jogo recusou o último anúncio ({self._refused[iid]}); "
+                                                    f"tento de novo em cerca de {max(1, round(wait / 60))} min")
+                else:
+                    self._why(iid, name, "cooldown", f"pausa de {pause // 60} min entre anúncios do mesmo item: "
+                                                     f"anuncio de novo em cerca de {max(1, round(wait / 60))} min")
                 continue
             moeda = r["moeda"]
             lines = (await market.item(iid, moeda)).get("linhas") or []
@@ -300,6 +321,7 @@ class AutoSell:
             self._alerts.pop(iid, None)
             if not self._rule_now(r):
                 continue
+            self._refused.pop(iid, None)                       # a resposta deste anúncio decide de novo
             await market._send({"t": "market.criar", "tipo": "item", "itemId": iid, "pokemonId": None, "casaId": None,
                                 "bicicletaId": None, "qtd": qty, "preco": price, "moeda": moeda, "dias": None,
                                 "dm": False})

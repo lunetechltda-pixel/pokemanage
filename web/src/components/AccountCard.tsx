@@ -1,5 +1,5 @@
 import { motion, useDragControls, type PanInfo } from "framer-motion";
-import { Clock, Compass, Crosshair, Crown, MapPin, Maximize2, Minimize2, Swords, Ticket, TriangleAlert } from "lucide-react";
+import { Clock, Compass, Crosshair, Crown, MapPin, Maximize2, Minimize2, Network, Swords, Ticket, TriangleAlert } from "lucide-react";
 import { BrowserButton } from "@/components/BrowserButton";
 import { Rate } from "@/components/Rate";
 import { DropGrid } from "@/components/SessionDrops";
@@ -136,6 +136,7 @@ function CompactBody({ acc }: { acc: AccountSnapshot }) {
       </div>
       <div className="flex min-w-0 items-center gap-1.5 sm:gap-2 sm:self-center">
         <h3 className="truncate text-sm font-semibold leading-tight sm:text-base">{acc.nick}</h3>
+        {acc.proxy && <Network className="size-3.5 shrink-0 text-poke-gold" aria-label={`Conta com proxy ${acc.proxy}`} />}
         <StatusPill status={acc.status} />
       </div>
       <div className="order-last col-span-3">
@@ -512,6 +513,11 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
           <div className="flex items-center justify-between gap-2">
             <h3 className="min-w-0 truncate text-base font-medium leading-tight">
               {acc.nick}
+              {acc.proxy && (
+                <span className="ml-1.5 inline-flex align-middle text-poke-gold" title={`Sessão isolada: esta conta sai por um proxy ${acc.proxy}`}>
+                  <Network className="size-3.5" aria-label={`Conta com proxy ${acc.proxy}`} />
+                </span>
+              )}
               {acc.vip && (
                 <span className="ml-2 rounded-full border border-edge/60 px-2 py-0.5 align-middle font-sans text-[10px] font-semibold leading-none text-poke-gold">VIP</span>
               )}
@@ -553,15 +559,21 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
         </div>
       </header>
 
-      <div className="mt-1 space-y-1 [&:not(:has(>*:not(:empty)))]:hidden">
-        {special && <HuntState acc={acc} huntName={huntName} />}
-        <Strip>
-          <TowerLine accId={acc.id} tower={acc.tower} huntMode={acc.huntMode} huntStatus={acc.huntStatus} />
-          <RouteLine route={acc.route} />
-          {acc.supplyAlert && <Pill warn title={acc.supplyAlert} icon={<TriangleAlert className="size-3.5" aria-hidden />}>{acc.supplyAlert}</Pill>}
-          {acc.huntPending && <Pill>na fila: <span className="text-poke-gold">{acc.huntPending.name}</span></Pill>}
-          <StatusPills acc={acc} />
-        </Strip>
+      {/* Faixa de altura fixa: aviso importante (pausa, Prey, Foco caído...) tem prioridade; senão, o que a automação faz. */}
+      <div className="mt-1 flex h-6 items-center">
+        {special ? (
+          <div className="min-w-0 flex-1"><HuntState acc={acc} huntName={huntName} inline /></div>
+        ) : (
+          <div className="min-w-0 flex-1">
+            <Strip>
+              <TowerLine accId={acc.id} tower={acc.tower} huntMode={acc.huntMode} huntStatus={acc.huntStatus} />
+              <RouteLine route={acc.route} />
+              {acc.supplyAlert && <Pill warn title={acc.supplyAlert} icon={<TriangleAlert className="size-3.5" aria-hidden />}>{acc.supplyAlert}</Pill>}
+              {acc.huntPending && <Pill>na fila: <span className="text-poke-gold">{acc.huntPending.name}</span></Pill>}
+              <StatusPills acc={acc} />
+            </Strip>
+          </div>
+        )}
       </div>
 
       <div className="mt-1">

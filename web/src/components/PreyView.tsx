@@ -232,7 +232,7 @@ export function PreyView() {
   const [picked, setPicked] = useState("");
   const acc = ids.includes(picked) ? picked : (ids[0] ?? "");
   const [state, setState] = useState<{ acc: string; data: PreyData } | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busyCards, setBusyCards] = useState<number[]>([]);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [error, setError] = useState("");
@@ -254,9 +254,11 @@ export function PreyView() {
     return everyWhileVisible(load, 5000);
   }, [load]);
 
-  const run = async (action: () => Promise<{ prey: PreyData }>, done: string) => {
-    setBusy(true);
+  // O jogo pode levar até 12 s para responder: só a cartela do pedido espera, e a janela de confirmação já fecha.
+  const run = async (card: number, action: () => Promise<{ prey: PreyData }>, done: string) => {
+    setBusyCards((l) => (l.includes(card) ? l : [...l, card]));
     setMsg(null);
+    setAsk(null);
     try {
       const r = await action();
       setState({ acc, data: r.prey });
@@ -265,8 +267,7 @@ export function PreyView() {
       setMsg({ ok: false, text: errorText(e) });
       load();
     } finally {
-      setBusy(false);
-      setAsk(null);
+      setBusyCards((l) => l.filter((c) => c !== card));
     }
   };
 
@@ -296,17 +297,17 @@ export function PreyView() {
               index={i}
               card={card}
               data={data}
-              busy={busy}
+              busy={busyCards.includes(i)}
               onAsk={setAsk}
-              onRoll={(category) => void run(() => preyApi.roll(acc, i, category), "Cartela atualizada.")}
-              onChoose={(pk) => void run(() => preyApi.choose(acc, i, pk), "Pokémon escolhido.")}
-              onHunt={(back) => void run(() => preyApi.hunt(acc, i, back), "Caça à Prey ligada. A conta troca de hunt assim que o combate permitir.")}
-              onStop={() => void run(() => preyApi.stop(acc), "Caça à Prey desligada.")}
+              onRoll={(category) => void run(i, () => preyApi.roll(acc, i, category), "Cartela atualizada.")}
+              onChoose={(pk) => void run(i, () => preyApi.choose(acc, i, pk), "Pokémon escolhido.")}
+              onHunt={(back) => void run(i, () => preyApi.hunt(acc, i, back), "Caça à Prey ligada. A conta troca de hunt assim que o combate permitir.")}
+              onStop={() => void run(i, () => preyApi.stop(acc), "Caça à Prey desligada.")}
             />
           ))}
         </div>
       )}
-      <ConfirmDialog open={!!ask} title={ask?.title ?? ""} message={ask?.message ?? ""} confirmLabel={ask?.label} danger={false} busy={busy} onCancel={() => !busy && setAsk(null)} onConfirm={() => ask?.run()} />
+      <ConfirmDialog open={!!ask} title={ask?.title ?? ""} message={ask?.message ?? ""} confirmLabel={ask?.label} danger={false} onCancel={() => setAsk(null)} onConfirm={() => ask?.run()} />
       </AccountPanel>
     </div>
   );

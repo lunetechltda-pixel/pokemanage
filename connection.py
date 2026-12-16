@@ -274,6 +274,7 @@ class AccountConnection:
         self.market = MarketClient(account.name, self.estado)
         self.market.events.append(self._on_market_event)
         self.market.on_listing = self._on_listing
+        self.market.on_listing_reply = self._on_listing_reply
         self.pending_hunt: str | None = None      # hunt pedida no painel, aguardando a trava de combate acabar
         self._force_slug: str | None = None       # hunt a reenviar mesmo que a sessão diga que já está nela
         self.center_hold = False                  # foi ao Centro a pedido: o vigia não puxa de volta
@@ -818,6 +819,16 @@ class AccountConnection:
         keep = max(holdings.sell_reserve(self, item_id), holdings.activity_keep(self, item_id))
         guard = f", guardando {keep} na conta" if keep else ""
         self.itemlog.record("anunciado", item_id, item_name(item_id), qty, f"anunciado a {price} {coin} cada{guard}")
+
+    def _on_listing_reply(self, item_id, qty: int, text: str, refused: bool) -> None:
+        """O jogo respondeu logo depois de um anúncio: vai ao bot.log, e uma recusa vira o motivo do item parado."""
+        name = item_name(item_id)
+        if refused:
+            log.warning("[%s] o jogo RECUSOU o anúncio de %s× %s: %s", self.acc.name, qty, name, text)
+            if self.autosell is not None:
+                self.autosell.refused(item_id, text)
+        else:
+            log.info("[%s] o jogo avisou logo depois do anúncio de %s× %s: %s", self.acc.name, qty, name, text)
 
     def _log_refused(self) -> None:
         """Aumento de item sem drop de abate (compra no Market, anúncio devolvido...): fica fora, e o log diz quais."""

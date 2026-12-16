@@ -72,6 +72,8 @@ export interface AccountSnapshot {
   blocked?: { kind: string; detail: string } | null;
   lastReason?: string;
   vip?: boolean;
+  /** Tipo do proxy desta conta (socks5, http...), ou null quando ela sai pelo IP desta máquina. Host e senha nunca vêm. */
+  proxy?: string | null;
   session?: SessionInfo;
   pokemon: ActivePokemon | null;
   xpPerHour: number;

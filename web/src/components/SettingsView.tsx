@@ -14,6 +14,7 @@ import { UpdateSection } from "@/components/UpdateCard";
 import { ConfirmDialog, Reveal } from "@/components/ui";
 import { KamiPanel } from "@/components/KamiPanel";
 import { UI_SCALES, setScale, useUiScale } from "@/lib/uiScale";
+import { PROXY_SCHEMES as SCHEMES, parseProxyUrl } from "@/lib/proxyUrl";
 import {
   AuthError,
   BOOKMARKLET,
@@ -218,12 +219,22 @@ function proxyInput(f: ProxyForm, keepPassword = false): ProxyInput | null {
   };
 }
 
-const PROXY_SCHEMES = ["socks5", "socks5h", "http", "socks4"];
+const PROXY_SCHEMES = SCHEMES;
 
 function ProxyFields({ value, onChange, accountId, hasSavedPassword }: { value: ProxyForm; onChange: (v: ProxyForm) => void; accountId?: number; hasSavedPassword?: boolean }) {
   const [res, setRes] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pasted, setPasted] = useState("");
+  const [pasteError, setPasteError] = useState("");
   const set = (k: keyof ProxyForm, v: string) => onChange({ ...value, [k]: v });
+  const paste = (text: string) => {
+    setPasted(text);
+    if (!text.trim()) return setPasteError("");
+    const r = parseProxyUrl(text, value.scheme);
+    if ("error" in r) return setPasteError(r.error);
+    setPasteError("");
+    onChange({ ...value, ...r, password: r.password || (r.username ? "" : value.password) });
+  };
   const test = async () => {
     const p = proxyInput(value, !!accountId);
     if (!p || !p.port) return setRes({ ok: false, text: "Preencha o host e a porta." });
@@ -240,6 +251,18 @@ function ProxyFields({ value, onChange, accountId, hasSavedPassword }: { value: 
   };
   return (
     <div className="space-y-2.5">
+      <Labeled label="Colar o endereço do proxy" hint="Formato: tipo://usuario:senha@host:porta. O tipo pode ser socks5, socks5h, socks4 ou http; usuário e senha são opcionais.">
+        <input
+          className="field w-full font-mono text-xs"
+          value={pasted}
+          onChange={(e) => paste(e.target.value)}
+          placeholder="socks5://usuario:senha@proxy.exemplo.com:1080"
+          autoComplete="off"
+          spellCheck={false}
+          aria-invalid={!!pasteError}
+        />
+      </Labeled>
+      {pasteError && <p role="alert" className="text-xs text-poke-red">{pasteError}</p>}
       <div className="grid grid-cols-3 gap-2">
         <Labeled label="Tipo">
           <select className="field w-full" value={value.scheme} onChange={(e) => set("scheme", e.target.value)}>
@@ -323,7 +346,7 @@ function CopyGuide({ method }: { method: "bookmarklet" | "console" }) {
   );
 }
 
-function AddAccountDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+export function AddAccountDialog({ onClose, onDone, withProxy = false }: { onClose: () => void; onDone: () => void; withProxy?: boolean }) {
   const [method, setMethod] = useState<Method>("bookmarklet");
   const [canWindow, setCanWindow] = useState(false);
   const [login, setLogin] = useState<{ id: string; nick: string } | null>(null);
@@ -331,7 +354,7 @@ function AddAccountDialog({ onClose, onDone }: { onClose: () => void; onDone: ()
   const [text, setText] = useState("");
   const [manual, setManual] = useState({ nick: "", token: "", device: "" });
   const [proxy, setProxy] = useState<ProxyForm>(EMPTY_PROXY);
-  const [useProxy, setUseProxy] = useState(false);
+  const [useProxy, setUseProxy] = useState(withProxy);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -366,8 +389,8 @@ function AddAccountDialog({ onClose, onDone }: { onClose: () => void; onDone: ()
     setError(null);
     setFailed(null);
     try {
-      const p = useProxy ? proxyInput(proxy) : null;
-      if (useProxy && (!p || !p.port)) throw new Error("Preencha o host e a porta do proxy (ou desmarque a opção).");
+      const p = useProxy || withProxy ? proxyInput(proxy) : null;
+      if ((useProxy || withProxy) && (!p || !p.port)) throw new Error("Preencha o host e a porta do proxy (ou desmarque a opção).");
       const base = method === "janela" ? { login_id: login?.id } : method === "manual" ? { nick: manual.nick, token: manual.token, device_id: manual.device } : { text };
       const r = await admin.importAccount({ ...base, proxy: p, skip_test: skipTest });
       if (!r.ok) {
@@ -410,10 +433,15 @@ function AddAccountDialog({ onClose, onDone }: { onClose: () => void; onDone: ()
 
   const canSubmit = method === "janela" ? !!login : method === "manual" ? !!manual.nick && !!manual.token : !!parsePaste(text)?.token;
   return (
-    <Modal title="Adicionar conta" onClose={onClose} wide>
+    <Modal title={withProxy ? "Adicionar conta com proxy" : "Adicionar conta"} onClose={onClose} wide>
       <Notice tone="warn">
         Feche o jogo no navegador antes de ligar a conta aqui. Duas conexões da mesma conta se derrubam (login externo).
       </Notice>
+      {withProxy && (
+        <Notice tone="ok">
+          A conta nova usa o proxy abaixo no bot e na janela do jogo, numa sessão só dela. Ela aparece no Dashboard com o ícone de proxy.
+        </Notice>
+      )}
 
       <div className="flex gap-1.5" role="tablist">
         {(
@@ -474,11 +502,11 @@ function AddAccountDialog({ onClose, onDone }: { onClose: () => void; onDone: ()
       {method !== "manual" && method !== "janela" && text.trim() && !parsePaste(text) && <Notice tone="error">Não reconheci esse formato. Cole o JSON copiado pelo favorito ou pelo console.</Notice>}
 
       <div className="space-y-2.5 rounded-lg border border-line p-3">
-        <Check2 checked={useProxy} onChange={setUseProxy}>
+        <Check2 checked={useProxy || withProxy} onChange={(v) => setUseProxy(withProxy ? true : v)}>
           Usar proxy nesta conta
         </Check2>
         {!useProxy && <p className="text-xs text-mute">Sem proxy, a conta conecta pelo IP desta máquina.</p>}
-        {useProxy && <ProxyFields value={proxy} onChange={setProxy} />}
+        {(useProxy || withProxy) && <ProxyFields value={proxy} onChange={setProxy} />}
       </div>
 
       {error && <Notice tone="error">{error}</Notice>}

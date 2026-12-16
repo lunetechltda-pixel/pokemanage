@@ -34,6 +34,7 @@ MIN_GAP_S = 0.5            # espaço mínimo entre dois pedidos da mesma conta (
 CLOCK_WINDOW_S = 300       # amostras do relógio do servidor que valem para estimar a diferença
 FIRE_MARGIN_S = 0.02       # a compra sai 20 ms depois da liberação, nunca antes
 VALID_MOEDAS = ("gold", "orb")
+LISTING_REPLY_S = 6.0      # depois de um anúncio, o que o jogo disser nesta janela é resposta a ele
 
 
 class MarketError(Exception):
@@ -73,6 +74,8 @@ class MarketClient:
         self._clock: deque[tuple[float, int]] = deque(maxlen=400)   # (quando, servidorAgora - relógio local)
         self.events: list = []                 # callbacks(ev) para eventos de mercado (marketVendido etc.)
         self.on_listing = None                 # callback(item_id, qtd, preco, moeda): o bot anunciou um item (histórico)
+        self.on_listing_reply = None           # callback(item_id, qtd, texto, recusou): o jogo respondeu ao anúncio
+        self._listing: tuple[float, int, int] | None = None     # (quando, item, qtd) do último anúncio enviado
         self.listings: list[dict] | None = None   # anúncios abertos da última consulta `meus` (None = nunca consultou)
         self.listings_at = 0.0
 
@@ -139,10 +142,27 @@ class MarketClient:
             ids = ",".join(f"#{b.listing_id}" for b in pend)
             log.info("[%s] compras no ar %s: %s %s", self.account_name, ids, what, json.dumps(data, ensure_ascii=False)[:300])
 
+    def _listing_reply(self, text: str, *, refused: bool) -> None:
+        """O jogo falou logo depois de um anúncio nosso: quem anunciou fica sabendo (recusa ou aviso)."""
+        mine = self._listing
+        if mine is None or self.on_listing_reply is None or not text:
+            return
+        at, item_id, qty = mine
+        if time.monotonic() - at > LISTING_REPLY_S:
+            self._listing = None
+            return
+        try:
+            self.on_listing_reply(item_id, qty, text, refused)
+        except Exception:  # noqa: BLE001 - o aviso nunca derruba a conexão
+            log.exception("[%s] resposta ao anúncio falhou", self.account_name)
+
     def handle_frame(self, msg: dict) -> None:
         t = msg.get("t")
         if t == "erro":
             self._trace("frame", {k: v for k, v in msg.items() if k != "estado"})
+            chave = str(msg.get("chave") or "")
+            if chave.startswith("market"):          # recusa do Market logo depois do anúncio
+                self._listing_reply(chave, refused=True)
         if t == "estado":
             agora = (msg.get("estado") or {}).get("servidorAgora")
             if isinstance(agora, (int, float)):
@@ -194,6 +214,8 @@ class MarketClient:
         k = ev.get("k")
         if k and (str(k).startswith(("market", "mkt")) or k == "aviso"):
             self._trace("evento", ev)
+        if k == "aviso":
+            self._listing_reply(str(ev.get("msg") or ""), refused=False)     # só registra: o texto de sucesso é desconhecido
         if self._pending():
             if k == "marketComprado":
                 self._settle(self._match_paid(ev), {"status": "comprado", "detail": ev.get("descricao") or "",
@@ -236,6 +258,8 @@ class MarketClient:
             await asyncio.sleep(gap)
         self._last_sent = time.monotonic()
         await self._ws.send(json.dumps(frame))
+        if frame.get("t") == "market.criar" and frame.get("tipo") == "item":
+            self._listing = (time.monotonic(), int(frame.get("itemId") or 0), int(frame.get("qtd") or 0))
         if frame.get("t") == "market.criar" and frame.get("tipo") == "item" and self.on_listing is not None:
             try:
                 self.on_listing(frame.get("itemId"), int(frame.get("qtd") or 0), frame.get("preco"), frame.get("moeda"))

@@ -30,7 +30,7 @@ export function huntStateIsSpecial(acc: AccountSnapshot): boolean {
   return !!(acc.huntPauseUntil || acc.prey || (focus && (focus.state !== "idle" || (focus.inTeam && focus.hp <= 0))) || acc.huntOff || (acc.inCenter && acc.status === "online"));
 }
 
-export function HuntState({ acc, huntName }: { acc: AccountSnapshot; huntName: string }) {
+export function HuntState({ acc, huntName, inline = false }: { acc: AccountSnapshot; huntName: string; inline?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const act = async (action: () => Promise<unknown>, fail: string) => {
@@ -52,7 +52,7 @@ export function HuntState({ acc, huntName }: { acc: AccountSnapshot; huntName: s
   let action: React.ReactNode = null;
   const focus = acc.focus;
   const button = (label: string, run: () => Promise<unknown>, fail: string) => (
-    <button type="button" className="btn shrink-0 !px-2.5 !py-1" disabled={busy} onClick={() => void act(run, fail)}>
+    <button type="button" className={`btn shrink-0 ${inline ? "!h-5 !px-2 !py-0 !text-[11px]" : "!px-2.5 !py-1"}`} disabled={busy} onClick={() => void act(run, fail)}>
       {label}
     </button>
   );
@@ -83,6 +83,22 @@ export function HuntState({ acc, huntName }: { acc: AccountSnapshot; huntName: s
     detail = "Volta sozinha para a hunt depois de curar.";
   }
 
+  const extra = error || detail;
+  // Uma linha só: o aviso (e o erro de um clique) cabe na mesma altura em todo cartão da linha.
+  if (inline) {
+    return (
+      <div role="status" className={`flex h-6 min-w-0 items-center gap-2 overflow-hidden rounded-lg border px-2 text-[11px] ${TONE[tone]}`} onPointerDown={(e) => e.stopPropagation()}>
+        {icon}
+        <span className="min-w-0 flex-1 leading-tight" title={error || (typeof extra === "string" ? extra : undefined)}>
+          <Fit>
+            {title}
+            {extra && <span className={error ? "text-poke-red" : "opacity-80"}> · {extra}</span>}
+          </Fit>
+        </span>
+        {action}
+      </div>
+    );
+  }
   return (
     <div role="status" className={`flex h-8 min-w-0 items-center gap-2 overflow-hidden rounded-xl border px-2.5 text-xs ${TONE[tone]}`} onPointerDown={(e) => e.stopPropagation()}>
       {icon}

@@ -1,5 +1,5 @@
-import { MotionConfig } from "framer-motion";
-import { ArrowLeftRight, Crosshair, LayoutDashboard, Map as MapIcon, Maximize2, MessagesSquare, Minimize2, Package, RotateCcw, Settings, SlidersHorizontal } from "lucide-react";
+import { AnimatePresence, MotionConfig } from "framer-motion";
+import { ArrowLeftRight, Crosshair, LayoutDashboard, Map as MapIcon, Maximize2, MessagesSquare, Minimize2, Network, Package, RotateCcw, Settings, SlidersHorizontal } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AccountCard, type CardDrag, type CardMode } from "@/components/AccountCard";
 import { ArbitrageView } from "@/components/ArbitrageView";
@@ -13,7 +13,7 @@ import { InventoryView } from "@/components/InventoryView";
 import { setAutoFit } from "@/lib/uiScale";
 import { MapaView } from "@/components/MapaView";
 import { AutomationTabs, AutomationView, useAutomationPage } from "@/components/AutomationView";
-import { SettingsView } from "@/components/SettingsView";
+import { AddAccountDialog, SettingsView } from "@/components/SettingsView";
 import { GlobalBar } from "@/components/GlobalBar";
 import { TotalDrops } from "@/components/SessionDrops";
 import { HuntAutopilot } from "@/components/HuntAutopilot";
@@ -93,7 +93,7 @@ const useFinePointer = () => {
 };
 
 /** Controles do Dashboard, no topo fixo: Resumo/Sessão e o modelo dos cartões. */
-function DashboardControls({ mode, onMode, onReset }: { mode: CardMode; onMode: (m: CardMode) => void; onReset: () => void }) {
+function DashboardControls({ mode, onMode, onReset, onProxy }: { mode: CardMode; onMode: (m: CardMode) => void; onReset: () => void; onProxy: () => void }) {
   const style = useCardStyle();
   const compact = useAllCompact();
   return (
@@ -112,7 +112,11 @@ function DashboardControls({ mode, onMode, onReset }: { mode: CardMode; onMode: 
         {compact ? <Maximize2 className="size-4" aria-hidden /> : <Minimize2 className="size-4" aria-hidden />}
         <span>{compact ? "Expandir todos" : "Compactar todos"}</span>
       </button>
-      <button type="button" aria-label="Zerar sessão" className="btn ml-auto" onClick={onReset} title="Zerar o tempo, os itens e os shinies da sessão de todas as contas">
+      <button type="button" aria-label="Adicionar conta com proxy" className="btn ml-auto" onClick={onProxy} title="Adicionar uma conta nova que sai por um proxy (sessão isolada)">
+        <Network className="size-4" aria-hidden />
+        <span className="hidden sm:inline">Conta com proxy</span>
+      </button>
+      <button type="button" aria-label="Zerar sessão" className="btn" onClick={onReset} title="Zerar o tempo, os itens e os shinies da sessão de todas as contas">
         <RotateCcw className="size-4" aria-hidden />
         <span className="hidden sm:inline">Zerar sessão</span>
       </button>
@@ -176,6 +180,7 @@ export default function App() {
   const [tab, setTab] = useState<Tab>(readTab);
   const [mode, setMode] = useState<CardMode>("resumo");
   const [resetOpen, setResetOpen] = useState(false);
+  const [proxyOpen, setProxyOpen] = useState(false);
   const [resetBusy, setResetBusy] = useState(false);
   const [resetErr, setResetErr] = useState("");
   const doReset = async () => {
@@ -251,10 +256,12 @@ export default function App() {
               </div>
             </div>
             <GlobalBar />
-            {tab === "dashboard" && <DashboardControls mode={mode} onMode={setMode} onReset={() => setResetOpen(true)} />}
+            {tab === "dashboard" && <DashboardControls mode={mode} onMode={setMode} onReset={() => setResetOpen(true)} onProxy={() => setProxyOpen(true)} />}
             {tab === "automacao" && <AutomationTabs page={autoPage} go={goAutoPage} />}
           </div>
         </header>
+
+        <AnimatePresence>{proxyOpen && <AddAccountDialog withProxy onClose={() => setProxyOpen(false)} onDone={() => {}} />}</AnimatePresence>
 
         <ConfirmDialog
           open={resetOpen}
