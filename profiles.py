@@ -328,8 +328,9 @@ async def apply(manager: "AccountManager", store: "Store", acc_id: int, profile:
     if "returnToHunt" in data:
         store.set_flag(f"return_to_hunt:{acc_id}", bool(data["returnToHunt"]))
     for name, prefix in SECTIONS.items():
-        if name == "marketSell" and store.get_setting(f"saleprofile_active:{acc_id}"):
-            continue                           # a conta tem um perfil de venda escolhido: ele manda
+        if name == "marketSell":
+            continue                           # a venda mora nos perfis de venda (ou nas regras da conta): perfil de Hunt
+                                               # antigo ainda trazia `marketSell` e apagava a reserva a cada "Aplicar"
         if name == "towerRaid" and store.get_setting(f"activityprofile_active:{acc_id}"):
             continue                           # idem para o perfil de atividades
         if name in data:                       # perfil antigo não tem a seção: a conta fica como está

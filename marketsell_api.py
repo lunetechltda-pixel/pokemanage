@@ -62,6 +62,7 @@ def register_marketsell_routes(app: FastAPI, manager: "AccountManager", auth: "A
             a.configure(on=body.on, rules=[r.model_dump() for r in body.rules])
         except ValueError as e:
             return JSONResponse({"error": str(e)}, status_code=400)
+        sp.detach_if_edited(a.store, acc_id, a.config()["rules"])
         return {"ok": True, **a.card()}
 
     @app.post("/api/accounts/{acc_id}/market-sell/confirm")

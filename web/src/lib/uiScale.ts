@@ -53,6 +53,8 @@ let applied = 1;          // o zoom que o app tem agora (para achar a largura f√
 export function setAutoFit(on: boolean) {
   if (fit === on) return;
   fit = on;
+  // Largura de projeto fixa: a moldura n√£o estica com a janela (ver `html[data-fit]` no index.css).
+  document.documentElement.toggleAttribute("data-fit", on);
   applyScale();
 }
 

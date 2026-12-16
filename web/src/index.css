@@ -460,6 +460,10 @@ html[data-zoom-css] .app-h { height: calc(100dvh / var(--ui-zoom, 1)); }
 
 /* Densidade: com a interface reduzida, tudo fica mais junto e o texto ganha um pouco de corpo para continuar legível. */
 html[data-ui="dense"] { font-size: calc(16px * var(--dense-rem, 1)); }
+/* Dashboard e Automação: a moldura tem sempre a largura de projeto (1100px), em qualquer tamanho de janela. Antes ela ia
+   de 1052px a 1280px conforme a janela e os blocos mudavam de proporção; agora a janela maior só deixa margem dos lados
+   e a menor encolhe tudo junto (uiScale.fitFactor). No modo denso (escala 80% ou menos) vale a largura maior de antes. */
+html[data-fit]:not([data-ui="dense"]) .frame-w { max-width: 1100px; }
 html[data-ui="dense"] .frame-w { max-width: 120rem; }   /* a janela "virou" maior: usa a largura para mostrar mais cartões lado a lado */
 html[data-ui="dense"] .card { border-radius: 14px; }
 html[data-ui="dense"] .tile { border-radius: 10px; }

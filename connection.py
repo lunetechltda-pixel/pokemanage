@@ -19,6 +19,7 @@ from dataclasses import replace
 from urllib.parse import urlparse
 
 import aiohttp
+import holdings
 from aiohttp_socks import ProxyConnector
 from python_socks import ProxyError
 from python_socks.async_.asyncio import Proxy  # v1: connect() devolve um socket.socket
@@ -814,7 +815,9 @@ class AccountConnection:
         if self.itemlog is None or not isinstance(item_id, int) or qty <= 0:
             return
         coin = "Gemas" if moeda == "orb" else "Gold"
-        self.itemlog.record("anunciado", item_id, item_name(item_id), qty, f"anunciado a {price} {coin} cada")
+        keep = max(holdings.sell_reserve(self, item_id), holdings.activity_keep(self, item_id))
+        guard = f", guardando {keep} na conta" if keep else ""
+        self.itemlog.record("anunciado", item_id, item_name(item_id), qty, f"anunciado a {price} {coin} cada{guard}")
 
     def _log_refused(self) -> None:
         """Aumento de item sem drop de abate (compra no Market, anúncio devolvido...): fica fora, e o log diz quais."""

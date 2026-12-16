@@ -23,6 +23,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from game_data import POKEMON_NAMES
+from maps import REGION_LABELS, region_of_species
 
 if TYPE_CHECKING:
     from connection import AccountConnection
@@ -138,7 +139,10 @@ class PreyManager:
         if c is None:
             return None
         value = BONUSES[c["bonus"]][c["est"] - 1] if c["bonus"] else None
+        found = {region_of_species(i) for i in c["lista"]}
+        regions = [label for key, label in REGION_LABELS.items() if key in found]       # na ordem das gerações: Hoenn + Sinnoh
         return {"pk": c["pk"], "name": self._name(c["pk"]), "bonus": c["bonus"], "stars": c["est"], "value": value,
+                "regions": regions,
                 "options": [{"id": i, "name": self._name(i), "hunt": self._hunt_view(i)} for i in c["lista"]],
                 "rollCost": {cat: roll_cost(c["n"][i]) for i, cat in enumerate(CATEGORIES)},
                 "hunt": self._hunt_view(c["pk"])}
@@ -147,6 +151,7 @@ class PreyManager:
         control = self.conn.control
         cfg = control.prey if control is not None else {}
         return {"day": day_key(self._now_ms()), "resetsAt": next_reset_ms(self._now_ms()), "unlocked": self.unlocked(), "gold": int(self.conn.estado.get("gold") or 0),
+                "bonusTable": {k: list(v) for k, v in BONUSES.items()},       # o valor de cada bônus em 1 a 5 estrelas
                 "cards": [self._card_view(c) for c in self.cards()],
                 "hunting": {"on": bool(cfg.get("on")), "card": cfg.get("card", 0), "back": cfg.get("back", True)},
                 "holding": control.blocker("prey") if control is not None else None}

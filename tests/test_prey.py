@@ -76,6 +76,18 @@ def test_reroll_cost_doubles_each_time():
     assert [roll_cost(0), roll_cost(1), roll_cost(3)] == [1_000_000, 2_000_000, 8_000_000]
 
 
+def test_the_card_names_its_regions_by_the_species_drawn_and_the_view_carries_the_bonus_table(store):
+    from prey import PreyManager, BONUSES
+    from maps import region_of_species
+    assert region_of_species(252) == "hoenn" and region_of_species(387) == "sinnoh" and region_of_species(25) == "kanto"
+    assert region_of_species(5000) is None and region_of_species("x") is None
+    m = PreyManager.__new__(PreyManager)
+    m.conn = type("C", (), {"hunts": [], "estado": {}})()
+    view = PreyManager._card_view(m, {"lista": [387, 252, 253, 25], "pk": None, "bonus": "dano", "est": 3, "n": [0, 0, 0]})
+    assert view["regions"] == ["Kanto", "Hoenn", "Sinnoh"]
+    assert view["value"] == BONUSES["dano"][2]
+
+
 def test_view_shows_the_card_the_hunt_and_the_reroll_prices(store):
     conn, _ = make(store, chosen(n=[0, 2, 0]))
     v = conn.prey.view()

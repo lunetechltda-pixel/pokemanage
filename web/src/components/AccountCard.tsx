@@ -200,12 +200,12 @@ function Big({ label, children, className = "" }: { label: string; children: Rea
   );
 }
 
-/** Linha de rótulo e valor, separada por um fio. */
-function Line({ label, children }: { label: string; children: React.ReactNode }) {
+/** Número pequeno com o rótulo em cima (a ficha de uma linha do Resumo). */
+function Mini({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex min-w-0 items-baseline justify-between gap-3 border-b border-line py-1.5">
-      <dt className="shrink-0 text-sm text-mute">{label}</dt>
-      <dd className="tnum min-w-0 flex-1 text-sm"><Fit align="right">{children}</Fit></dd>
+    <div className="min-w-0">
+      <dt className="truncate text-[11px] leading-tight text-mute">{label}</dt>
+      <dd className="tnum mt-1 h-6 text-base font-medium leading-6"><Fit>{children}</Fit></dd>
     </div>
   );
 }
@@ -227,15 +227,16 @@ function ResumoBody({ id, variant }: { id: string; variant: CardStyle }) {
     </span>
   );
   const goldHour = <Rate perHour={acc.goldPerHour} measuring={measuring} />;
+  // Capturas da sessão (só no Resumo): o quadrado segue as regras de Automação > Captura e avisos.
+  const chips = <CaptureBadge acc={acc} />;
   const stats = (
-    <div className="grid grid-cols-3 gap-x-3 gap-y-3 border-t border-line pt-3">
+    <div className="grid grid-cols-[1fr_1fr_1fr_auto] items-center gap-x-3 border-t border-line pt-2">
       <Stat icon={<Coin kind="gold" />} label="Gold"><AnimatedNumber value={acc.gold} /></Stat>
       <Stat icon={<Coin kind="gem" />} label="Gemas"><AnimatedNumber value={acc.gems} /></Stat>
       <Stat icon={<GoldPerHourIcon />} label={goldLabel}>{goldHour}</Stat>
+      {chips}
     </div>
   );
-  // Capturas da sessão, com o critério e a cor de pokébola que a pessoa escolheu para esta conta.
-  const chips = <CaptureBadge acc={acc} />;
   const xpRow = (
     <div className="mb-3 flex items-baseline justify-between gap-2 text-sm">
       <span className="text-mute">{xpLabel}</span>
@@ -246,15 +247,12 @@ function ResumoBody({ id, variant }: { id: string; variant: CardStyle }) {
   // ---------------------------------------------------------------- Padrão: dois números grandes e uma ficha
   if (variant === "padrao") {
     return (
-      <div className="space-y-2">
-        <div className="grid grid-cols-2 gap-4 py-0.5">
-          <Big label={xpLabel}>{xpHour}</Big>
-          <Big label={goldLabel}>{goldHour}</Big>
-        </div>
-        <dl className="grid grid-cols-1 gap-x-6 border-t border-line sm:grid-cols-2">
-          <Line label="Gold"><AnimatedNumber value={acc.gold} /></Line>
-          <Line label="Gemas"><AnimatedNumber value={acc.gems} /></Line>
-          <Line label="Abates nesta hunt">{acc.hunt ? <AnimatedNumber value={acc.hunt.kills} /> : "—"}</Line>
+      <div className="grid grid-cols-[1.25fr_1.25fr_1fr_1fr_auto] items-end gap-x-2.5">
+        <Big label={xpLabel}>{xpHour}</Big>
+        <Big label={goldLabel}>{goldHour}</Big>
+        <dl className="contents">
+          <Mini label="Gold"><AnimatedNumber value={acc.gold} /></Mini>
+          <Mini label="Gemas"><AnimatedNumber value={acc.gems} /></Mini>
         </dl>
         {chips}
       </div>
@@ -270,7 +268,6 @@ function ResumoBody({ id, variant }: { id: string; variant: CardStyle }) {
           <XpMedallion trainer={trainer} mon={mon} sprite={<PokemonSprite looktype={pk?.looktype} size={64} />} />
         </div>
         {stats}
-        {chips}
       </div>
     );
   }
@@ -294,7 +291,6 @@ function ResumoBody({ id, variant }: { id: string; variant: CardStyle }) {
           </XpVersus>
         </div>
         {stats}
-        {chips}
       </div>
     );
   }
@@ -312,8 +308,8 @@ function ResumoBody({ id, variant }: { id: string; variant: CardStyle }) {
         <Big label={xpLabel}>{xpHour}</Big>
         <Big label={goldLabel}>{goldHour}</Big>
       </div>
-      <div className="space-y-1.5 text-sm text-mute">
-        <span className="tnum block h-5"><Fit><AnimatedNumber value={acc.gold} /> gold, <AnimatedNumber value={acc.gems} /> gemas</Fit></span>
+      <div className="flex items-center justify-between gap-3 text-sm text-mute">
+        <span className="tnum block h-5 min-w-0 flex-1"><Fit><AnimatedNumber value={acc.gold} /> gold, <AnimatedNumber value={acc.gems} /> gemas</Fit></span>
         {chips}
       </div>
     </div>
@@ -347,7 +343,7 @@ function SessaoBody({ id }: { id: string }) {
           </>
         )}
       </div>
-      <DropGrid drops={acc.session?.drops ?? []} lead={<CaptureBadge acc={acc} tile />} />
+      <DropGrid drops={acc.session?.drops ?? []} />
     </div>
   );
 }
@@ -509,7 +505,7 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
       ) : (
       <>
       <header className="flex items-center gap-2.5 sm:gap-3.5">
-        <LeadPicker acc={acc} big={cardStyle === "padrao" && mode === "resumo"} ring={cardStyle === "padrao" && mode === "resumo" ? secondaryColor(color ?? "#76b5ae") : undefined} />
+        <LeadPicker acc={acc} ring={cardStyle === "padrao" && mode === "resumo" ? secondaryColor(color ?? "#76b5ae") : undefined} />
 
         <div className="min-w-0 flex-1">
           {/* Primeira linha: nome e os botões do cartão. Mapa e navegador ficam embaixo, para o nome não ser cortado. */}
@@ -528,28 +524,24 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
               </button>
             </div>
           </div>
-          <div className="mt-1 flex h-7 items-center justify-between gap-3 overflow-hidden">
-            <div className="flex min-w-0 items-center gap-3 overflow-hidden">
+          <div className="mt-0.5 flex h-6 items-center justify-between gap-2 overflow-hidden">
+            <div className="flex min-w-0 items-center gap-2.5 overflow-hidden">
               <MapChip map={acc.map} />
+              {/* Nos modelos com barras de XP os níveis já aparecem no bloco; no Padrão e na aba Sessão ficam aqui. */}
+              <div className={`min-w-0 items-center gap-x-2 truncate text-xs text-mute ${mode === "sessao" || cardStyle === "padrao" ? "flex" : "hidden"}`}>
+                <span className="tnum shrink-0" title={`Nível do treinador: ${fmtShort(acc.level)}`}>Nv. {fmtShort(acc.level)}</span>
+                <span className="flex min-w-0 items-center gap-1" title="Pokémon equipado">
+                  <span aria-hidden className="text-line">|</span>
+                  <span className="truncate">{pk?.name ?? "—"}</span>
+                  {pk?.level != null && <span className="tnum shrink-0">Nv. {fmtShort(pk.level)}</span>}
+                  {pk?.shiny && <ShinyMark />}
+                </span>
+              </div>
             </div>
-            <BrowserButton accId={Number(String(acc.id).replace(/\D/g, ""))} nick={acc.nick} className="!px-3 !py-1" />
-          </div>
-          {/* Nos modelos com barras de XP os níveis já aparecem no bloco; no Padrão e na aba Sessão ficam aqui. */}
-          <div className={`mt-0.5 items-center gap-x-2 text-xs text-mute sm:mt-1 sm:text-sm ${mode === "sessao" || cardStyle === "padrao" ? "flex" : "hidden"}`}>
-            <span className="tnum shrink-0" title="Nível do treinador">
-              <span className="sm:hidden">Trein. </span>
-              <span className="hidden sm:inline">Treinador </span>
-              Nv. {fmtShort(acc.level)}
-            </span>
-            <span className="flex min-w-0 items-center gap-1" title="Pokémon equipado">
-              <span aria-hidden className="text-line">|</span>
-              <span className="truncate">{pk?.name ?? "—"}</span>
-              {pk?.level != null && <span className="tnum shrink-0">Nv. {fmtShort(pk.level)}</span>}
-              {pk?.shiny && <ShinyMark />}
-            </span>
+            <BrowserButton accId={Number(String(acc.id).replace(/\D/g, ""))} nick={acc.nick} className="!px-3 !py-1 shrink-0 whitespace-nowrap" />
           </div>
           <div
-            className="mt-1.5 h-1 overflow-hidden rounded-full bg-black/50 sm:mt-2 sm:h-1.5"
+            className="mt-1 h-1 overflow-hidden rounded-full bg-black/50"
             title={pk ? `${fmtShort(pk.hp)} / ${fmtShort(pk.maxHp)} HP` : undefined}
           >
             <motion.div
@@ -561,26 +553,24 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
         </div>
       </header>
 
-      <div className="mt-3 space-y-1">
+      <div className="mt-2 space-y-1">
         {special && <HuntState acc={acc} huntName={huntName} />}
         <Strip>
           <TowerLine accId={acc.id} tower={acc.tower} huntMode={acc.huntMode} huntStatus={acc.huntStatus} />
           <RouteLine route={acc.route} />
-        </Strip>
-        <Strip>
           {acc.supplyAlert && <Pill warn title={acc.supplyAlert} icon={<TriangleAlert className="size-3.5" aria-hidden />}>{acc.supplyAlert}</Pill>}
           {acc.huntPending && <Pill>na fila: <span className="text-poke-gold">{acc.huntPending.name}</span></Pill>}
           <StatusPills acc={acc} />
         </Strip>
       </div>
 
-      <div className="mt-2.5 sm:mt-3">
+      <div className="mt-2">
         <div key={mode} className="screen-in">
           {mode === "resumo" ? <ResumoBody id={id} variant={cardStyle} /> : <SessaoBody id={id} />}
         </div>
       </div>
 
-      <footer className="mt-3 flex h-7 items-center justify-between gap-3 overflow-hidden whitespace-nowrap border-t border-line pt-3 text-xs text-mute">
+      <footer className="mt-2 flex h-6 items-center justify-between gap-3 overflow-hidden whitespace-nowrap border-t border-line pt-1.5 text-xs text-mute">
         <span className="flex min-w-0 items-center gap-1.5 truncate" title="Hunt em execução">
           {auto ? (
             <Compass className={`size-3.5 shrink-0 text-poke-gold ${auto.moving ? "animate-pulse" : ""}`} aria-hidden />
@@ -600,8 +590,8 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
         )}
       </footer>
 
-      <div className="mt-2">
-        <AccountSelectors accId={acc.id} />
+      <div className="mt-1.5">
+        <AccountSelectors accId={acc.id} dense />
       </div>
       </>
       )}

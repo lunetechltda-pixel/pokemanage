@@ -44,3 +44,30 @@ test("cada slot tem o seu reroll, com o custo daquele slot e se o ouro dá", () 
   assert.deepEqual(other.map((r) => r.affordable), [false, true, true]);          // o custo de um slot não vale para o outro
   assert.equal(REROLLS.length, 3);
 });
+
+test("os quatro quadrados de bônus mostram o valor nas estrelas da cartela e marcam o sorteado", async () => {
+  const mod = await import(pathToFileURL(out).href);
+  const sq = mod.bonusSquares(undefined, 3, "captura");
+  assert.deepEqual(sq.map((s) => s.value), ["+30%", "−30%", "+6%", "+3"]);
+  assert.deepEqual(sq.map((s) => s.name), ["Dano", "Defensivo", "Capture Boost", "Spawn"]);
+  assert.deepEqual(sq.map((s) => s.selected), [false, false, true, false]);
+  // sem rolagem: mostra a 1 estrela e nada marcado; a tabela do motor manda quando vem
+  assert.equal(mod.bonusSquares(undefined, null, null)[2].value, "+2%");
+  assert.ok(mod.bonusSquares(undefined, null, null).every((s) => !s.selected));
+  const custom = mod.bonusSquares({ dano: [1, 2, 3, 4, 5], defesa: [1, 2, 3, 4, 5], captura: [9, 9, 9, 9, 9], spawn: [7, 7, 7, 7, 7] }, 5, null);
+  assert.equal(custom[2].value, "+9%");
+});
+
+test("o cabeçalho da cartela traz as regiões e o selo certo", async () => {
+  const mod = await import(pathToFileURL(out).href);
+  assert.equal(mod.regionText(["Hoenn", "Sinnoh"]), "Hoenn + Sinnoh");
+  assert.equal(mod.regionText(["Kanto"]), "Kanto");
+  assert.match(mod.regionText([]), /sem sorteio/);
+  assert.equal(mod.regionText(undefined), mod.regionText([]));
+  assert.equal(mod.cartelaBadge(null, data(), 5), "BLOQUEADA");
+  assert.equal(mod.cartelaBadge(null, data(), 0), "SEM ROLAGEM");
+  assert.equal(mod.cartelaBadge(card({ pk: null }), data(), 0), "INCOMPLETA");
+  assert.equal(mod.cartelaBadge(card(), data(), 0), "ATIVA");
+  assert.equal(mod.cartelaBadge(card(), data({ hunting: { on: true, card: 0, back: true } }), 0), "CAÇANDO");
+  assert.equal(mod.cartelaBadge(card(), data({ hunting: { on: true, card: 1, back: true } }), 0), "ATIVA");
+});

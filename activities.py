@@ -102,7 +102,7 @@ class Activities:
         if item_id != TOKEN_ID:
             return 0
         boss = self.config()["boss"]
-        return (boss["keepTokens"] if boss["on"] else 0) + self._raid_reserve()
+        return boss["keepTokens"] + self._raid_reserve()        # a pessoa mandou guardar: vale com o Boss ligado ou não
 
     def _raid_reserve(self) -> int:
         tower = getattr(self.conn, "towerraid", None)

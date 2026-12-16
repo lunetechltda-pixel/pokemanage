@@ -33,6 +33,14 @@ function TokenTotals({ account }: { account: string }) {
         {cell("No inventário", h.inventory.toLocaleString("pt-BR"), "na mochila agora")}
         {cell("Anunciados", h.known ? h.listed.toLocaleString("pt-BR") : "—", listedText(h.listed, h.guarded, h.known))}
       </div>
+      {data.accounts
+        .filter((a) => (account === "all" || a.id === Number(account.replace(/\D/g, ""))) && a.surplus > 0 && a.reason)
+        .map((a) => (
+          <p key={a.id} className="rounded-lg border border-poke-gold/40 bg-poke-gold/5 px-3 py-1.5 text-xs">
+            <b className="text-poke-gold">{a.nick}: </b>
+            {a.surplus} {a.surplus === 1 ? "sobra" : "sobram"} acima dos {a.guarded} guardados e {a.surplus === 1 ? "não foi anunciado" : "não foram anunciados"}: {a.reason}.
+          </p>
+        ))}
       {account === "all" && data.accounts.length > 1 && (
         <ul className="grid grid-cols-1 gap-1 text-xs text-mute sm:grid-cols-2">
           {data.accounts.map((a) => (

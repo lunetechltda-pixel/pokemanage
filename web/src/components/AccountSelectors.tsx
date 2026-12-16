@@ -11,11 +11,11 @@ const NONE = 0; // "Nenhum": desliga o módulo para a conta
 
 type Msg = { ok: boolean; text: string } | null;
 
-function Select({ label, value, disabled, onPick, children }: { label: string; value: number; disabled: boolean; onPick: (id: number) => void; children: React.ReactNode }) {
+function Select({ label, value, disabled, onPick, children, dense = false }: { label: string; value: number; disabled: boolean; onPick: (id: number) => void; children: React.ReactNode; dense?: boolean }) {
   return (
-    <label className="flex min-w-0 flex-col gap-1 text-xs text-mute">
+    <label className={`flex min-w-0 flex-col text-mute ${dense ? "gap-0.5 text-[10px] leading-none" : "gap-1 text-xs"}`}>
       {label}
-      <select className="field !h-9 w-full min-w-0 !px-2.5 font-medium" value={value} disabled={disabled} onChange={(e) => onPick(Number(e.target.value))}>
+      <select className={`field w-full min-w-0 font-medium ${dense ? "!h-7 !px-2 !text-xs" : "!h-9 !px-2.5"}`} value={value} disabled={disabled} onChange={(e) => onPick(Number(e.target.value))}>
         {children}
       </select>
     </label>
@@ -23,7 +23,7 @@ function Select({ label, value, disabled, onPick, children }: { label: string; v
 }
 
 /** Os três seletores de um conjunto de contas: Hunt, Mercado e Atividades. */
-function Selectors({ accIds }: { accIds: string[] }) {
+function Selectors({ accIds, dense = false }: { accIds: string[]; dense?: boolean }) {
   const auto = useProfiles();
   const sale = useSaleProfiles();
   const activity = useActivityProfiles();
@@ -104,15 +104,15 @@ function Selectors({ accIds }: { accIds: string[] }) {
 
   return (
     <div className="relative" onPointerDown={(e) => e.stopPropagation()}>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        <Select label="Perfil de Hunt" value={autoValue} disabled={busy} onPick={pickAuto}>
+      <div className={`grid grid-cols-2 sm:grid-cols-3 ${dense ? "gap-1.5" : "gap-2"}`}>
+        <Select dense={dense} label="Perfil de Hunt" value={autoValue} disabled={busy} onPick={pickAuto}>
           {options(autoValue, auto.data.profiles, "")}
         </Select>
-        <Select label="Perfil de Mercado" value={saleValue} disabled={busy} onPick={pickSale}>
+        <Select dense={dense} label="Perfil de Mercado" value={saleValue} disabled={busy} onPick={pickSale}>
           {options(saleValue, sale.data.profiles, "Regras antigas da conta")}
         </Select>
         <div className="col-span-2 grid sm:col-span-1">
-          <Select label="Perfil de Atividades" value={activityValue} disabled={busy} onPick={pickActivity}>
+          <Select dense={dense} label="Perfil de Atividades" value={activityValue} disabled={busy} onPick={pickActivity}>
             {options(activityValue, activity.data.profiles, "Ajustes antigos da conta")}
           </Select>
         </div>
@@ -126,5 +126,5 @@ function Selectors({ accIds }: { accIds: string[] }) {
   );
 }
 
-export const AccountSelectors = ({ accId }: { accId: string }) => <Selectors accIds={[accId]} />;
+export const AccountSelectors = ({ accId, dense = false }: { accId: string; dense?: boolean }) => <Selectors accIds={[accId]} dense={dense} />;
 export const AllAccountSelectors = ({ accIds }: { accIds: string[] }) => <Selectors accIds={accIds} />;

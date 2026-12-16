@@ -56,14 +56,33 @@ def activity_keep(conn: "AccountConnection", item_id: int) -> int:
         return 0
 
 
+def _reason(conn: "AccountConnection", item_id: int) -> str:
+    """Por que o que sobra acima do guardado ainda está na mochila (para a tela e para o bot.log)."""
+    sell = getattr(conn, "autosell", None)
+    if sell is None:
+        return "a venda automática não está ativa nesta conta"
+    cfg = sell.config()
+    if not any(r.get("itemId") == item_id for r in cfg.get("rules") or []):
+        return "esta conta não tem regra de venda para este item, então o bot não anuncia"
+    if not cfg.get("on"):
+        return "a venda automática desta conta está desligada"
+    if not conn.can_send:
+        return "a conta está offline"
+    return sell.reasons.get(item_id) or "ainda não chegou a vez dele: o bot confere a cada 5 minutos"
+
+
 def holding(conn: "AccountConnection", item_id: int) -> dict:
     """O retrato de um item numa conta. `listedKnown` é falso enquanto o Market ainda não foi consultado."""
     inv = inventory_qty(conn, item_id)
     market = getattr(conn, "market", None)
     listed = market.listed_qty(item_id) if market is not None else None
     sale, keep = sell_reserve(conn, item_id), activity_keep(conn, item_id)
-    guarded = min(inv, max(sale, keep))
+    required = max(sale, keep)
+    guarded = min(inv, required)
+    surplus = max(0, inv - required)
     return {
+        "surplus": surplus,
+        "reason": _reason(conn, item_id) if surplus else None,
         "itemId": item_id,
         "inventory": inv,
         "listed": listed or 0,
@@ -78,14 +97,15 @@ def holding(conn: "AccountConnection", item_id: int) -> dict:
 def describe(nick: str, h: dict, name: str) -> str:
     """A linha de log/diagnóstico: onde estão as unidades e quanto está guardado."""
     listed = f"{h['listed']} anunciados" if h["listedKnown"] else "anunciados ainda não consultados"
+    extra = f"; sobram {h['surplus']} acima do guardado ({h['reason']})" if h.get("surplus") else ""
     return (f"[{nick}] {name}: total {h['total']} = {h['inventory']} no inventário + {listed}; "
-            f"guardados {h['guarded']} (reserva da venda {h['saleReserve']}, Boss/Raid {h['activityKeep']})")
+            f"guardados {h['guarded']} (reserva da venda {h['saleReserve']}, Boss/Raid {h['activityKeep']}){extra}")
 
 
 def log_if_changed(conn: "AccountConnection", item_id: int, name: str) -> dict:
     """Escreve no log (bot.log) a linha do item só quando algum número mudou: é o rastro para entender a contagem."""
     h = holding(conn, item_id)
-    key = (h["inventory"], h["listed"], h["listedKnown"], h["guarded"], h["saleReserve"], h["activityKeep"])
+    key = (h["inventory"], h["listed"], h["listedKnown"], h["guarded"], h["saleReserve"], h["activityKeep"], h["surplus"])
     seen = conn.__dict__.setdefault("_holdings_logged", {})
     if seen.get(item_id) != key:
         seen[item_id] = key

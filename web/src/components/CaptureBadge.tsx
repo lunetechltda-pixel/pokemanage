@@ -1,4 +1,4 @@
-/** Contador de capturas do cartão: uma célula pequena, do tamanho das de Boss Token / Chave / Shiny Stone.
+/** Contador de capturas: um quadrado compacto (pokébola e número) na aba Resumo do cartão.
  *  Clicar leva para Automação > Captura e avisos (onde se escolhe o que conta). A cor da pokébola muda na engrenagem. */
 import { useCallback, useRef, useState } from "react";
 import { Settings2 } from "lucide-react";
@@ -29,9 +29,8 @@ export const goToCaptureRules = () => {
   location.hash = "automacao/captura";
 };
 
-/** `tile`: célula da grade de drops (ícone, número e nome curto). `compact`: faixa fina do cartão minimizado.
- *  Sem nenhum dos dois: a linha do cartão expandido, com a engrenagem da cor. */
-export function CaptureBadge({ acc, compact = false, tile = false }: { acc: AccountSnapshot; compact?: boolean; tile?: boolean }) {
+/** `compact`: faixa fina do cartão minimizado. Sem ele: o quadrado do cartão expandido (só na aba Resumo). */
+export function CaptureBadge({ acc, compact = false }: { acc: AccountSnapshot; compact?: boolean }) {
   const choice = useCaptureChoice(acc.id);
   const gear = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -42,45 +41,37 @@ export function CaptureBadge({ acc, compact = false, tile = false }: { acc: Acco
     if (!justDragged()) goToCaptureRules();
   };
 
-  if (tile) {
-    return (
-      <button
-        type="button"
-        aria-label={label}
-        title={label}
-        onPointerDown={(e) => e.stopPropagation()}
-        onClick={go}
-        className="flex h-11 w-full min-w-0 items-center gap-1.5 rounded-xl border border-line bg-tile pl-1 pr-2 text-left transition-colors hover:border-poke-gold"
-      >
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-[#46575a] bg-[#e6edec]/[0.1]" aria-hidden>
-          <Ball color={choice.ball} className="size-5" />
-        </span>
-        <span className="min-w-0 flex-1 leading-none">
-          <span className="tnum block text-base font-semibold text-poke-gold">{count.toLocaleString("pt-BR")}</span>
-          <span className="mt-0.5 block truncate text-[10px] text-mute">Capturas</span>
-        </span>
-      </button>
-    );
-  }
-
   return (
     <>
-      <div className={`flex w-full min-w-0 items-center border border-line bg-tile transition-colors hover:border-poke-gold ${compact ? "h-7 rounded-full" : "h-9 rounded-xl"}`}>
+      {compact ? (
         <button
           type="button"
           aria-label={label}
           title={label}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={go}
-          className={`flex h-full min-w-0 flex-1 items-center gap-2 text-left ${compact ? "px-2" : "px-2.5"}`}
+          className="flex h-7 w-full min-w-0 items-center gap-2 rounded-full border border-line bg-tile px-2 text-left transition-colors hover:border-poke-gold"
         >
-          <Ball color={choice.ball} className={compact ? "size-4" : "size-5"} />
-          {!compact && <span className="min-w-0 flex-1 truncate text-xs text-mute">Capturas avisadas na sessão</span>}
-          <b className={`tnum ${compact ? "min-w-0 flex-1 text-xs" : "w-16 rounded-full bg-poke-gold px-2 text-sm font-extrabold leading-snug text-void"}`}>
+          <Ball color={choice.ball} className="size-4" />
+          <b className="tnum min-w-0 flex-1 text-xs">
             <Fit align="right">{count.toLocaleString("pt-BR")}</Fit>
           </b>
         </button>
-        {!compact && (
+      ) : (
+        <div className="relative h-12 w-14 shrink-0">
+          <button
+            type="button"
+            aria-label={label}
+            title={label}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={go}
+            className="flex size-full flex-col items-center justify-center gap-0.5 rounded-xl border border-line bg-tile px-1 transition-colors hover:border-poke-gold"
+          >
+            <Ball color={choice.ball} className="size-5" />
+            <b className="tnum block h-4 w-full text-sm font-extrabold leading-none text-poke-gold">
+              <Fit>{count.toLocaleString("pt-BR")}</Fit>
+            </b>
+          </button>
           <button
             ref={gear}
             type="button"
@@ -90,12 +81,12 @@ export function CaptureBadge({ acc, compact = false, tile = false }: { acc: Acco
             title="Cor da pokébola"
             onPointerDown={(e) => e.stopPropagation()}
             onClick={() => !justDragged() && setOpen(!open)}
-            className="flex h-full w-8 shrink-0 items-center justify-center text-mute hover:text-fg"
+            className="absolute -right-1 -top-1 flex size-4 items-center justify-center rounded-full border border-line bg-surface text-mute hover:text-fg"
           >
-            <Settings2 className="size-4" aria-hidden />
+            <Settings2 className="size-2.5" aria-hidden />
           </button>
-        )}
-      </div>
+        </div>
+      )}
       {open && (
         <Popover anchor={gear} label="Cor da pokébola" onClose={close}>
           <div className="w-64 p-1">

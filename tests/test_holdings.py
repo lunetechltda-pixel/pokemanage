@@ -51,9 +51,10 @@ def test_the_boss_keep_rule_counts_as_guarded_and_the_larger_of_the_two_wins(env
     assert holding(conn, BOSS_TOKEN_ID)["guarded"] == 5
 
 
-def test_a_keep_rule_with_the_boss_off_guards_nothing(env):  # noqa: F811
-    _, conn, _ = conn_with(env, 10, [], keep=3, boss_on=False)
-    assert holding(conn, BOSS_TOKEN_ID)["activityKeep"] == 0
+def test_the_keep_rule_counts_even_with_the_boss_automation_off(env):  # noqa: F811
+    _, conn, _ = conn_with(env, 10, [], keep=3, boss_on=False)       # a pessoa mandou guardar 3: vale sempre
+    h = holding(conn, BOSS_TOKEN_ID)
+    assert (h["activityKeep"], h["guarded"], h["surplus"]) == (3, 3, 7)
 
 
 def test_listings_not_read_yet_are_not_confused_with_zero(env):  # noqa: F811

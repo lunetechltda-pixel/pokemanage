@@ -142,6 +142,8 @@ class AutoSell:
         self._last: dict[int, float] = {}
         self._alerts: dict[int, dict] = {}       # itemId -> venda segurada pela trava de prejuízo
         self._seen: dict[int, dict] = {}         # itemId -> regra do último ciclo (perfil de venda grava direto)
+        self.reasons: dict[int, str] = {}        # itemId -> por que o que sobra da reserva ainda não foi anunciado
+        self._reason_code: dict[int, str] = {}   # idem, o código estável (o texto muda com a contagem de minutos)
 
     @property
     def _key(self) -> str:
@@ -174,6 +176,19 @@ class AutoSell:
 
     def _log(self, text: str) -> None:
         self.events.append({"ts": int(self.clock() * 1000), "text": text})
+        log.info("[%s] venda automática: %s", getattr(self.conn.acc, "name", "?"), text)
+
+    def _why(self, iid: int, name: str, code: str | None, text: str = "") -> None:
+        """Anota por que o excedente deste item não foi anunciado agora. Vai ao bot.log só quando o motivo muda."""
+        if code is None:
+            self.reasons.pop(iid, None)
+            self._reason_code.pop(iid, None)
+            return
+        self.reasons[iid] = text
+        if self._reason_code.get(iid) != code:
+            self._reason_code[iid] = code
+            log.info("[%s] venda automática: %s sobra acima da reserva e não foi anunciado: %s",
+                     getattr(self.conn.acc, "name", "?"), name, text)
 
     def card(self) -> dict:
         return {**self.config(), "log": list(self.events)[-15:], "alerts": self.sell_alerts()}
@@ -229,9 +244,14 @@ class AutoSell:
         slots = self.max_listings - len(mine)
         medias = None
         listed = 0
-        for r in cfg["rules"]:
+        for pos, r in enumerate(cfg["rules"]):
             if slots <= 0:
-                self._log("Limite de anúncios atingido: espero algum vender.")
+                self._log(f"Limite de anúncios atingido ({len(mine)}/{self.max_listings}): espero algum vender.")
+                for rest in cfg["rules"][pos:]:
+                    stock = int((self.conn.estado.get("items") or {}).get(str(rest["itemId"]), 0) or 0)
+                    if stock - max(rest["reserve"], holdings.activity_keep(self.conn, rest["itemId"])) >= 1:
+                        self._why(rest["itemId"], item_name(rest["itemId"]), "slots",
+                                  f"limite de {self.max_listings} anúncios abertos no Market ({len(mine)} agora): espero algum vender")
                 break
             iid = r["itemId"]
             if self._seen.get(iid, r) != r:                  # a regra mudou: esquece a espera e o alerta antigos
@@ -240,9 +260,15 @@ class AutoSell:
             self._seen[iid] = r
             stock = int((self.conn.estado.get("items") or {}).get(str(iid), 0) or 0)
             qty = stock - max(r["reserve"], holdings.activity_keep(self.conn, iid))   # e o que o Boss/Raid mandou guardar
-            if qty < 1 or self.clock() - self._last.get(iid, -COOLDOWN_S) < COOLDOWN_S:
-                continue
             name = item_name(iid)
+            if qty < 1:
+                self._why(iid, name, None)
+                continue
+            wait = COOLDOWN_S - (self.clock() - self._last.get(iid, -COOLDOWN_S))
+            if wait > 0:
+                self._why(iid, name, "cooldown", f"pausa de {COOLDOWN_S // 60} min entre anúncios do mesmo item: "
+                                                  f"anuncio de novo em cerca de {max(1, round(wait / 60))} min")
+                continue
             moeda = r["moeda"]
             lines = (await market.item(iid, moeda)).get("linhas") or []
             me = str(getattr(self.conn.acc, "nick", "") or "").lower()
@@ -260,11 +286,13 @@ class AutoSell:
             price = price_for(r, lowest=lowest, avg=avg)
             if price is None:
                 self._log(f"{name}: sem preço seguro (sem dados ou abaixo do piso de {r['minPrice']}); não anunciei.")
+                self._why(iid, name, "noprice", f"sem preço seguro (sem dados ou abaixo do piso de {r['minPrice']})")
                 self._last[iid] = self.clock()
                 await asyncio.sleep(min(self.pause_s, 0.3))
                 continue
             ref = reference_price(lowest, avg)
             if is_loss(r, price, ref):
+                self._why(iid, name, "loss", "o preço ficaria abaixo de 70% do mercado: confirme o alerta de prejuízo no painel")
                 self._block(r, name, price, ref, qty)
                 await asyncio.sleep(min(self.pause_s, 0.3))
                 continue
@@ -275,6 +303,7 @@ class AutoSell:
                                 "bicicletaId": None, "qtd": qty, "preco": price, "moeda": moeda, "dias": None,
                                 "dm": False})
             self._last[iid] = self.clock()
+            self._why(iid, name, None)
             slots -= 1
             listed += 1
             self._log(f"Anunciei {qty}× {name} a {price} {CURRENCIES[moeda]} cada (reserva {max(r['reserve'], holdings.activity_keep(self.conn, iid))}).")

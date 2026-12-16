@@ -61,6 +61,15 @@ def _dex(poke_id: int) -> int | None:
     return poke_id % 1000
 
 
+def region_of_species(poke_id) -> str | None:
+    """Id da região (geração) de uma espécie: 252-386 é hoenn, 387-493 é sinnoh... None para forma fora da dex."""
+    try:
+        dex = _dex(int(poke_id))
+    except (TypeError, ValueError):
+        return None
+    return next((g for a, b, g in _GENERATIONS if dex is not None and a <= dex <= b), None)
+
+
 def _generation(hunt: dict) -> str | None:
     """A geração que manda na hunt: a das espécies com mais pontos de spawn (mesma regra do painel do mapa)."""
     weight: dict[str, int] = {}

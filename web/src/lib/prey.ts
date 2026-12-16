@@ -12,6 +12,8 @@ export interface PreyHunt {
   allowed: boolean;
 }
 export interface PreyCard {
+  /** As regiões das espécies sorteadas, em ordem de geração (ex.: Hoenn, Sinnoh). */
+  regions?: string[];
   pk: number | null;
   name: string | null;
   bonus: PreyBonus | null;
@@ -22,6 +24,8 @@ export interface PreyCard {
   hunt: PreyHunt | null;
 }
 export interface PreyData {
+  /** O valor de cada bônus em 1 a 5 estrelas (vem do motor, para a tela não repetir a tabela). */
+  bonusTable?: Record<PreyBonus, number[]>;
   day: string;
   /** Hora do servidor (ms) em que o jogo troca as cartelas. */
   resetsAt: number;

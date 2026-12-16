@@ -153,6 +153,26 @@ def apply(store: "Store", acc_id: int, profile_id: int) -> None:
     store.set_setting(f"saleprofile_active:{acc_id}", str(profile_id))
 
 
+def detach_if_edited(store: "Store", acc_id: int, rules: list[dict]) -> bool:
+    """A pessoa mexeu nas regras da conta à mão: se agora diferem do perfil de venda escolhido, a conta sai do perfil.
+    Antes ela continuava "no perfil" e a próxima edição (ou liga/desliga) do perfil regravava as regras antigas por cima
+    da reserva que a pessoa tinha acabado de pôr."""
+    raw = store.get_setting(f"saleprofile_active:{acc_id}")
+    if not raw:
+        return False
+    p = next((x for x in load(store) if str(x["id"]) == raw), None)
+    if p is not None and _same_rules(p["rules"], rules):
+        return False
+    store.set_setting(f"saleprofile_active:{acc_id}", "")
+    return True
+
+
+def _same_rules(a: list[dict], b: list[dict]) -> bool:
+    def key(rules: list[dict]):
+        return sorted(({k: v for k, v in r.items() if k != "confirmed"} for r in rules), key=lambda r: (r["itemId"], r.get("moeda", "gold")))
+    return key(a) == key(b)
+
+
 def custom_accounts(store: "Store") -> list[str]:
     """Contas vendendo com regras que não vieram de um perfil (configuradas antes dos perfis de venda)."""
     active = active_map(store)

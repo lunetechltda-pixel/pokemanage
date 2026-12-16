@@ -305,9 +305,9 @@ function installMockApi(accs: AccountSnapshot[]) {
         return json({ ok: true });
       }
       const hunt = (name: string, level: number) => ({ slug: name.toLowerCase(), name, level, allowed: level <= (a?.level ?? 0) });
-      const card = { pk: 19, name: "Rattata", bonus: "captura" as const, stars: 4, value: 8, options: SPECIES.slice(0, 9).map(([n, , id], k) => ({ id, name: n, hunt: hunt(n, 10 + k * 40) })), rollCost: { pokemon: 1_000_000, bonus: 2_000_000, estrelas: 1_000_000 }, hunt: hunt("Rattata", 20) };
+      const card = { regions: ["Kanto", "Hoenn", "Sinnoh"], pk: 19, name: "Rattata", bonus: "captura" as const, stars: 4, value: 8, options: SPECIES.slice(0, 9).map(([n, , id], k) => ({ id, name: n, hunt: hunt(n, 10 + k * 40) })), rollCost: { pokemon: 1_000_000, bonus: 2_000_000, estrelas: 1_000_000 }, hunt: hunt("Rattata", 20) };
       if (preyM[2] === "prey/hunt" && a) a.prey = init?.method === "DELETE" ? null : { pk: 19, name: "Rattata", bonus: "captura", stars: 4, value: 8 };
-      return json({ ok: true, prey: { day: new Date().toISOString().slice(0, 10), resetsAt: Date.now() + 5 * 3_600_000 + 754_000, unlocked: 1, gold: 5_300_000, cards: [card, null], hunting: { on: !!a?.prey, card: 0, back: true }, holding: null } });
+      return json({ ok: true, prey: { day: new Date().toISOString().slice(0, 10), resetsAt: Date.now() + 5 * 3_600_000 + 754_000, unlocked: 1, gold: 5_300_000, bonusTable: { dano: [10, 20, 30, 40, 50], defesa: [10, 20, 30, 40, 50], captura: [2, 4, 6, 8, 10], spawn: [1, 2, 3, 4, 5] }, cards: [card, null], hunting: { on: !!a?.prey, card: 0, back: true }, holding: null } });
     }
     if (path === "/api/sales/catalog") {
       const item = (id: number, name: string, category: string, file: string, gold: number | null, orb: number | null, stock: number) => ({ id, name, category, group: category === "stones" ? "stones" : id < 9 ? "main" : "other", icon: `https://pokeidle.io/assets/site/assets/items/${file}.png`, gold, orb, stock, minGold: gold && Math.round(gold * 0.97), minOrb: orb, listed: id % 3 === 0 ? 4 : 0, avgs: { "24h": { gold: gold && Math.round(gold * 0.98), orb }, "3d": { gold: gold && Math.round(gold * 0.96), orb }, "7d": { gold, orb } } });
@@ -408,8 +408,11 @@ function installMockApi(accs: AccountSnapshot[]) {
       return json({ ok: true, closed: true });
     }
     if (path === "/api/item-holdings") {
-      const row = (id: number, nick: string, inventory: number, listed: number, guarded: number) => ({ id, nick, online: true, inventory, listed, listedKnown: true, total: inventory + listed, guarded, saleReserve: guarded, activityKeep: 0 });
-      const accounts = [row(1, "Treinador1", 2, 6, 2), row(2, "Treinador2", 5, 0, 3)];
+      const row = (id: number, nick: string, inventory: number, listed: number, guarded: number) => {
+        const surplus = Math.max(0, inventory - guarded);
+        return { id, nick, online: true, inventory, listed, listedKnown: true, total: inventory + listed, guarded: Math.min(inventory, guarded), saleReserve: guarded, activityKeep: 0, surplus, reason: surplus ? "pausa de 30 min entre anúncios do mesmo item: anuncio de novo em cerca de 18 min" : null };
+      };
+      const accounts = [row(1, "Treinador1", 2, 6, 2), row(2, "Treinador2", 10, 23, 6)];
       const sum = (k: "inventory" | "listed" | "total" | "guarded") => accounts.reduce((s, a) => s + a[k], 0);
       return json({ item: { id: 70000, name: "Bronze Boss Token" }, accounts, totals: { inventory: sum("inventory"), listed: sum("listed"), total: sum("total"), guarded: sum("guarded") } });
     }
@@ -427,8 +430,8 @@ function installMockApi(accs: AccountSnapshot[]) {
         row(1, 20000, "drop", 1, "Fragmento de Chave", "dropou de um abate"),
       ] });
     }
-    if (path === "/api/core") return json({ version: "6.10.2", supported: true, pending: location.search.includes("update") ? ["demo.zip"] : [], restartNeeded: false, ui: "demo", newVersion: location.search.includes("update") ? "4.1.0" : null });
-    if (path === "/api/core/update") return json({ applied: [], version: "6.10.2", restarting: false, message: "Tela recarregada. As contas continuam conectadas." });
+    if (path === "/api/core") return json({ version: "6.10.3", supported: true, pending: location.search.includes("update") ? ["demo.zip"] : [], restartNeeded: false, ui: "demo", newVersion: location.search.includes("update") ? "4.1.0" : null });
+    if (path === "/api/core/update") return json({ applied: [], version: "6.10.3", restarting: false, message: "Tela recarregada. As contas continuam conectadas." });
     if (path === "/api/logs") {
       const ev = (s: number, nick: string, account: string, source: string, text: string) => ({ ts: Date.now() - s * 1000, nick, account, source, text });
       const a = accs[0], b = accs[1] ?? accs[0];

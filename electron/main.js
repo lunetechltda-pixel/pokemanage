@@ -2,7 +2,7 @@
 // e a atualização automática. O navegador só abre quando a pessoa clica num link ou em "Abrir Navegador".
 "use strict";
 
-const { app, BrowserWindow, Menu, Tray, ipcMain, shell, dialog } = require("electron");
+const { app, BrowserWindow, Menu, Tray, ipcMain, shell, dialog, session } = require("electron");
 const { autoUpdater } = require("electron-updater");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -163,7 +163,30 @@ function registerUpdateBridge() {
   ipcMain.handle("update:install", only(() => updates.install()));
 }
 
+// O painel é um PWA: o service worker guarda uma cópia dele na pasta do Electron e, depois de uma atualização, a janela
+// podia abrir uma vez o painel da versão anterior. Ao mudar de versão joga essa cópia fora (as preferências, que ficam
+// no localStorage, e as contas não são tocadas).
+async function dropStaleCaches() {
+  const marker = path.join(HOME, "electron", "last-version.txt");
+  let last = "";
+  try {
+    last = fs.readFileSync(marker, "utf8").trim();
+  } catch {
+    /* primeira vez */
+  }
+  if (last === app.getVersion()) return;
+  try {
+    await session.defaultSession.clearStorageData({ storages: ["serviceworkers", "cachestorage"] });
+    await session.defaultSession.clearCache();
+    fs.mkdirSync(path.dirname(marker), { recursive: true });
+    fs.writeFileSync(marker, app.getVersion());
+  } catch (e) {
+    console.warn("não consegui limpar o cache do painel:", e?.message || e);
+  }
+}
+
 async function start() {
+  await dropStaleCaches();
   Menu.setApplicationMenu(null);
   registerUpdateBridge();
   createWindow();

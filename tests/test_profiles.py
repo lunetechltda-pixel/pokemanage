@@ -165,15 +165,29 @@ def test_profile_carries_tower_raid_market_rules_hunt_mode_evolve_and_filter(env
     for k in KEYS:
         store.set_setting(f"{k}:{acc_id}", "{}")
     c.post(f"/api/accounts/{acc_id}/profile", json={"profileId": r["profile"]["id"]}, headers=H)
-    assert _read(store, acc_id) == saved
+    # a venda não vem mais do perfil de Hunt (fica nos perfis de venda): ele não a restaura nem a apaga
+    assert _read(store, acc_id) == {**saved, "marketsell": {}}
 
 
 def test_profile_saved_without_a_feature_turns_it_off_when_applied(env):  # noqa: F811
     c, _, acc_id, store = env
     pid = _create(c, acc_id).json()["profile"]["id"]      # conta sem nada disso ligado
     _setup_all(store, acc_id)
+    sale = _read(store, acc_id)["marketsell"]
     c.post(f"/api/accounts/{acc_id}/profile", json={"profileId": pid}, headers=H)
-    assert _read(store, acc_id) == {k: {} for k in KEYS}
+    # tudo desliga, menos a venda: as regras (e a reserva) da conta não são apagadas por um perfil de Hunt
+    assert _read(store, acc_id) == {**{k: {} for k in KEYS}, "marketsell": sale}
+    assert sale["rules"], "o teste precisa partir de uma conta que vende"
+
+
+def test_a_hunt_profile_never_rewrites_the_account_sale_rules(env):  # noqa: F811
+    """Perfil de Hunt antigo ainda trazia `marketSell`: aplicá-lo apagava a reserva que a pessoa pôs na conta."""
+    c, _, acc_id, store = env
+    pid = _create(c, acc_id).json()["profile"]["id"]
+    mine = {"on": True, "rules": [{"itemId": 70000, "strategy": "undercut", "value": 1, "reserve": 6}]}
+    store.set_setting(f"marketsell:{acc_id}", json.dumps(mine))
+    c.post(f"/api/accounts/{acc_id}/profile", json={"profileId": pid}, headers=H)
+    assert json.loads(store.get_setting(f"marketsell:{acc_id}")) == mine
 
 
 def test_old_profile_without_these_sections_leaves_them_alone(env):  # noqa: F811

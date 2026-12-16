@@ -15,6 +15,8 @@ export interface Holding {
   guarded: number;         // o que a automação manda ficar na mochila (reserva da venda, Boss e Raid)
   saleReserve: number;
   activityKeep: number;
+  surplus: number;         // o que está na mochila acima do que se manda guardar
+  reason: string | null;   // por que esse excedente ainda não foi anunciado
 }
 
 export interface HoldingsData {
