@@ -175,7 +175,7 @@ function Remaining({ w, className = "" }: { w: Who; className?: string }) {
       {w.eta ? (
         <>
           sobe em <b className="font-semibold text-fg">{w.eta}</b>
-          <span className="hidden sm:inline"> · faltam {falta}</span>
+          <span className="hidden"> · faltam {falta}</span>
         </>
       ) : (
         <>faltam {falta}</>
@@ -232,14 +232,14 @@ export function XpMedallion({ trainer, mon, sprite }: { trainer: XpWho; mon: XpW
     </>
   );
   return (
-    <div className="flex items-center gap-2.5 min-[360px]:gap-3 sm:gap-5">
-      <div className="relative size-[92px] shrink-0 min-[360px]:size-[116px] sm:size-[144px]">
+    <div className="flex items-center gap-3">
+      <div className="relative size-[116px] shrink-0">
         <svg viewBox="0 0 120 120" className="size-full -rotate-90" role="img" aria-label="Anel de fora: XP do treinador. Anel de dentro: XP do Pokémon.">
           {ring(55, t, XP_TRAINER)}
           {ring(43, m, XP_MON)}
         </svg>
         <div className="absolute inset-0 flex items-center justify-center">
-          <span className="origin-center scale-100 sm:scale-[1.3]">{sprite}</span>
+          <span className="origin-center scale-100">{sprite}</span>
         </div>
       </div>
       <div className="min-w-0 flex-1 space-y-4">
@@ -261,7 +261,7 @@ function Gauge({ label, level, w, color }: { label: string; level: number | null
         <GainChip ev={w.track.ev} color={color} />
       </div>
       <div
-        className="relative h-32 w-7 overflow-hidden rounded-full bg-black/55 ring-1 ring-white/5 sm:h-40 sm:w-8"
+        className="relative h-32 w-7 overflow-hidden rounded-full bg-black/55 ring-1 ring-white/5"
         role="progressbar"
         aria-label={`XP ${label}`}
         aria-valuemin={0}
@@ -283,7 +283,7 @@ function Gauge({ label, level, w, color }: { label: string; level: number | null
         <>
           <p className="mt-1.5 text-lg font-extrabold leading-none"><Pct value={w.p.pct} pulse={w.track.ev?.key} style={{ color }} /></p>
           <p className="tnum mt-0.5 text-[11px] leading-tight text-mute">faltam {fmtShort(w.p.falta)}</p>
-          {w.eta && <p className="tnum whitespace-nowrap text-[11px] leading-tight text-mute"><span className="hidden sm:inline">sobe </span>em {w.eta}</p>}
+          {w.eta && <p className="tnum whitespace-nowrap text-[11px] leading-tight text-mute">em {w.eta}</p>}
         </>
       ) : (
         <p className="mt-1.5 text-[11px] text-mute">sem dados</p>
@@ -297,7 +297,7 @@ export function XpVersus({ trainer, mon, children }: { trainer: XpWho; mon: XpWh
   const t = useWho(trainer);
   const m = useWho(mon);
   return (
-    <div className="grid grid-cols-[minmax(0,66px)_minmax(0,1fr)_minmax(0,66px)] items-start gap-1.5 min-[360px]:grid-cols-[minmax(0,84px)_minmax(0,1fr)_minmax(0,84px)] min-[360px]:gap-2 sm:grid-cols-[minmax(0,110px)_minmax(0,1fr)_minmax(0,110px)] sm:gap-4">
+    <div className="grid grid-cols-[minmax(0,66px)_minmax(0,1fr)_minmax(0,66px)] items-start gap-1.5">
       <Gauge label="Treinador" level={trainer.level} w={t} color={XP_TRAINER} />
       <div className="min-w-0 self-center">{children}</div>
       <Gauge label={mon.name || "Pokémon"} level={mon.level} w={m} color={XP_MON} />

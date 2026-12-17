@@ -431,8 +431,8 @@ function installMockApi(accs: AccountSnapshot[]) {
         row(1, 20000, "drop", 1, "Fragmento de Chave", "dropou de um abate"),
       ] });
     }
-    if (path === "/api/core") return json({ version: "6.10.5", supported: true, pending: location.search.includes("update") ? ["demo.zip"] : [], restartNeeded: false, ui: "demo", newVersion: location.search.includes("update") ? "4.1.0" : null });
-    if (path === "/api/core/update") return json({ applied: [], version: "6.10.5", restarting: false, message: "Tela recarregada. As contas continuam conectadas." });
+    if (path === "/api/core") return json({ version: "6.10.6", supported: true, pending: location.search.includes("update") ? ["demo.zip"] : [], restartNeeded: false, ui: "demo", newVersion: location.search.includes("update") ? "4.1.0" : null });
+    if (path === "/api/core/update") return json({ applied: [], version: "6.10.6", restarting: false, message: "Tela recarregada. As contas continuam conectadas." });
     if (path === "/api/logs") {
       const ev = (s: number, nick: string, account: string, source: string, text: string) => ({ ts: Date.now() - s * 1000, nick, account, source, text });
       const a = accs[0], b = accs[1] ?? accs[0];

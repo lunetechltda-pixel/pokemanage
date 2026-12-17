@@ -67,14 +67,14 @@ function RouteLine({ route }: { route?: RouteStatus | null }) {
 const prettySlug = (s?: string | null) =>
   s ? s.replace(/[_-]+/g, " ").replace(/(^|\s)[a-z]/g, (c) => c.toUpperCase()) : "—";
 
-/** Contador arredondado da aba Sessão: ícone, rótulo e número. */
+/** Quadrado da aba Sessão: ícone, rótulo e número, com borda e respiro próprios. */
 function Counter({ icon, label, children }: { icon: React.ReactNode; label: string; children: React.ReactNode }) {
   return (
-    <div className="flex min-w-0 items-center gap-2 rounded-full border border-line bg-tile py-1 pl-1 pr-3">
-      <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-full bg-[#e6edec]/[0.08] text-poke-gold">{icon}</span>
-      <span className="min-w-0">
+    <div title={label} className="flex min-w-0 items-center gap-2.5 rounded-xl border border-line bg-tile px-2.5 py-1.5">
+      <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-[#e6edec]/[0.08] text-poke-gold">{icon}</span>
+      <span className="min-w-0 flex-1">
         <span className="block truncate text-[10px] leading-tight text-mute">{label}</span>
-        <span className="tnum block text-base font-semibold leading-tight"><Fit>{children}</Fit></span>
+        <span className="tnum mt-0.5 block h-5 text-base font-semibold leading-5"><Fit>{children}</Fit></span>
       </span>
     </div>
   );
@@ -168,7 +168,7 @@ function MapChip({ map }: { map?: MapInfo | null }) {
   const o = map.outland;
   return (
     <span
-      className={`inline-flex max-w-full shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-bold leading-none ${o ? "border-[#2c5e5a] bg-[#1c2b2a] text-poke-gold" : "border-line bg-void text-fg"}`}
+      className={`inline-flex max-w-full min-w-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-bold leading-none ${o ? "border-[#2c5e5a] bg-[#1c2b2a] text-poke-gold" : "border-line bg-void text-fg"}`}
       title={o ? `${map.label}: itens raros ×${o.mult}` : `Mapa: ${map.label}`}
     >
       <MapPin className="size-3 shrink-0" aria-hidden />
@@ -178,35 +178,15 @@ function MapChip({ map }: { map?: MapInfo | null }) {
   );
 }
 
-/** Bloco de número: rótulo (com ícone, se houver) e valor, sem moldura própria. */
-function Stat({ icon, label, children }: { icon?: React.ReactNode; label: string; children: React.ReactNode }) {
+/** Quadrado do Resumo: rótulo (com ícone, se houver) em cima e o valor embaixo, com borda e respiro próprios. */
+function Box({ label, icon, big = false, children }: { label: string; icon?: React.ReactNode; big?: boolean; children: React.ReactNode }) {
   return (
-    <div className="min-w-0">
-      <div className="flex items-center gap-1.5 text-xs text-mute">
+    <div className="min-w-0 rounded-xl border border-line bg-tile px-3 py-2">
+      <div className="flex items-center gap-1.5 text-[11px] leading-tight text-mute">
         {icon && <span className="flex size-3.5 shrink-0 items-center justify-center" aria-hidden>{icon}</span>}
         <span className="truncate">{label}</span>
       </div>
-      <div className="tnum mt-1 text-base font-medium"><Fit>{children}</Fit></div>
-    </div>
-  );
-}
-
-/** Número grande com o rótulo em cima. */
-function Big({ label, children, className = "" }: { label: string; children: React.ReactNode; className?: string }) {
-  return (
-    <div className="min-w-0">
-      <div className="text-[11px] leading-tight text-mute">{label}</div>
-      <div className={`tnum mt-0.5 h-5 text-lg font-medium leading-5 ${className}`}><Fit>{children}</Fit></div>
-    </div>
-  );
-}
-
-/** Número pequeno com o rótulo em cima (a ficha de uma linha do Resumo). */
-function Mini({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="min-w-0">
-      <dt className="truncate text-[11px] leading-tight text-mute">{label}</dt>
-      <dd className="tnum mt-0.5 h-5 text-sm font-medium leading-5"><Fit>{children}</Fit></dd>
+      <div className={`tnum mt-1 h-6 font-medium leading-6 ${big ? "text-xl" : "text-base"}`}><Fit>{children}</Fit></div>
     </div>
   );
 }
@@ -228,16 +208,13 @@ function ResumoBody({ id, variant }: { id: string; variant: CardStyle }) {
     </span>
   );
   const goldHour = <Rate perHour={acc.goldPerHour} measuring={measuring} />;
-  // Capturas da sessão (só no Resumo): o quadrado segue as regras de Automação > Captura e avisos.
-  const chips = <CaptureBadge acc={acc} />;
-  const stats = (
-    <div className="grid grid-cols-[1fr_1fr_1fr_auto] items-center gap-x-3 border-t border-line pt-2">
-      <Stat icon={<Coin kind="gold" />} label="Gold"><AnimatedNumber value={acc.gold} /></Stat>
-      <Stat icon={<Coin kind="gem" />} label="Gemas"><AnimatedNumber value={acc.gems} /></Stat>
-      <Stat icon={<GoldPerHourIcon />} label={goldLabel}>{goldHour}</Stat>
-      {chips}
-    </div>
-  );
+  // Os quadrados do Resumo, todos do mesmo tamanho, em duas colunas. A Pokébola segue Automação > Captura e avisos.
+  const xpBox = <Box big label={xpLabel}>{xpHour}</Box>;
+  const goldHourBox = <Box big label={goldLabel} icon={<GoldPerHourIcon />}>{goldHour}</Box>;
+  const goldBox = <Box label="Gold" icon={<Coin kind="gold" />}><AnimatedNumber value={acc.gold} /></Box>;
+  const gemsBox = <Box label="Gemas" icon={<Coin kind="gem" />}><AnimatedNumber value={acc.gems} /></Box>;
+  const captureBox = <CaptureBadge acc={acc} wide />;
+  const totalBox = <Box label="Pokémons">{acc.captured ? fmtShort(acc.captured.total) : "—"}</Box>;
   const xpRow = (
     <div className="mb-3 flex items-baseline justify-between gap-2 text-sm">
       <span className="text-mute">{xpLabel}</span>
@@ -245,17 +222,16 @@ function ResumoBody({ id, variant }: { id: string; variant: CardStyle }) {
     </div>
   );
 
-  // ---------------------------------------------------------------- Padrão: dois números grandes e uma ficha
+  // ---------------------------------------------------------------- Padrão: seis quadrados
   if (variant === "padrao") {
     return (
-      <div className="grid grid-cols-[1.25fr_1.25fr_1fr_1fr_auto] items-end gap-x-2.5">
-        <Big label={xpLabel}>{xpHour}</Big>
-        <Big label={goldLabel}>{goldHour}</Big>
-        <dl className="contents">
-          <Mini label="Gold"><AnimatedNumber value={acc.gold} /></Mini>
-          <Mini label="Gemas"><AnimatedNumber value={acc.gems} /></Mini>
-        </dl>
-        {chips}
+      <div className="grid grid-cols-2 gap-2.5">
+        {xpBox}
+        {goldHourBox}
+        {goldBox}
+        {gemsBox}
+        {captureBox}
+        {totalBox}
       </div>
     );
   }
@@ -263,12 +239,17 @@ function ResumoBody({ id, variant }: { id: string; variant: CardStyle }) {
   // ---------------------------------------------------------------- Medalhão
   if (variant === "medalhao") {
     return (
-      <div className="space-y-3">
-        <div className="tile px-3 py-3 sm:px-5 sm:py-4">
+      <div className="space-y-2.5">
+        <div className="tile px-3 py-3">
           {xpRow}
           <XpMedallion trainer={trainer} mon={mon} sprite={<PokemonSprite looktype={pk?.looktype} size={64} />} />
         </div>
-        {stats}
+        <div className="grid grid-cols-2 gap-2.5">
+          {goldHourBox}
+          {captureBox}
+          {goldBox}
+          {gemsBox}
+        </div>
       </div>
     );
   }
@@ -276,42 +257,47 @@ function ResumoBody({ id, variant }: { id: string; variant: CardStyle }) {
   // ---------------------------------------------------------------- Versus
   if (variant === "versus") {
     return (
-      <div className="space-y-3">
-        <div className="tile px-2.5 py-3 sm:px-4 sm:py-4">
+      <div className="space-y-2.5">
+        <div className="tile px-2.5 py-3">
           <XpVersus trainer={trainer} mon={mon}>
             <div className="flex flex-col items-center gap-2.5 text-center">
-              <div className="flex size-14 items-center justify-center rounded-full border border-line bg-surface sm:size-16">
-                <span className="origin-center scale-[.8] sm:scale-100"><PokemonSprite looktype={pk?.looktype} size={52} /></span>
+              <div className="flex size-14 items-center justify-center rounded-full border border-line bg-surface">
+                <span className="origin-center scale-[.8]"><PokemonSprite looktype={pk?.looktype} size={52} /></span>
               </div>
               <div>
-                <div className="text-[11px] leading-none text-mute sm:text-xs">{xpLabel}</div>
-                <div className="tnum mt-1.5 h-8 w-36 text-2xl font-medium leading-none sm:text-3xl"><Fit>{xpHour}</Fit></div>
+                <div className="text-[11px] leading-none text-mute">{xpLabel}</div>
+                <div className="tnum mt-1.5 h-8 w-28 text-2xl font-medium leading-none"><Fit>{xpHour}</Fit></div>
               </div>
               <div className="w-full max-w-[200px]"><XpSpark id={id} /></div>
             </div>
           </XpVersus>
         </div>
-        {stats}
+        <div className="grid grid-cols-2 gap-2.5">
+          {goldHourBox}
+          {captureBox}
+          {goldBox}
+          {gemsBox}
+        </div>
       </div>
     );
   }
 
   // ---------------------------------------------------------------- Corrida: duas pistas e o que elas rendem
   return (
-    <div className="space-y-4">
+    <div className="space-y-2.5">
       <XpRace
         trainer={trainer}
         mon={mon}
         trainerRunner={<Crown className="size-5 text-poke-gold" aria-hidden />}
         monRunner={<span className="origin-center scale-[.55]"><PokemonSprite looktype={pk?.looktype} size={52} /></span>}
       />
-      <div className="grid grid-cols-2 gap-3 border-t border-line pt-3">
-        <Big label={xpLabel}>{xpHour}</Big>
-        <Big label={goldLabel}>{goldHour}</Big>
-      </div>
-      <div className="flex items-center justify-between gap-3 text-sm text-mute">
-        <span className="tnum block h-5 min-w-0 flex-1"><Fit><AnimatedNumber value={acc.gold} /> gold, <AnimatedNumber value={acc.gems} /> gemas</Fit></span>
-        {chips}
+      <div className="grid grid-cols-2 gap-2.5">
+        {xpBox}
+        {goldHourBox}
+        {goldBox}
+        {gemsBox}
+        {captureBox}
+        {totalBox}
       </div>
     </div>
   );
@@ -325,8 +311,9 @@ function SessaoBody({ id }: { id: string }) {
   const outland = acc.session?.outland ?? null;
   const showShinies = !!sh && (outland !== true || sh.seen + sh.captured > 0);
   return (
-    <div className="space-y-2">
-      <div className="grid grid-cols-2 gap-1.5">
+    <div className="min-h-[14.5rem] space-y-2.5">
+      {/* A altura de quatro contadores e quatro drops fica reservada: com ou sem Shinies, o cartão tem a mesma altura. */}
+      <div className="grid grid-cols-2 gap-2.5">
         <Counter icon={<Clock className="size-4" />} label="Tempo da sessão">
           <SessionClock startedAt={acc.session?.startedAt} />
         </Counter>
@@ -479,14 +466,14 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
       onPointerCancel={drop}
       onContextMenu={touchMode ? (e) => e.preventDefault() : undefined}
       style={color ? cardTint(color) : undefined}
-      className={`card min-w-0 ${compact ? "p-2.5 sm:p-3" : "p-2"} ${drag?.canDrag ? "cursor-grab active:cursor-grabbing" : touchMode ? "select-none [-webkit-touch-callout:none]" : ""} ${lifted ? "ring-2 ring-poke-gold/70" : ""}`}
+      className={`card min-w-0 ${compact ? "p-2.5 sm:p-3" : "p-3.5"} ${drag?.canDrag ? "cursor-grab active:cursor-grabbing" : touchMode ? "select-none [-webkit-touch-callout:none]" : ""} ${lifted ? "ring-2 ring-poke-gold/70" : ""}`}
     >
       {compact ? (
         <div className="flex items-center gap-2">
           <div className="min-w-0 flex-1 space-y-1.5">
             <CompactBody acc={acc} />
             {special ? (
-              <HuntState acc={acc} huntName={huntName} />
+              <HuntState acc={acc} huntName={huntName} inline />
             ) : (
               <p className="flex items-center gap-1.5 truncate text-xs text-mute" title="Hunt em execução">
                 <Crosshair className="size-3.5 shrink-0 text-poke-gold" aria-hidden />
@@ -504,63 +491,62 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
           </div>
         </div>
       ) : (
-      <>
-      <header className="flex items-center gap-2.5">
-        <LeadPicker acc={acc} dense ring={cardStyle === "padrao" && mode === "resumo" ? secondaryColor(color ?? "#76b5ae") : undefined} />
-
-        <div className="min-w-0 flex-1">
-          {/* Primeira linha: nome e os botões do cartão. Mapa e navegador ficam embaixo, para o nome não ser cortado. */}
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="min-w-0 truncate text-base font-medium leading-tight">
-              {acc.nick}
-              {acc.proxy && (
-                <span className="ml-1.5 inline-flex align-middle text-poke-gold" title={`Sessão isolada: esta conta sai por um proxy ${acc.proxy}`}>
-                  <Network className="size-3.5" aria-label={`Conta com proxy ${acc.proxy}`} />
-                </span>
-              )}
-              {acc.vip && (
-                <span className="ml-2 rounded-full border border-edge/60 px-2 py-0.5 align-middle font-sans text-[10px] font-semibold leading-none text-poke-gold">VIP</span>
-              )}
-            </h3>
-            <div className="flex shrink-0 items-center gap-1.5">
-              <StatusPill status={acc.status} />
-              <CardColorButton id={id} nick={acc.nick} />
-              <button type="button" className="icon-btn" aria-label={`Minimizar o cartão de ${acc.nick}`} title="Minimizar" onClick={() => setCardCompact(id, true)}>
-                <Minimize2 className="size-4" aria-hidden />
-              </button>
-            </div>
+      <div className="flex flex-col gap-3">
+      <header className="space-y-2">
+        {/* Nome e botões do cartão numa linha; abaixo, a foto com o nível e o mapa. */}
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="min-w-0 truncate text-base font-medium leading-tight">
+            {acc.nick}
+            {acc.proxy && (
+              <span className="ml-1.5 inline-flex align-middle text-poke-gold" title={`Sessão isolada: esta conta sai por um proxy ${acc.proxy}`}>
+                <Network className="size-3.5" aria-label={`Conta com proxy ${acc.proxy}`} />
+              </span>
+            )}
+            {acc.vip && (
+              <span className="ml-2 rounded-full border border-edge/60 px-2 py-0.5 align-middle font-sans text-[10px] font-semibold leading-none text-poke-gold">VIP</span>
+            )}
+          </h3>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <StatusPill status={acc.status} />
+            <CardColorButton id={id} nick={acc.nick} />
+            <button type="button" className="icon-btn" aria-label={`Minimizar o cartão de ${acc.nick}`} title="Minimizar" onClick={() => setCardCompact(id, true)}>
+              <Minimize2 className="size-4" aria-hidden />
+            </button>
           </div>
-          <div className="mt-0.5 flex h-5 items-center justify-between gap-2 overflow-hidden">
-            <div className="flex min-w-0 items-center gap-2.5 overflow-hidden">
+        </div>
+        <div className="flex items-center gap-3">
+          <LeadPicker acc={acc} dense ring={cardStyle === "padrao" && mode === "resumo" ? secondaryColor(color ?? "#76b5ae") : undefined} />
+          <div className="min-w-0 flex-1 space-y-1.5">
+            {/* Nos modelos com barras de XP os níveis já aparecem no bloco; no Padrão e na aba Sessão ficam aqui. */}
+            <div className={`min-w-0 items-center gap-x-2 truncate text-xs text-mute ${mode === "sessao" || cardStyle === "padrao" ? "flex" : "hidden"}`}>
+              <span className="tnum shrink-0" title={`Nível do treinador: ${fmtShort(acc.level)}`}>Nv. {fmtShort(acc.level)}</span>
+              <span className="flex min-w-0 items-center gap-1" title="Pokémon equipado">
+                <span aria-hidden className="text-line">|</span>
+                <span className="truncate">{pk?.name ?? "—"}</span>
+                {pk?.level != null && <span className="tnum shrink-0">Nv. {fmtShort(pk.level)}</span>}
+                {pk?.shiny && <ShinyMark />}
+              </span>
+            </div>
+            <div className="flex h-6 items-center justify-between gap-2 overflow-hidden">
               <MapChip map={acc.map} />
-              {/* Nos modelos com barras de XP os níveis já aparecem no bloco; no Padrão e na aba Sessão ficam aqui. */}
-              <div className={`min-w-0 items-center gap-x-2 truncate text-xs text-mute ${mode === "sessao" || cardStyle === "padrao" ? "flex" : "hidden"}`}>
-                <span className="tnum shrink-0" title={`Nível do treinador: ${fmtShort(acc.level)}`}>Nv. {fmtShort(acc.level)}</span>
-                <span className="flex min-w-0 items-center gap-1" title="Pokémon equipado">
-                  <span aria-hidden className="text-line">|</span>
-                  <span className="truncate">{pk?.name ?? "—"}</span>
-                  {pk?.level != null && <span className="tnum shrink-0">Nv. {fmtShort(pk.level)}</span>}
-                  {pk?.shiny && <ShinyMark />}
-                </span>
-              </div>
+              <BrowserButton iconOnly accId={Number(String(acc.id).replace(/\D/g, ""))} nick={acc.nick} className="shrink-0" />
             </div>
-            <BrowserButton accId={Number(String(acc.id).replace(/\D/g, ""))} nick={acc.nick} className="!h-5 !px-2 !py-0 !text-[11px] shrink-0 whitespace-nowrap" />
           </div>
-          <div
-            className="mt-1 h-1 overflow-hidden rounded-full bg-black/50"
-            title={pk ? `${fmtShort(pk.hp)} / ${fmtShort(pk.maxHp)} HP` : undefined}
-          >
-            <motion.div
-              className="h-full rounded-full"
-              animate={{ width: `${hpPct}%`, backgroundColor: hpColor }}
-              transition={{ duration: 0.6, ease: EASE }}
-            />
-          </div>
+        </div>
+        <div
+          className="h-1 overflow-hidden rounded-full bg-black/50"
+          title={pk ? `${fmtShort(pk.hp)} / ${fmtShort(pk.maxHp)} HP` : undefined}
+        >
+          <motion.div
+            className="h-full rounded-full"
+            animate={{ width: `${hpPct}%`, backgroundColor: hpColor }}
+            transition={{ duration: 0.6, ease: EASE }}
+          />
         </div>
       </header>
 
-      {/* Faixa de altura fixa: aviso importante (pausa, Prey, Foco caído...) tem prioridade; senão, o que a automação faz. */}
-      <div className="mt-1 flex h-6 items-center">
+      {/* Faixa de altura fixa: aviso importante (Prey, pausa, Foco caído...) tem prioridade; senão, o que a automação faz. */}
+      <div className="flex h-8 items-center">
         {special ? (
           <div className="min-w-0 flex-1"><HuntState acc={acc} huntName={huntName} inline /></div>
         ) : (
@@ -576,14 +562,14 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
         )}
       </div>
 
-      <div className="mt-1">
-        <div key={mode} className="screen-in">
-          {mode === "resumo" ? <ResumoBody id={id} variant={cardStyle} /> : <SessaoBody id={id} />}
-        </div>
+      <div key={mode} className="screen-in">
+        {mode === "resumo" ? <ResumoBody id={id} variant={cardStyle} /> : <SessaoBody id={id} />}
       </div>
 
-      <footer className="mt-1 flex h-5 items-center justify-between gap-3 overflow-hidden whitespace-nowrap text-[11px] text-mute">
-        <span className="flex min-w-0 items-center gap-1.5 truncate" title="Hunt em execução">
+      {/* Embaixo: os perfis e, logo abaixo deles, a hunt que está rodando. */}
+      <div className="space-y-2.5 border-t border-line pt-3">
+        <AccountSelectors accId={acc.id} dense />
+        <p className="flex h-5 items-center gap-1.5 overflow-hidden whitespace-nowrap text-xs text-mute" title="Hunt em execução">
           {auto ? (
             <Compass className={`size-3.5 shrink-0 text-poke-gold ${auto.moving ? "animate-pulse" : ""}`} aria-hidden />
           ) : (
@@ -592,20 +578,10 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
           <span className="sr-only">{auto ? "Hunt automática: " : "Hunt atual: "}</span>
           <b className="truncate font-semibold text-fg" role={auto ? "status" : undefined}>{auto ? auto.text : huntName}</b>
           {acc.hunt && <span className="shrink-0">· {fmtDuration(acc.hunt.minutes)}</span>}
-          {acc.hunt && acc.hunt.kills > 0 && <span className="tnum hidden shrink-0 sm:inline">· {fmtShort(acc.hunt.kills)} abates</span>}
-        </span>
-        {acc.captured && (
-          <span className="tnum hidden shrink-0 sm:inline">
-            {fmtShort(acc.captured.total)} Pokémons
-            {acc.captured.shiny ? ` · ${acc.captured.shiny} shiny` : ""}
-          </span>
-        )}
-      </footer>
-
-      <div className="mt-0.5">
-        <AccountSelectors accId={acc.id} dense />
+          {acc.hunt && acc.hunt.kills > 0 && <span className="tnum shrink-0">· {fmtShort(acc.hunt.kills)} abates</span>}
+        </p>
       </div>
-      </>
+      </div>
       )}
     </motion.article>
   );

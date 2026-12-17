@@ -5,7 +5,7 @@ import { AnimatedNumber } from "@/components/ui";
 import { useAccountsMap } from "@/lib/telemetry";
 import type { SessionDrop } from "@/lib/types";
 
-/** O drop num quadrado de 44px, com fundo claro o bastante para o desenho aparecer. */
+/** O drop num quadrado de 44px, com fundo claro o bastante para o desenho aparecer. `small`: 36px, dentro da célula do cartão. */
 export function DropIcon({ drop, small = false }: { drop: Pick<SessionDrop, "icon">; small?: boolean }) {
   return (
     <span className={`flex shrink-0 items-center justify-center border border-[#46575a] bg-[#e6edec]/[0.1] ${small ? "size-8 rounded-lg" : "size-11 rounded-xl"}`} aria-hidden>
@@ -18,25 +18,20 @@ export function DropIcon({ drop, small = false }: { drop: Pick<SessionDrop, "ico
   );
 }
 
-const shortName = (name: string) => name.replace("Fragmento de ", "Frag. ").replace(/^Bronze /, "");
-
-/** Boss Tokens e fragmentos que caíram de abate nesta sessão: células pequenas (ícone, número e nome curto).
- *  `lead` é uma célula extra no começo, do mesmo tamanho (a Pokébola das capturas). */
-export function DropGrid({ drops, lead }: { drops: SessionDrop[]; lead?: React.ReactNode }) {
+/** Boss Tokens e fragmentos que caíram de abate nesta sessão: dois quadrados por linha, cada um só com o ícone e o número
+ *  (o nome fica na dica e no leitor de tela). Reserva duas linhas, para os cartões da mesma fila terem a mesma altura. */
+export function DropGrid({ drops }: { drops: SessionDrop[] }) {
   return (
     <section aria-label="Drops da sessão">
-      <h4 className="mb-1 text-xs text-mute">Drops da sessão (só o que caiu de abate)</h4>
-      <ul className="grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-1.5">
-        {lead && <li className="min-w-0">{lead}</li>}
+      <h4 className="mb-2 text-xs text-mute" title="Só conta o que caiu de abate: compra e devolução do Market ficam de fora">Drops da sessão</h4>
+      <ul className="grid grid-cols-2 gap-2.5">
         {drops.map((d) => (
-          <li key={d.key} title={`${d.name}: ${d.qty}`} className="flex h-11 min-w-0 items-center gap-1.5 rounded-xl border border-line bg-tile pl-1 pr-2">
+          <li key={d.key} title={`${d.name}: ${d.qty}`} className="flex h-11 min-w-0 items-center justify-center gap-2.5 rounded-xl border border-line bg-tile px-2.5">
             <DropIcon drop={d} small />
-            <span className="min-w-0 flex-1 leading-none">
-              <span className={`tnum block text-base font-semibold ${d.qty ? "text-poke-gold" : "text-mute"}`}>
-                <AnimatedNumber value={d.qty} />
-              </span>
-              <span className="mt-0.5 block truncate text-[10px] text-mute">{shortName(d.name)}</span>
-            </span>
+            <span className="sr-only">{d.name}: </span>
+            <b className={`tnum min-w-0 text-lg font-bold leading-none ${d.qty ? "text-poke-gold" : "text-mute"}`}>
+              <AnimatedNumber value={d.qty} />
+            </b>
           </li>
         ))}
       </ul>

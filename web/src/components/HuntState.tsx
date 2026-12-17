@@ -52,7 +52,7 @@ export function HuntState({ acc, huntName, inline = false }: { acc: AccountSnaps
   let action: React.ReactNode = null;
   const focus = acc.focus;
   const button = (label: string, run: () => Promise<unknown>, fail: string) => (
-    <button type="button" className={`btn shrink-0 ${inline ? "!h-5 !px-2 !py-0 !text-[11px]" : "!px-2.5 !py-1"}`} disabled={busy} onClick={() => void act(run, fail)}>
+    <button type="button" className={`btn shrink-0 ${inline ? "!h-6 !px-2 !py-0 !text-[11px]" : "!px-2.5 !py-1"}`} disabled={busy} onClick={() => void act(run, fail)}>
       {label}
     </button>
   );
@@ -60,13 +60,13 @@ export function HuntState({ acc, huntName, inline = false }: { acc: AccountSnaps
   if (acc.huntPauseUntil) {
     tone = "warn";
     icon = <PauseCircle className="size-4 shrink-0" aria-hidden />;
-    title = <>Pausa manual ativa: retomando hunt em <Countdown until={acc.huntPauseUntil} /></>;
+    title = <>Pausa manual: retoma em <Countdown until={acc.huntPauseUntil} /></>;
     action = button("Retomar Agora", () => preyApi.resumeHunt(acc.id), "Não consegui retomar.");
   } else if (acc.prey) {
     tone = "prey";
     icon = <Crosshair className="size-5 shrink-0" aria-hidden />;
-    title = <b className="font-extrabold">MODO PREY ATIVO: Caçando {acc.prey.name} (Prioridade)</b>;
-    detail = bonusText(acc.prey.bonus, acc.prey.value);
+    title = <b className="font-extrabold">Prey</b>;
+    detail = `Caçando ${acc.prey.name} (Prioridade) · ${bonusText(acc.prey.bonus, acc.prey.value)}`;
     action = button("Voltar ao normal", () => preyApi.stop(acc.id), "Não consegui sair da Prey.");
   } else if (focus && (focus.state !== "idle" || (focus.inTeam && focus.hp <= 0))) {
     tone = "danger";
@@ -83,13 +83,14 @@ export function HuntState({ acc, huntName, inline = false }: { acc: AccountSnaps
     detail = "Volta sozinha para a hunt depois de curar.";
   }
 
-  const extra = error || detail;
   // Uma linha só: o aviso (e o erro de um clique) cabe na mesma altura em todo cartão da linha.
+  // Na Prey a linha mostra só o nome; quem ela caça e o bônus ficam na dica.
   if (inline) {
+    const extra = error || (tone === "prey" ? null : detail);
     return (
-      <div role="status" className={`flex h-6 min-w-0 items-center gap-2 overflow-hidden rounded-lg border px-2 text-[11px] ${TONE[tone]}`} onPointerDown={(e) => e.stopPropagation()}>
+      <div role="status" className={`flex h-8 min-w-0 items-center gap-2 overflow-hidden rounded-xl border px-2.5 text-xs ${TONE[tone]}`} onPointerDown={(e) => e.stopPropagation()}>
         {icon}
-        <span className="min-w-0 flex-1 leading-tight" title={error || (typeof extra === "string" ? extra : undefined)}>
+        <span className="min-w-0 flex-1 leading-tight" title={error || (typeof detail === "string" ? detail : undefined)}>
           <Fit>
             {title}
             {extra && <span className={error ? "text-poke-red" : "opacity-80"}> · {extra}</span>}

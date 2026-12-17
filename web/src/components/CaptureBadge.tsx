@@ -30,7 +30,7 @@ export const goToCaptureRules = () => {
 };
 
 /** `compact`: faixa fina do cartão minimizado. Sem ele: o quadrado do cartão expandido (só na aba Resumo). */
-export function CaptureBadge({ acc, compact = false }: { acc: AccountSnapshot; compact?: boolean }) {
+export function CaptureBadge({ acc, compact = false, wide = false }: { acc: AccountSnapshot; compact?: boolean; /** Quadrado do tamanho dos outros números do cartão (grade 2 colunas). */ wide?: boolean }) {
   const choice = useCaptureChoice(acc.id);
   const gear = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -57,6 +57,38 @@ export function CaptureBadge({ acc, compact = false }: { acc: AccountSnapshot; c
             <Fit align="right">{count.toLocaleString("pt-BR")}</Fit>
           </b>
         </button>
+      ) : wide ? (
+        <div className="relative min-w-0">
+          <button
+            type="button"
+            aria-label={label}
+            title={label}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={go}
+            className="flex size-full flex-col items-stretch rounded-xl border border-line bg-tile px-3 py-2 text-left transition-colors hover:border-poke-gold"
+          >
+            <span className="truncate pr-5 text-[11px] leading-tight text-mute">Capturas</span>
+            <span className="mt-1 flex h-6 items-center gap-2">
+              <Ball color={choice.ball} className="size-5" />
+              <b className="tnum min-w-0 flex-1 text-base font-medium leading-6 text-poke-gold">
+                <Fit>{count.toLocaleString("pt-BR")}</Fit>
+              </b>
+            </span>
+          </button>
+          <button
+            ref={gear}
+            type="button"
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            aria-label="Cor da pokébola"
+            title="Cor da pokébola"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={() => !justDragged() && setOpen(!open)}
+            className="absolute right-1.5 top-1.5 flex size-4 items-center justify-center rounded-full border border-line bg-surface text-mute hover:text-fg"
+          >
+            <Settings2 className="size-2.5" aria-hidden />
+          </button>
+        </div>
       ) : (
         <div className="relative h-10 w-12 shrink-0">
           <button
