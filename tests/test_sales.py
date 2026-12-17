@@ -224,21 +224,38 @@ def catalog(c):
     return {i["id"]: i for i in c.get("/api/sales/catalog", headers=H).json()["items"]}
 
 
-def test_the_list_has_the_three_groups_and_no_discontinued_loot(env):  # noqa: F811
+def test_the_list_is_split_like_the_game_market_and_has_no_discontinued_loot(env):  # noqa: F811
     c, conn, _, _ = env
     conn.estado["items"] = {"6": 4}                       # "Bat Wing": loot antigo, mas a conta tem sobrando
     items = catalog(c)
-    for main in (70000, 70011, 70012, 70014, 70015, 40530, 59194):
-        assert items[main]["group"] == "main", main
+    # "Itens de Dashboard": só os que o Dashboard mostra (Boss Token e os fragmentos da sessão), nada além disso
+    on_dashboard = {i for i, v in items.items() if "dashboard" in v["groups"]}
+    assert {70000, 70011, 70012} <= on_dashboard
+    assert on_dashboard <= {70000, 70011, 70012, 70013}
+    for not_dash in (70014, 70015, 40530, 59194, 6):
+        assert "dashboard" not in items[not_dash]["groups"], not_dash
+    # Fragmentos e Boss Token: cada um na sua aba (o item do Dashboard aparece na dele e na do seu tipo)
+    for frag in (70011, 70012, 70014, 70015):
+        assert "fragments" in items[frag]["groups"], frag
     assert items[70014]["name"] == "Fragmento de Mega Stone"
+    assert "tokens" in items[70000]["groups"]
     for stone in (53, 142, 133, 208, 209):
-        assert items[stone]["group"] == "stones", stone
-    assert items[6]["group"] == "other"
+        assert "stones" in items[stone]["groups"], stone
+        assert "dashboard" not in items[stone]["groups"], stone
+    assert "other" in items[6]["groups"] and "dashboard" not in items[6]["groups"]
     assert 1 not in items and 4 not in items              # loot que o jogo não dropa mais e ninguém tem
-    assert 5200 not in items or items[5200]["group"] == "other"
+    assert 5200 not in items or "other" in items[5200]["groups"]
+
+
+def test_market_group_only_has_what_is_traded_there(env):  # noqa: F811
+    c, conn, _, _ = env
+    items = catalog(c)
+    for i in items.values():
+        traded = bool(i["gold"] or i["orb"] or i["minGold"] or i["minOrb"] or i["listed"])
+        assert ("market" in i["groups"]) == traded, i["id"]
 
 
 def test_old_loot_already_in_a_profile_stays_listed_so_it_can_be_turned_off(env):  # noqa: F811
     c, _, _, _ = env
     create(c, rules=[{**STONE, "itemId": 1}])
-    assert catalog(c)[1]["group"] == "other"
+    assert "other" in catalog(c)[1]["groups"]

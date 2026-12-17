@@ -38,8 +38,8 @@ export function TowerLine({ accId, tower, huntMode }: { accId?: string; tower?: 
         </span>
       )}
       {mode && failure && (
-        <span className="text-poke-red" role="alert" title="O cálculo da melhor hunt falhou; a conta fica onde está e tenta de novo.">
-          Não consegui calcular a melhor hunt: {failure}
+        <span className="min-w-0 max-w-[15rem] truncate text-poke-red" role="alert" title={failure.full}>
+          Hunt automática parada: {failure.short}
         </span>
       )}
     </div>

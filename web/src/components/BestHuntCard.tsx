@@ -154,6 +154,7 @@ export function BestHuntCard({
                 PokéIdle Hub
               </a>
               {best.versao ? ` (jogo ${best.versao})` : ""} · sem bônus de VIP ou boosts
+              {best.puladas > 0 && <span title="Hunts com dado faltando no motor do Hub ficam de fora; as outras foram calculadas normalmente."> · {best.puladas} hunt{best.puladas > 1 ? "s" : ""} sem cálculo</span>}
             </p>
           </footer>
         </>

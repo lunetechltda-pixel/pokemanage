@@ -206,3 +206,20 @@ def test_the_card_says_what_is_on(act):
     tick(act)
     card = act.activities.card()
     assert card["pass"] is True and card["boss"] == {"key": "zapdos", "done": 1, "perDay": 3}
+
+
+def test_profile_carries_the_tower_choices_to_the_account(act):
+    apply(act, form(tower={"on": True, "choices": {"chefe": ["dano"], "comum": []}}))
+    assert setting(act.store, f"towerraid:{act.acc_id}")["choices"] == {"chefe": ["dano"], "comum": []}
+    assert act.conn.towerraid.config()["choices"] == {"chefe": ["dano"], "comum": []}
+
+
+def test_old_profile_without_choices_keeps_the_classic_answers():
+    assert ap.clean({"tower": {"on": True}})["tower"]["choices"] == {"chefe": ["cura"], "comum": ["dano"]}
+
+
+def test_bad_tower_choices_are_refused():
+    with pytest.raises(ap.ActivityError):
+        ap.clean({"tower": {"choices": {"chefe": "dano", "comum": []}}})
+    with pytest.raises(ap.ActivityError):
+        ap.clean({"tower": {"choices": {"chefe": ["dano; drop"], "comum": []}}})

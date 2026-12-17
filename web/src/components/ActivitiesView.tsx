@@ -4,7 +4,7 @@ import { Switch } from "@/components/bossUi";
 import { DeleteTrigger } from "@/components/DeleteButton";
 import { Labeled, Notice, NumberField, errorText } from "@/components/form";
 import { ConfirmDialog } from "@/components/ui";
-import { activitiesApi, useActivityProfiles, type ActivityData, type ActivityProfiles } from "@/lib/activities";
+import { activitiesApi, useActivityProfiles, type ActivityData, type ActivityProfiles, type TowerChoices } from "@/lib/activities";
 import { PASSE_NIVEL_MIN, passState } from "@/lib/pass";
 import { useAccountIds, useAccountsMap } from "@/lib/telemetry";
 import { towerCost, type Shortage } from "@/lib/towerRaid";
@@ -64,6 +64,53 @@ function ToggleRow({ title, desc, on, onChange, children }: { title: string; des
       </div>
       {on && children && <div className="mt-3 flex flex-wrap items-end gap-3">{children}</div>}
     </div>
+  );
+}
+
+const OPTION_LABEL: Record<string, string> = { dano: "Dano", cura: "Cura" };
+const optionLabel = (id: string) => OPTION_LABEL[id] ?? id.charAt(0).toUpperCase() + id.slice(1);
+
+/** Lista de marcação: o que o bot pode escolher a cada andar com escolha. Nada marcado = o bot não escolhe. */
+function TowerChecklist({ options, choices, onChange }: { options: string[]; choices: TowerChoices; onChange: (c: TowerChoices) => void }) {
+  const rows: { kind: keyof TowerChoices; title: string; hint: string }[] = [
+    { kind: "chefe", title: "Andar de chefe (10, 20, 30…)", hint: "a cada 10 andares" },
+    { kind: "comum", title: "Andares comuns", hint: "os demais com escolha" },
+  ];
+  const toggle = (kind: keyof TowerChoices, id: string) => {
+    const has = choices[kind].includes(id);
+    // Guarda na ordem da lista: a primeira marcada que o jogo oferecer é a escolhida.
+    const next = options.filter((o) => (o === id ? !has : choices[kind].includes(o)));
+    onChange({ ...choices, [kind]: next });
+  };
+  return (
+    <fieldset className="space-y-2.5 rounded-xl border border-line bg-tile/40 p-3">
+      <legend className="px-1 text-sm font-medium">O que escolher em cada andar</legend>
+      <p className="text-xs text-mute">Marque o que o bot pode escolher. Com mais de uma marcada, vale a primeira da lista que o jogo oferecer; sem nenhuma, ele não escolhe e o jogo decide.</p>
+      {rows.map((r) => (
+        <div key={r.kind} className="space-y-1.5">
+          <p className="text-xs text-mute">{r.title}</p>
+          <div className="flex flex-wrap gap-2">
+            {options.map((id) => {
+              const on = choices[r.kind].includes(id);
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="checkbox"
+                  aria-checked={on}
+                  onClick={() => toggle(r.kind, id)}
+                  className={`rounded-full border px-3 py-1 text-sm font-medium transition-colors ${on ? "border-edge bg-edge/15 text-fg" : "border-line text-mute hover:text-fg"}`}
+                >
+                  {on ? "✓ " : ""}
+                  {optionLabel(id)}
+                </button>
+              );
+            })}
+          </div>
+          {choices[r.kind].length === 0 && <p className="text-xs text-poke-yellow">Nada marcado: o bot não escolhe nos {r.hint}.</p>}
+        </div>
+      ))}
+    </fieldset>
   );
 }
 
@@ -260,6 +307,11 @@ function Editor({ draft, info, onOpen, onNew, onSaved, onDeleted, reload }: { dr
                   {SHORTAGES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
                 </select>
               </Labeled>
+              <TowerChecklist
+                options={info.towerOptions}
+                choices={d.tower.choices}
+                onChange={(choices) => set("tower", { choices })}
+              />
               {using.length > 0 && (
                 <details>
                   <summary className="cursor-pointer text-sm text-mute hover:text-fg">Horário diferente em alguma conta</summary>

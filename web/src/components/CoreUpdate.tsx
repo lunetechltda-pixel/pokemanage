@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { DesktopUpdate } from "@/components/DesktopUpdate";
 import { UpdateButton } from "@/components/UpdateButton";
 import { httpBase } from "@/lib/api";
+import { setPendingUpdate } from "@/lib/pendingUpdate";
 import { coreApi, type CoreState } from "@/lib/core";
 import { desktopBridge } from "@/lib/desktop";
 import { everyWhileVisible } from "@/lib/visible";
@@ -63,6 +64,12 @@ function FolderUpdate() {
     const id = setTimeout(() => setMsg(null), 6000);
     return () => clearTimeout(id);
   }, [msg, busy]);
+
+  const hasPending = !!state?.supported && isWaiting(state);
+  const pendingVersion = state ? (state.newVersion ?? state.version) : null;
+  useEffect(() => {
+    setPendingUpdate("folder", hasPending ? pendingVersion : null);
+  }, [hasPending, pendingVersion]);
 
   if (!state?.supported) return null;
   const waiting = isWaiting(state);

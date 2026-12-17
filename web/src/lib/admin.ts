@@ -1,7 +1,9 @@
 import { httpBase, panelKey } from "./api";
 
 /** Erro de autenticação: a chave do painel falta ou está errada. */
-export class AuthError extends Error {}
+export class AuthError extends Error {
+  name = "AuthError";
+}
 
 export interface ProxyView {
   scheme: string;
@@ -133,7 +135,7 @@ export async function call<T>(method: string, path: string, body?: unknown, time
   } finally {
     if (timer) clearTimeout(timer);
   }
-  if (r.status === 401) throw new AuthError("Chave do painel inválida");
+  if (r.status === 401) throw new AuthError("A sessão do painel expirou. Entre de novo.");
   if (!r.ok) {
     // `body` leva o JSON do erro inteiro (ex.: `code` e `wait` do chat) para quem precisar além da mensagem.
     throw Object.assign(new Error(j?.error || (Array.isArray(j?.detail) ? "Dados inválidos" : `HTTP ${r.status}`)), { body: j });

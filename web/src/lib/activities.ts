@@ -4,8 +4,13 @@ import { call } from "./admin";
 import type { Shortage } from "./towerRaid";
 import { everyWhileVisible } from "./visible";
 
+/** O que o bot pode escolher ao limpar um andar com escolha: chefe = andar de dezena, comum = os demais. */
+export interface TowerChoices {
+  chefe: string[];
+  comum: string[];
+}
 export interface ActivityData {
-  tower: { on: boolean; target: number; hour: number; minute: number; jitter: number; onShortage: Shortage; maxTokenPrice: number };
+  tower: { on: boolean; target: number; hour: number; minute: number; jitter: number; onShortage: Shortage; maxTokenPrice: number; choices: TowerChoices };
   raid: { on: boolean; keepToken: boolean };
   boss: { on: boolean; key: string; perDay: number; keepTokens: number; buyRevive: boolean };
   pass: { on: boolean };
@@ -26,6 +31,8 @@ export interface ActivityProfiles {
   times: Record<string, { hour: number; minute: number }>;
   default: ActivityData;
   targets: number[];
+  /** Opções de escolha da Torre que se pode marcar (as conhecidas e as que o jogo já ofereceu). */
+  towerOptions: string[];
   bosses: { key: string; name: string; level: number }[];
 }
 

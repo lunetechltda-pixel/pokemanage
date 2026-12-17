@@ -13,13 +13,19 @@ export function periodAverage(item: CatalogItem, moeda: Currency, period: Period
   return item.avgs?.[period]?.[moeda] ?? (moeda === "gold" ? item.gold : item.orb);
 }
 
-/** As três abas da lista do Mercado & Vendas. */
+/** As abas da lista do Mercado & Vendas, separadas como no mercado do jogo. */
 export const TABS = [
-  { id: "main", label: "Itens Principais (drops do Dashboard)" },
+  { id: "dashboard", label: "Itens do Dashboard" },
+  { id: "market", label: "Itens no Mercado" },
   { id: "stones", label: "Pedras de Evolução" },
-  { id: "other", label: "Outros Itens" },
+  { id: "fragments", label: "Fragmentos" },
+  { id: "tokens", label: "Boss Token" },
+  { id: "other", label: "Outros itens" },
 ] as const;
 export type TabId = (typeof TABS)[number]["id"];
+
+/** O item aparece nesta aba? */
+export const inTab = (item: { groups: readonly string[] }, tab: TabId): boolean => item.groups.includes(tab);
 
 /** Filtros rápidos, dentro da aba aberta. */
 export const FILTERS = [

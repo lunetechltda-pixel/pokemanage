@@ -14,6 +14,7 @@ import market_stats
 import sale_profiles as sp
 from drop_table import STONE_BY_TYPE
 from game_data import ITEM_NAMES, item_meta
+from session_stats import TRACKED
 from marketsell_api import RuleIn
 
 if TYPE_CHECKING:
@@ -32,8 +33,8 @@ _FRAGMENT_WORDS = ("fragment", "piece", "shard")
 # Itens principais (os drops que o Dashboard acompanha). Os 70xxx são do servidor: aparecem mesmo sem conta online.
 _SERVER_NAMES = {70011: "Fragmento de Chave", 70012: "Fragmento de Shiny Stone", 70014: "Fragmento de Mega Stone",
                  70015: "Fragmento de Mega Shiny Stone"}
-_MAIN_IDS = frozenset({70000, 40530, 59194, *_SERVER_NAMES})
-_MAIN_WORDS = (("boss", "token"), ("fragmento de chave",), ("shiny stone",), ("ovo shiny",), ("osso", "santu"),
+_CORE_IDS = frozenset({70000, 40530, 59194, *_SERVER_NAMES})
+_CORE_WORDS = (("boss", "token"), ("fragmento de chave",), ("shiny stone",), ("ovo shiny",), ("osso", "santu"),
                ("osso", "sacrif"), ("mega", "stone"), ("aoe tm disk piece",), ("fragmento de z-move",))
 _EVOLUTION_STONES = frozenset(STONE_BY_TYPE.values()) | {"Moon Stone"}
 
@@ -51,20 +52,36 @@ class SaleSwitchIn(BaseModel):
     on: bool
 
 
-def group_of(row: dict) -> str:
-    """A aba da lista: "main" (drops do Dashboard), "stones" (pedras de evolução) ou "other"."""
+# Os itens que o Dashboard acompanha (contadores da sessão): Boss Token e os fragmentos de Chave, Shiny Stone e Bicicleta.
+_DASHBOARD_IDS = frozenset(i for ids in TRACKED.values() for i in ids)
+
+
+def is_core(row: dict) -> bool:
+    """Item do jogo que sempre vale mostrar (os drops raros), mesmo sem conta que tenha ou preço do Market."""
     low = row["name"].casefold()
-    if row["id"] in _MAIN_IDS or any(all(w in low for w in words) for words in _MAIN_WORDS):
-        return "main"
+    return row["id"] in _CORE_IDS or any(all(w in low for w in words) for words in _CORE_WORDS)
+
+
+def groups_of(row: dict) -> list[str]:
+    """As abas da lista em que o item aparece. Um item pode estar em mais de uma (o Boss Token do Dashboard também
+    é Boss Token); "Itens no Mercado" é acrescentado depois, quando se sabe o que está à venda lá."""
+    low = row["name"].casefold()
+    out = []
+    if row["id"] in _DASHBOARD_IDS:
+        out.append("dashboard")
     if row["name"] in _EVOLUTION_STONES or (row["category"] == "stones" and low.endswith(" stone")):
-        return "stones"
-    return "other"
+        out.append("stones")
+    if "token" in low:
+        out.append("tokens")
+    if any(w in low for w in _FRAGMENT_WORDS) or "fragmento" in low:
+        out.append("fragments")
+    return out or ["other"]
 
 
 def is_real(item: dict, *, server: set, market: set, keep: set) -> bool:
     """Item que ainda existe no jogo. O loot antigo (asas, rabos, dentes...) não cai mais de nenhum Pokémon: só
     aparece para quem ainda tem sobra guardada, ou se já está num perfil (para dar para desligar)."""
-    if item["group"] == "main" or item["stock"] > 0 or item["id"] in keep or item["name"] in _EVOLUTION_STONES:
+    if is_core(item) or item["stock"] > 0 or item["id"] in keep or item["name"] in _EVOLUTION_STONES:
         return True
     if item["id"] not in server and item_meta(item["id"])[0] == "loot":
         return False
@@ -99,7 +116,7 @@ def catalog_items(conns: list) -> list[dict]:
     out = [{"id": r["id"], "name": r["name"], "icon": r["icon"], "stock": r["qty"], "category": category_of(r)}
            for r in rows]
     for item in out:
-        item["group"] = group_of(item)
+        item["groups"] = groups_of(item)
     out.sort(key=lambda r: r["name"].lower())
     return out
 
@@ -207,6 +224,9 @@ def register_sales_routes(app: FastAPI, manager: "AccountManager", store: "Store
                   "minOrb": cheapest(i["id"], "minOrb"), "listed": listed.get(i["id"], 0), "avgs": by_period(i["name"]),
                   "accounts": holders(i["id"])}
                  for i in catalog_items(conns) if is_real(i, server=server, market=market, keep=keep)]
+        for i in items:                              # "Itens no Mercado": o que tem preço ou anúncio lá, não o que só existe no jogo
+            if i["gold"] or i["orb"] or i["minGold"] or i["minOrb"] or i["listed"]:
+                i["groups"] = [*i["groups"], "market"]
         return {"categories": CATEGORIES, "items": items, "pricesOk": bool(medias)}
 
     @app.get("/api/sales/profiles")

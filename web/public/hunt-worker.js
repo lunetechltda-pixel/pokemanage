@@ -46,15 +46,28 @@ async function calcular({ sheet, nivelTreinador }) {
     nivelDosStats: sheet.level,
     tmAoe: !!sheet.tmAoe,
   };
+  const analisar = (hunts) =>
+    d.sim.analisarHunts({ pokemon, nivelPokemon: sheet.level, nivelTreinador, hunts, soLiberadas: false, comPocao: true }).linhas.map(leve);
   let linhas = [];
+  let puladas = 0;
   for (let i = 0; i < d.hunts.length; i += BLOCO) {
-    const r = d.sim.analisarHunts({
-      pokemon, nivelPokemon: sheet.level, nivelTreinador, hunts: d.hunts.slice(i, i + BLOCO),
-      soLiberadas: false, comPocao: true,
-    });
-    linhas = linhas.concat(r.linhas.map(leve));
+    const bloco = d.hunts.slice(i, i + BLOCO);
+    try {
+      linhas = linhas.concat(analisar(bloco));
+    } catch (err) {
+      // Uma hunt com dado faltando (rota bloqueada, requisito que o motor não conhece) derrubava o bloco inteiro e,
+      // com ele, o cálculo de todas as outras. Refaz uma a uma e pula só a que falha.
+      for (const h of bloco) {
+        try {
+          linhas = linhas.concat(analisar([h]));
+        } catch {
+          puladas += 1;
+        }
+      }
+    }
   }
-  return { versao: d.jogo.versao ?? null, total: linhas.length, linhas };
+  if (!linhas.length && puladas) throw new Error("o motor não conseguiu calcular nenhuma hunt");
+  return { versao: d.jogo.versao ?? null, total: linhas.length, puladas, linhas };
 }
 
 self.onmessage = async ({ data }) => {

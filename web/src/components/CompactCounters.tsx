@@ -13,7 +13,7 @@ const DROPS = [
 
 function Chip({ title, icon, value }: { title: string; icon: React.ReactNode; value: number }) {
   return (
-    <span title={`${title}: ${value.toLocaleString("pt-BR")}`} className="flex h-7 min-w-0 items-center gap-1 rounded-full border border-line bg-tile px-2 text-xs leading-none">
+    <span title={`${title}: ${value.toLocaleString("pt-BR")}`} className="flex h-7 min-w-0 items-center gap-1 rounded-full border border-line bg-tile px-1.5 text-[13px] leading-none">
       {icon}
       <b className="tnum min-w-0 flex-1 text-fg">
         <Fit align="right">{fmtCompact(value)}</Fit>
@@ -29,10 +29,10 @@ export function CompactCounters({ acc }: { acc: AccountSnapshot }) {
   const qty = (key: string) => drops.find((d) => d.key === key)?.qty ?? 0;
   const shinies = acc.session?.shinies;
   return (
-    <div className="grid grid-cols-4 gap-1 sm:grid-cols-7">
-      <Chip title="Boss Tokens na sessão" icon={<ItemSprite icon="/assets/site/assets/items/bronze_boss_token.png" size={16} />} value={tokens} />
+    <div className="grid grid-cols-4 gap-1">
+      <Chip title="Boss Tokens na sessão" icon={<ItemSprite icon="/assets/site/assets/items/bronze_boss_token.png" size={14} />} value={tokens} />
       {DROPS.map((d) => (
-        <Chip key={d.key} title={`${d.label} na sessão`} icon={<ItemSprite icon={d.icon} size={16} />} value={qty(d.key)} />
+        <Chip key={d.key} title={`${d.label} na sessão`} icon={<ItemSprite icon={d.icon} size={14} />} value={qty(d.key)} />
       ))}
       <Chip title="Shinies vistos na sessão" icon={<span aria-hidden>✨v</span>} value={shinies?.seen ?? 0} />
       <Chip title="Shinies capturados na sessão" icon={<span aria-hidden>✨c</span>} value={shinies?.captured ?? 0} />

@@ -82,7 +82,8 @@ def info(**kw):
 def test_defaults_off_and_validation():
     tr, *_ = make()
     assert tr.config() == {"raid": False, "tower": False, "target": 10, "hour": 18, "minute": 0, "jitter": 20,
-                           "keepRaidToken": True, "onShortage": "skip", "maxTokenPrice": 0}
+                           "keepRaidToken": True, "onShortage": "skip", "maxTokenPrice": 0,
+                           "choices": {"chefe": ["cura"], "comum": ["dano"]}}
     with pytest.raises(ValueError):
         tr.configure(target=15)
     with pytest.raises(ValueError):
@@ -341,3 +342,80 @@ def test_shortage_buy_waits_before_retrying_a_failed_purchase():
     clock["t"] += 600
     run(tr)
     assert len(conn.market.bought) == 2
+
+
+# ---------------------------------------------------------------- escolhas da Torre: só com a Torre ligada, só o que foi marcado
+def clear(tr, andar, **escolha):
+    tr.handle_frame({"t": "batalha", "ev": [{"k": "torreLimpo", "andar": andar, "escolha": {"ate": NOW_MS + 15000, **escolha}}]})
+
+
+def sent_choices(conn):
+    return [m["opcao"] for m in conn.sent if m["t"] == "torre.escolher"]
+
+
+def test_tower_off_never_answers_a_floor_choice():
+    """Com a Torre desligada o bot não escolhe nada, nem quando a pessoa joga a Torre à mão."""
+    tr, conn, _ = make(raid=True, tower=False)
+    clear(tr, 7)
+    clear(tr, 10)
+    asyncio.run(tr.answer_choices(delay=False))
+    assert sent_choices(conn) == []
+
+
+def test_choice_waiting_when_tower_was_off_is_not_sent_after_turning_on():
+    tr, conn, _ = make(tower=False)
+    clear(tr, 7)
+    asyncio.run(tr.answer_choices(delay=False))
+    tr.configure(tower=True)
+    asyncio.run(tr.answer_choices(delay=False))
+    assert sent_choices(conn) == []
+
+
+def test_checked_options_decide_per_floor_type():
+    tr, conn, _ = make(tower=True, choices={"chefe": ["dano"], "comum": ["cura"]})
+    clear(tr, 7)
+    clear(tr, 10)
+    asyncio.run(tr.answer_choices(delay=False))
+    assert sent_choices(conn) == ["cura", "dano"]
+
+
+def test_nothing_checked_leaves_the_choice_to_the_game():
+    tr, conn, _ = make(tower=True, choices={"chefe": [], "comum": []})
+    clear(tr, 7)
+    asyncio.run(tr.answer_choices(delay=False))
+    assert sent_choices(conn) == []
+    assert any("deixei o jogo escolher" in e["text"] for e in tr.events)
+
+
+def test_options_offered_by_the_game_are_matched_by_priority():
+    tr, conn, _ = make(tower=True, choices={"chefe": ["dano", "cura"], "comum": ["dano"]})
+    clear(tr, 10, opcoes=["forca", "cura", "dano"])
+    asyncio.run(tr.answer_choices(delay=False))
+    assert sent_choices(conn) == ["dano"]
+
+
+def test_none_of_the_checked_options_offered_sends_nothing():
+    tr, conn, _ = make(tower=True, choices={"chefe": ["dano"], "comum": ["dano"]})
+    clear(tr, 20, opcoes=[{"id": "forca"}, {"id": "cura"}])
+    asyncio.run(tr.answer_choices(delay=False))
+    assert sent_choices(conn) == []
+    assert any("nenhuma das opções marcadas" in e["text"] for e in tr.events)
+
+
+def test_offered_options_are_remembered_for_the_checklist():
+    tr, conn, _ = make(tower=True)
+    clear(tr, 10, opcoes=["forca", "cura", "dano"])
+    ids = [o["id"] for o in tr.card()["options"]]
+    assert ids[:2] == ["dano", "cura"] and "forca" in ids
+    tr.configure(choices={"chefe": ["forca"], "comum": ["dano"]})            # opção aprendida pode ser marcada
+    assert tr.config()["choices"]["chefe"] == ["forca"]
+
+
+def test_choices_validation():
+    tr, *_ = make()
+    with pytest.raises(ValueError):
+        tr.configure(choices={"chefe": ["nao-existe"], "comum": []})
+    with pytest.raises(ValueError):
+        tr.configure(choices={"chefe": "dano", "comum": []})
+    with pytest.raises(ValueError):
+        tr.configure(choices={"chefe": ["dano"]})

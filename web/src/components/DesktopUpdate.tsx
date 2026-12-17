@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { UpdateButton } from "@/components/UpdateButton";
+import { setPendingUpdate } from "@/lib/pendingUpdate";
 import type { DesktopBridge, DesktopUpdateState } from "@/lib/desktop";
 
 /** No app de Windows: procura, baixa e instala a versão nova (electron-updater). */
@@ -12,6 +13,11 @@ export function DesktopUpdate({ bridge }: { bridge: DesktopBridge }) {
     void bridge.update.state().then((s) => s && setState(s));
     return off;
   }, [bridge]);
+
+  useEffect(() => {
+    const waiting = state && (state.status === "available" || state.status === "downloading" || state.status === "ready");
+    setPendingUpdate("desktop", waiting && state.version ? state.version : null);
+  }, [state]);
 
   useEffect(() => {
     if (!asked || (state?.status !== "none" && state?.status !== "unconfigured")) return;

@@ -21,6 +21,7 @@ import { CoreUpdate } from "@/components/CoreUpdate";
 import { AllAccountSelectors } from "@/components/AccountSelectors";
 import { LogsBox } from "@/components/LogsBox";
 import { UpdateBanner } from "@/components/UpdateCard";
+import { usePendingUpdate } from "@/lib/pendingUpdate";
 import { ChatDock, ChatPopoutHost, ChatView, CommunityColumn, CommunityStrip, useDockMode } from "@/components/Sidebars";
 import { ConfirmDialog, TabBoundary } from "@/components/ui";
 import { actions } from "@/lib/actions";
@@ -67,7 +68,7 @@ function UnreadBadge() {
   );
 }
 
-function MobileTabButton({ id, label, Icon, active, onGo }: TabDef & { active: boolean; onGo: (t: Tab) => void }) {
+function MobileTabButton({ id, label, Icon, active, onGo, flag }: TabDef & { active: boolean; onGo: (t: Tab) => void; flag?: string }) {
   return (
     <button
       onClick={() => onGo(id)}
@@ -75,6 +76,7 @@ function MobileTabButton({ id, label, Icon, active, onGo }: TabDef & { active: b
       className={`relative flex min-w-0 flex-col items-center gap-0.5 py-1.5 text-xs font-medium transition-colors ${active ? "bg-surface text-poke-gold" : "text-mute"}`}
     >
       <Icon className="size-5" aria-hidden />
+      {flag && <span className="absolute right-[28%] top-1 size-2 rounded-full bg-poke-gold" role="img" aria-label={flag} title={flag} />}
       <span className="max-w-full truncate px-0.5 text-[11px]">{label}</span>
     </button>
   );
@@ -208,6 +210,7 @@ export default function App() {
 
   // O chat começa a ouvir assim que o painel abre (para contar não lidas) e, fora do celular, vive na bandeja, não numa aba.
   const dock = useDockMode();
+  const pendingUpdate = usePendingUpdate();
   useEffect(() => startChat(), []);
   useEffect(() => {
     if (tab === "chat" && dock !== "mobile") {
@@ -245,7 +248,7 @@ export default function App() {
               <img src="/icon-192.png" alt="" aria-hidden className="size-8 shrink-0 rounded-full sm:size-9" />
               <h1 className="text-lg font-semibold sm:hidden">{TITLES[tab]}</h1>
               <nav className="hidden items-center sm:flex">
-                <GlassNav options={TABS} value={tab} onChange={go} />
+                <GlassNav options={TABS} value={tab} onChange={go} flagged={pendingUpdate ? { config: `Atualização pendente: v${pendingUpdate}` } : undefined} />
               </nav>
               <div className="ml-auto flex shrink-0 items-center gap-2">
                 <span className="tnum hidden text-xs text-mute lg:inline">
@@ -302,7 +305,7 @@ export default function App() {
 
         <nav aria-label="Navegação" className="z-40 grid shrink-0 grid-cols-8 border-t border-line bg-void pb-[env(safe-area-inset-bottom)] sm:hidden">
           {TABS.map((d) => (
-            <MobileTabButton key={d.id} {...d} label={d.id === "config" ? "Ajustes" : d.label} active={tab === d.id} onGo={go} />
+            <MobileTabButton key={d.id} {...d} label={d.id === "config" ? "Ajustes" : d.label} active={tab === d.id} onGo={go} flag={d.id === "config" && pendingUpdate ? `Atualização pendente: v${pendingUpdate}` : undefined} />
           ))}
           <span className="relative grid">
             <MobileTabButton id="chat" label="Chat" Icon={MessagesSquare} active={tab === "chat"} onGo={go} />

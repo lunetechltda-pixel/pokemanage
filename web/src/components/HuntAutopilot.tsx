@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { computeLines } from "@/lib/huntAdvisor";
 import { setAutopilotError } from "@/lib/autopilotErrors";
+import { describeHuntError } from "@/lib/huntErrors";
 import { huntModeApi } from "@/lib/huntMode";
 import { getAccountsNow, useAccountsSelect } from "@/lib/telemetry";
 import type { AccountSnapshot } from "@/lib/types";
@@ -8,6 +9,20 @@ import type { AccountSnapshot } from "@/lib/types";
 const TICK_MS = 15_000;
 const MIN_GAP_MS = 60_000; // entre dois cálculos da mesma conta
 const REFRESH_MS = 5 * 60_000; // sem mudança de nível, recalcula assim mesmo (preços e hunts mudam)
+const SESSION_PAUSE_MS = 5 * 60_000; // sessão do painel caída: insistir só repete o 401 (e conta como tentativa de login errada)
+const RELOAD_GUARD = "pokeidle-autopilot-reload";
+
+/** Sessão caída: recarrega uma vez (a tela de login aparece); se já recarregou há pouco, só espera. */
+function backToLogin() {
+  try {
+    const last = Number(sessionStorage.getItem(RELOAD_GUARD) ?? 0);
+    if (Date.now() - last < 10 * 60_000) return;
+    sessionStorage.setItem(RELOAD_GUARD, String(Date.now()));
+    location.reload();
+  } catch {
+    /* sem sessionStorage: só a mensagem no cartão */
+  }
+}
 
 /**
  * Motor dos modos automáticos de hunt: para cada conta online com um modo ligado, calcula o ranking
@@ -21,8 +36,9 @@ export function HuntAutopilot() {
     if (import.meta.env.VITE_MOCK) return; // a demonstração não tem o que trocar
     const done = new Map<string, { key: string; at: number; rev?: number }>();
     let busy = false;
+    let pausedUntil = 0;
     const tick = async () => {
-      if (busy) return;
+      if (busy || Date.now() < pausedUntil) return;
       busy = true;
       try {
         for (const a of Object.values(getAccountsNow() as Record<string, AccountSnapshot>)) {
@@ -40,7 +56,13 @@ export function HuntAutopilot() {
             await huntModeApi.ranking(a.id, lines.filter((l) => l.liberada));
             setAutopilotError(a.id, null);
           } catch (e) {
-            setAutopilotError(a.id, e instanceof Error ? e.message : "Falha no cálculo");
+            const failure = describeHuntError(e);
+            setAutopilotError(a.id, failure);
+            if (failure.session) {
+              pausedUntil = Date.now() + SESSION_PAUSE_MS;
+              backToLogin();
+              break;
+            }
           }
         }
       } finally {

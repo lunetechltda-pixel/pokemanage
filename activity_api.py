@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 import activity_profiles as ap
-from tower_raid import TARGETS
+from tower_raid import KNOWN_OPTIONS, TARGETS
 
 if TYPE_CHECKING:
     from auth import Auth
@@ -32,6 +32,17 @@ class ActivityApplyIn(BaseModel):
 class TowerTimeIn(BaseModel):
     hour: int | None = None
     minute: int | None = None
+
+
+def _tower_options(conns) -> list[str]:
+    """As opções de escolha da Torre para a lista: as conhecidas e as que o jogo já ofereceu a alguma conta."""
+    ids = list(KNOWN_OPTIONS)
+    for c in conns:
+        tr = getattr(c, "towerraid", None)
+        for i in (tr.seen_options() if tr is not None else []):
+            if i not in ids:
+                ids.append(i)
+    return ids
 
 
 def _bosses(conns: list) -> list[dict]:
@@ -62,7 +73,8 @@ def register_activity_routes(app: FastAPI, manager: "AccountManager", store: "St
             return r
         return {"profiles": [view(p) for p in ap.load(store)], "active": ap.active_map(store),
                 "custom": ap.custom_accounts(store), "times": ap.times(store), "default": ap.default_data(),
-                "targets": list(TARGETS), "bosses": _bosses(manager.connections())}
+                "targets": list(TARGETS), "bosses": _bosses(manager.connections()),
+                "towerOptions": _tower_options(manager.connections())}
 
     @app.post("/api/activities/profiles")
     async def create_profile(body: ActivityProfileIn, request: Request, tok: str | None = Query(None, alias="token")):

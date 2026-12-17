@@ -6,7 +6,7 @@ import { prefersReducedMotion } from "@/lib/motion";
  * As abas principais sobre vidro. O indicador desliza até a aba clicada (0,45 s) levando uma onda que se
  * ergue acima dela e uma linha de luz verde-água embaixo.
  */
-export function GlassNav<T extends string>({ options, value, onChange }: { options: { id: T; label: string }[]; value: T; onChange: (v: T) => void }) {
+export function GlassNav<T extends string>({ options, value, onChange, flagged }: { options: { id: T; label: string }[]; value: T; onChange: (v: T) => void; /** Abas com um ponto de aviso (ex.: atualização pendente em Configurações). */ flagged?: Partial<Record<T, string>> }) {
   const box = useRef<HTMLDivElement>(null);
   const mark = useRef<HTMLSpanElement>(null);
   const wave = useRef<SVGSVGElement>(null);
@@ -61,6 +61,12 @@ export function GlassNav<T extends string>({ options, value, onChange }: { optio
           className={`relative whitespace-nowrap rounded-full px-3 py-2 text-sm font-medium transition-[color,transform] duration-300 lg:px-4 ${value === o.id ? "-translate-y-px text-fg" : "text-mute hover:text-fg"}`}
         >
           {o.label}
+          {flagged?.[o.id] && (
+            <span className="absolute right-1 top-1 flex size-2" title={flagged[o.id]} role="img" aria-label={flagged[o.id]}>
+              <span className="absolute inline-flex size-full animate-ping rounded-full bg-poke-gold opacity-70 motion-reduce:animate-none" />
+              <span className="relative inline-flex size-2 rounded-full bg-poke-gold" />
+            </span>
+          )}
         </button>
       ))}
     </div>

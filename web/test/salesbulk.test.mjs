@@ -9,7 +9,7 @@ import { build } from "esbuild";
 
 const out = path.join(mkdtempSync(path.join(tmpdir(), "sb-")), "sb.mjs");
 await build({ entryPoints: ["src/lib/salesBulk.ts"], bundle: true, format: "esm", platform: "browser", outfile: out, logLevel: "silent" });
-const { applyBulk, toggleAll, joinPercent, TABS } = await import(pathToFileURL(out).href);
+const { applyBulk, toggleAll, joinPercent, TABS, inTab } = await import(pathToFileURL(out).href);
 
 const item = (id, category, o = {}) => ({ id, name: `item${id}`, icon: null, stock: 0, category, gold: 1000, orb: 5, ...o });
 const ITEMS = [item(1, "stones"), item(2, "tokens"), item(3, "fragments"), item(4, "rare"), item(5, "other")];
@@ -64,6 +64,15 @@ test("em massa, a porcentagem passa de 100 com o +% e nunca do limite", () => {
   assert.equal(joinPercent(0, 0), 1);
 });
 
-test("as três abas pedidas, nesta ordem", () => {
-  assert.deepEqual(TABS.map((t) => t.id), ["main", "stones", "other"]);
+test("as abas seguem o mercado do jogo, nesta ordem", () => {
+  assert.deepEqual(TABS.map((t) => t.id), ["dashboard", "market", "stones", "fragments", "tokens", "other"]);
+  assert.deepEqual(TABS.slice(0, 5).map((t) => t.label), ["Itens do Dashboard", "Itens no Mercado", "Pedras de Evolução", "Fragmentos", "Boss Token"]);
+});
+
+test("o item aparece em toda aba da sua lista e só nela", () => {
+  const token = { groups: ["dashboard", "tokens", "market"] };
+  assert.equal(inTab(token, "dashboard"), true);
+  assert.equal(inTab(token, "tokens"), true);
+  assert.equal(inTab(token, "stones"), false);
+  assert.equal(inTab({ groups: ["other"] }, "dashboard"), false);
 });

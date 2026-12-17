@@ -50,9 +50,9 @@ export function CaptureBadge({ acc, compact = false, wide = false }: { acc: Acco
           title={label}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={go}
-          className="flex h-7 w-full min-w-0 items-center gap-2 rounded-full border border-line bg-tile px-2 text-left transition-colors hover:border-poke-gold"
+          className="flex h-7 w-full min-w-0 items-center gap-1 rounded-full border border-line bg-tile px-1.5 text-left transition-colors hover:border-poke-gold"
         >
-          <Ball color={choice.ball} className="size-4" />
+          <Ball color={choice.ball} className="size-5 drop-shadow-[0_0_3px_rgba(244,175,37,.55)]" />
           <b className="tnum min-w-0 flex-1 text-xs">
             <Fit align="right">{count.toLocaleString("pt-BR")}</Fit>
           </b>
@@ -68,9 +68,9 @@ export function CaptureBadge({ acc, compact = false, wide = false }: { acc: Acco
             className="flex size-full flex-col items-stretch rounded-xl border border-line bg-tile px-3 py-2 text-left transition-colors hover:border-poke-gold"
           >
             <span className="truncate pr-5 text-[11px] leading-tight text-mute">Capturas</span>
-            <span className="mt-1 flex h-6 items-center gap-2">
-              <Ball color={choice.ball} className="size-5" />
-              <b className="tnum min-w-0 flex-1 text-base font-medium leading-6 text-poke-gold">
+            <span className="mt-1 flex h-7 items-center gap-2.5">
+              <Ball color={choice.ball} className="size-7 drop-shadow-[0_0_4px_rgba(244,175,37,.55)]" />
+              <b className="tnum min-w-0 flex-1 text-xl font-semibold leading-7 text-poke-gold">
                 <Fit>{count.toLocaleString("pt-BR")}</Fit>
               </b>
             </span>

@@ -26,12 +26,15 @@ export interface HuntLine {
 interface Result {
   versao: string | null;
   total: number;
+  /** Hunts que o motor não conseguiu calcular (dado faltando); as outras seguem normais. */
+  puladas?: number;
   linhas: HuntLine[];
 }
 export interface BestHunts {
   sheet: PokemonSheet;
   lines: HuntLine[];
   versao: string | null;
+  puladas: number;
 }
 
 const metric = (l: HuntLine, o: HuntOrder) => (o === "ouro" ? l.ouroH : l.xpPokemonH);
@@ -107,7 +110,7 @@ export function useBestHunts(accId: string | null, trigger: string, enabled: boo
         }
         if (alive) setLoading(true);
         const r = await run({ sheet, nivelTreinador: sheet.trainerLevel });
-        const out: BestHunts = { sheet, lines: r.linhas, versao: r.versao };
+        const out: BestHunts = { sheet, lines: r.linhas, versao: r.versao, puladas: r.puladas ?? 0 };
         cache.set(key, out);
         if (cache.size > 12) cache.delete(cache.keys().next().value as string);
         last.current = { acc: accId, at: Date.now() };

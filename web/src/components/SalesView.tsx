@@ -7,7 +7,7 @@ import { LossAlert } from "@/components/LossAlert";
 import { ItemSprite } from "@/components/Sprites";
 import { ConfirmDialog } from "@/components/ui";
 import { dismissLoss, lossKey } from "@/lib/lossDismissed";
-import { DEFAULT_PERIOD, FILTERS, PERIODS, TABS, applyBulk, joinPercent, lossOf, matchesFilter, percentParts, toggleAll, type BulkKind, type FilterId, type TabId } from "@/lib/salesBulk";
+import { DEFAULT_PERIOD, FILTERS, PERIODS, TABS, applyBulk, inTab, joinPercent, lossOf, matchesFilter, percentParts, toggleAll, type BulkKind, type FilterId, type TabId } from "@/lib/salesBulk";
 import { draftChanged, sellable } from "@/lib/salesHolders";
 import { salesApi, useSaleProfiles, type Catalog, type CatalogItem, type PeriodId, type SaleProfile, type SaleRule } from "@/lib/sales";
 import { useAccountIds, useAccountsMap } from "@/lib/telemetry";
@@ -252,7 +252,7 @@ export function SalesView() {
   const [error, setError] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [filter, setFilter] = useState<FilterId>("all");
-  const [tab, setTab] = useState<TabId>("main");
+  const [tab, setTab] = useState<TabId>("dashboard");
   const [query, setQuery] = useState("");
   /** Vendas abaixo de 70% que faltam confirmar antes de salvar (uma por vez). */
   const [pending, setPending] = useState<{ applyTo: string[]; ids: number[]; rules: Record<number, SaleRule> } | null>(null);
@@ -302,7 +302,7 @@ export function SalesView() {
     () => {
       const on = Object.fromEntries(onIds.split(",").filter(Boolean).map((id) => [id, true]));
       // A busca procura nas três abas; sem busca, vale a aba aberta e o filtro.
-      return (catalog?.items ?? []).filter((i) => (searching ? i.name.toLowerCase().includes(searching) : i.group === tab && matchesFilter(i, filter, on)));
+      return (catalog?.items ?? []).filter((i) => (searching ? i.name.toLowerCase().includes(searching) : inTab(i, tab) && matchesFilter(i, filter, on)));
     },
     [catalog, searching, filter, tab, onIds],
   );
@@ -399,7 +399,7 @@ export function SalesView() {
   const open = (d: Draft) => {
     setMsg(null);
     setFilter("all");
-    setTab("main");
+    setTab("dashboard");
     setPicked(new Set());
     setDraft(d);
   };
@@ -470,12 +470,12 @@ export function SalesView() {
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-mute" aria-hidden />
               <input aria-label="Procurar item" className="field w-full !pl-9" placeholder="Procurar item" value={query} onChange={(e) => setQuery(e.target.value)} />
             </label>
-            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3" role="tablist" aria-label="Tipo de item">
+            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3" role="tablist" aria-label="Categoria do item">
               {TABS.map((t) => {
                 const on = !searching && tab === t.id;
                 return (
                   <button key={t.id} type="button" role="tab" aria-selected={on} onClick={() => { setTab(t.id); setQuery(""); }} className={`min-h-11 rounded-xl border-2 px-3 py-1.5 text-sm font-semibold transition-colors ${on ? "border-edge bg-edge/15 text-fg" : "border-line bg-tile text-mute hover:text-fg"}`}>
-                    {t.label} <span className="tnum opacity-70">({(catalog?.items ?? []).filter((i) => i.group === t.id).length})</span>
+                    {t.label} <span className="tnum opacity-70">({(catalog?.items ?? []).filter((i) => inTab(i, t.id)).length})</span>
                   </button>
                 );
               })}

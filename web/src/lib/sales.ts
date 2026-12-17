@@ -39,8 +39,8 @@ export interface CatalogItem {
   /** Soma do que está guardado nas contas. */
   stock: number;
   category: string;
-  /** Aba da lista. */
-  group: "main" | "stones" | "other";
+  /** Abas da lista em que o item aparece (um item pode estar em mais de uma). */
+  groups: ("dashboard" | "market" | "stones" | "fragments" | "tokens" | "other")[];
   /** Média de venda dos últimos 7 dias. */
   gold: number | null;
   orb: number | null;

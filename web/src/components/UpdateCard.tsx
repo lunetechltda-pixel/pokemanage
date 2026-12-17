@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { ConfirmDialog } from "@/components/ui";
 import { admin, AuthError, type UpdateState } from "@/lib/admin";
 import { httpBase } from "@/lib/api";
+import { setPendingUpdate, usePendingUpdate } from "@/lib/pendingUpdate";
 import { everyWhileVisible } from "@/lib/visible";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : "Erro inesperado");
@@ -21,6 +22,7 @@ let store: Store = { data: null, checking: false, applying: false, message: null
 const listeners = new Set<() => void>();
 const set = (patch: Partial<Store>) => {
   store = { ...store, ...patch };
+  if ("data" in patch) setPendingUpdate("release", patch.data?.available && patch.data.latest ? patch.data.latest : null);
   listeners.forEach((l) => l());
 };
 const subscribe = (l: () => void) => (listeners.add(l), () => void listeners.delete(l));
@@ -246,12 +248,46 @@ export function UpdateBanner() {
   );
 }
 
+// ------------------------------------------------------------------ aviso de atualização pendente
+/** Etiqueta ao lado do título: some quando não há nada pendente. */
+function PendingChip() {
+  const v = usePendingUpdate();
+  if (!v) return null;
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-poke-gold/60 bg-poke-gold/15 px-2.5 py-0.5 text-xs font-bold text-poke-gold" role="status">
+      <span className="relative flex size-2" aria-hidden>
+        <span className="absolute inline-flex size-full animate-ping rounded-full bg-poke-gold opacity-70 motion-reduce:animate-none" />
+        <span className="relative inline-flex size-2 rounded-full bg-poke-gold" />
+      </span>
+      Atualização pendente: v{v}
+    </span>
+  );
+}
+
+/** Faixa no alto da seção: diz que há versão nova e o que fazer, mesmo se o aviso do topo foi dispensado com "Depois". */
+function PendingNotice() {
+  const v = usePendingUpdate();
+  if (!v) return null;
+  return (
+    <p className="flex items-start gap-2 rounded-lg border border-poke-gold/50 bg-poke-gold/10 px-3 py-2 text-sm text-poke-gold" role="status">
+      <ArrowUpCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
+      <span>
+        Tem a versão <b className="tnum">{v}</b> esperando. Clique em <b>Atualizar</b> para instalar; suas contas e dados não mudam.
+      </span>
+    </p>
+  );
+}
+
 // ------------------------------------------------------------------ seção de Configurações
 export function UpdateSection() {
   const { data: d, checking, applying, message, checkNow } = useUpdate();
   return (
     <section className="space-y-3" aria-label="Atualizações">
-      <h2 className="text-lg font-extrabold uppercase tracking-wide">Atualizações</h2>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <h2 className="text-lg font-extrabold uppercase tracking-wide">Atualizações</h2>
+        <PendingChip />
+      </div>
+      <PendingNotice />
       <div className="tile space-y-3 p-3 sm:p-4">
         {!d ? (
           <p className="text-sm text-mute">Carregando…</p>

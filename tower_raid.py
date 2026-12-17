@@ -7,9 +7,12 @@ Faltando Boss Token, `onShortage` decide:
   skip  não entra (padrão) e avisa no log
   max   entra no andar mais alto que o saldo paga
   buy   compra os tokens mais baratos do Market, em ouro, até `maxTokenPrice` cada, e entra no andar-alvo
-Ao limpar um andar com escolha, responde a opção padrão do jogo
-(cura no andar de chefe, dano nos demais). Com a Torre em andamento a conta fica "ocupada": a fila de hunt e a
-proteção anti-wipe esperam, para ninguém tirar a conta da Torre.
+Ao limpar um andar com escolha, responde só se a Torre automática estiver LIGADA, e só com o que a pessoa
+marcou na lista (`choices`, por tipo de andar: chefe = andar de dezena, comum = os demais). Sem marcação, ou com a
+Torre desligada, não responde nada: a escolha fica com a pessoa (ou com o tempo do jogo). Quando o jogo lista as
+opções do andar, vale a primeira marcada que ele oferece; as opções vistas ficam guardadas para a lista crescer.
+Com a Torre em andamento a conta fica "ocupada": a fila de hunt e a proteção anti-wipe esperam, para ninguém tirar
+a conta da Torre.
 
 Reserva de token: com "guardar token do Raid" ligado e o Raid ligado, a Torre nunca usa o último token.
 Config em `settings`: `towerraid:{n}` (JSON). Tudo o que faz vai para `events`.
@@ -20,6 +23,7 @@ import asyncio
 import json
 import logging
 import random
+import re
 import time
 from collections import deque
 from typing import TYPE_CHECKING, Callable
@@ -39,7 +43,12 @@ JITTER_MAX_S = 20 * 60
 BUSY_MAX_S = 2 * 3600       # trava de segurança: a Torre nunca segura a conta mais que isso
 CHECK_S = 15.0
 INFO_EVERY_S = 30.0
-DEFAULT_CHOICE = {"chefe": "cura", "comum": "dano"}
+DEFAULT_CHOICES = {"chefe": ["cura"], "comum": ["dano"]}
+KNOWN_OPTIONS = ("dano", "cura")          # as únicas que o app já enviou ao jogo; as outras só entram se o jogo as oferecer
+FLOOR_KINDS = ("chefe", "comum")
+OPTION_ID = re.compile(r"^[\w\-]{1,40}$")
+OPTION_KEYS = ("opcoes", "opções", "options", "escolhas")
+MAX_SEEN = 24
 RESET_HOUR = 18             # a Torre do jogo libera uma nova entrada às 18:00
 DAY_S = 86400
 LATE_CUTOFF_S = 23 * 3600   # atrasada, não entra na última hora antes do reset
@@ -101,7 +110,57 @@ class TowerRaid:
                 "jitter": raw["jitter"] if _int_in(raw.get("jitter"), 0, JITTER_MAX_S // 60) else JITTER_MAX_S // 60,
                 "keepRaidToken": raw.get("keepRaidToken", True) is not False,
                 "onShortage": raw.get("onShortage") if raw.get("onShortage") in SHORTAGE else "skip",
-                "maxTokenPrice": price if _int_in(price, 0, 10**12) else 0}
+                "maxTokenPrice": price if _int_in(price, 0, 10**12) else 0,
+                "choices": self._clean_choices(raw.get("choices"))}
+
+    def _clean_choices(self, raw) -> dict:
+        """As opções marcadas por tipo de andar. Sem nada gravado vale o padrão antigo (cura no chefe, dano nos demais)."""
+        if not isinstance(raw, dict):
+            return {k: list(v) for k, v in DEFAULT_CHOICES.items()}
+        out = {}
+        for kind in FLOOR_KINDS:
+            ids = raw.get(kind)
+            out[kind] = [i for i in dict.fromkeys(ids) if isinstance(i, str) and OPTION_ID.match(i)] if isinstance(ids, list) else list(DEFAULT_CHOICES[kind])
+        return out
+
+    # ------------------------------------------------------------ opções vistas no jogo
+    @property
+    def _seen_key(self) -> str:
+        return f"towerraid_seen:{self.conn.acc.index}"
+
+    def seen_options(self) -> list[str]:
+        try:
+            raw = json.loads(self.store.get_setting(self._seen_key) or "[]")
+        except ValueError:
+            return []
+        return [i for i in raw if isinstance(i, str) and OPTION_ID.match(i)] if isinstance(raw, list) else []
+
+    def options(self) -> list[dict]:
+        """A lista da tela: as conhecidas primeiro, depois as que o jogo já ofereceu a esta conta."""
+        ids = list(KNOWN_OPTIONS) + [i for i in self.seen_options() if i not in KNOWN_OPTIONS]
+        return [{"id": i, "seen": i in self.seen_options()} for i in ids]
+
+    @staticmethod
+    def offered(escolha: dict) -> list[str]:
+        """As opções que o jogo lista no próprio evento do andar ([] quando ele não lista nenhuma)."""
+        for key in OPTION_KEYS:
+            items = escolha.get(key)
+            if not isinstance(items, list):
+                continue
+            ids = []
+            for it in items:
+                if isinstance(it, dict):
+                    it = it.get("id") or it.get("opcao") or it.get("nome")
+                if isinstance(it, str) and OPTION_ID.match(it):
+                    ids.append(it)
+            return list(dict.fromkeys(ids))
+        return []
+
+    def _remember(self, ids: list[str]) -> None:
+        seen = self.seen_options()
+        new = [i for i in ids if i not in seen and i not in KNOWN_OPTIONS]
+        if new:
+            self.store.set_setting(self._seen_key, json.dumps((seen + new)[-MAX_SEEN:]))
 
     def configure(self, **patch) -> None:
         cfg = {**self.config(), **patch}
@@ -117,6 +176,14 @@ class TowerRaid:
             raise ValueError("Escolha o que fazer quando faltar Boss Token.")
         if not _int_in(cfg["maxTokenPrice"], 0, 10**12):
             raise ValueError("O preço máximo do token não pode ser negativo.")
+        ch = cfg["choices"]
+        if not isinstance(ch, dict) or set(ch) != set(FLOOR_KINDS) or not all(isinstance(ch[k], list) for k in FLOOR_KINDS):
+            raise ValueError("As escolhas da Torre devem trazer uma lista para chefe e outra para andar comum.")
+        valid = {o["id"] for o in self.options()}
+        for kind in FLOOR_KINDS:
+            if any(not isinstance(i, str) or i not in valid for i in ch[kind]):
+                raise ValueError("Opção da Torre desconhecida: marque só as da lista.")
+            ch[kind] = list(dict.fromkeys(ch[kind]))
         if cfg["onShortage"] == "buy" and cfg["maxTokenPrice"] < 1:
             raise ValueError("Para comprar token, defina o preço máximo em ouro por token.")
         self.store.set_setting(self._key, json.dumps(cfg))
@@ -127,7 +194,7 @@ class TowerRaid:
 
     def card(self) -> dict:
         i = self.info or {}
-        return {**self.config(), "tokens": self.tokens(), "busy": bool(getattr(self.conn, "tower_busy", False)),
+        return {**self.config(), "options": self.options(), "tokens": self.tokens(), "busy": bool(getattr(self.conn, "tower_busy", False)),
                 "tower_open": i.get("ligada"), "usedToday": i.get("usadaHoje"), "next": self.schedule(),
                 "log": list(self.events)[-15:]}
 
@@ -173,20 +240,42 @@ class TowerRaid:
                 if ev.get("k") == "torreEntrou":
                     self.conn.tower_busy = True
                 elif ev.get("k") == "torreLimpo" and isinstance(ev.get("escolha"), dict) and not ev.get("ultimo"):
-                    self._pending.append({"andar": int(ev.get("andar") or 0)})
+                    offered = self.offered(ev["escolha"])
+                    self._remember(offered)                      # só aprende; nunca envia nada por isso
+                    if self.config()["tower"]:                   # Torre desligada: a escolha é da pessoa, não do bot
+                        self._pending.append({"andar": int(ev.get("andar") or 0), "offered": offered})
 
     # ------------------------------------------------------------ ações
     async def _send(self, frame: dict) -> None:
         await self.conn.hunt._ws.send(json.dumps(frame))
 
+    def pick(self, andar: int, offered: list[str]) -> str | None:
+        """A opção a enviar: a primeira marcada para este tipo de andar (e, se o jogo listou as opções, que ele ofereça)."""
+        kind = "chefe" if andar % 10 == 0 else "comum"
+        sendable = {o["id"] for o in self.options()}      # nunca manda uma opção que nem o jogo nem o app conhecem
+        for opt in self.config()["choices"][kind]:
+            if opt in sendable and (not offered or opt in offered):
+                return opt
+        return None
+
     async def answer_choices(self, delay: bool = True) -> None:
+        if not self.config()["tower"]:
+            self._pending.clear()                 # Torre desligada: nada pendente vale, nem se ligarem depois
+            return
         while self._pending:
             p = self._pending.pop(0)
-            tipo = "chefe" if p["andar"] % 10 == 0 else "comum"
+            opt = self.pick(p["andar"], p.get("offered") or [])
+            if opt is None:
+                kind = "chefe" if p["andar"] % 10 == 0 else "comum"
+                if p.get("offered") and self.config()["choices"][kind]:
+                    self._log(f"Andar {p['andar']} limpo: nenhuma das opções marcadas apareceu ({', '.join(p['offered'])}); deixei o jogo escolher.")
+                else:
+                    self._log(f"Andar {p['andar']} limpo: nenhuma opção marcada para este andar; deixei o jogo escolher.")
+                continue
             if delay:
                 await asyncio.sleep(self.rng.uniform(1.0, 3.0))
-            await self._send({"t": "torre.escolher", "opcao": DEFAULT_CHOICE[tipo]})
-            self._log(f"Andar {p['andar']} limpo: escolhi {DEFAULT_CHOICE[tipo]}.")
+            await self._send({"t": "torre.escolher", "opcao": opt})
+            self._log(f"Andar {p['andar']} limpo: escolhi {opt}.")
 
     async def run_once(self) -> None:
         cfg = self.config()

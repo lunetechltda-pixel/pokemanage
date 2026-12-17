@@ -264,13 +264,13 @@ function installMockApi(accs: AccountSnapshot[]) {
     }
     if (path === "/api/activities/profiles" && (!init?.method || init.method === "GET")) {
       const data = {
-        tower: { on: true, target: 30, hour: 18, minute: 30, jitter: 10, onShortage: "buy", maxTokenPrice: 60_000 },
+        tower: { on: true, target: 30, hour: 18, minute: 30, jitter: 10, onShortage: "buy", maxTokenPrice: 60_000, choices: { chefe: ["cura"], comum: ["dano"] } },
         raid: { on: true, keepToken: true },
         boss: { on: true, key: "suicune", perDay: 3, keepTokens: 2, buyRevive: false },
         pass: { on: true },
         pvp: { on: false },
       };
-      return json({ profiles: [{ id: 1, name: "Rotina diária", summary: "Torre 30 · Raid · Boss 3×/dia · Passe", data }], active: { acc1: 1 }, custom: ["acc2"], times: {}, default: data, targets: [10, 20, 30, 40, 50], bosses: [{ key: "suicune", name: "Suicune", level: 100 }, { key: "raikou", name: "Raikou", level: 100 }] });
+      return json({ profiles: [{ id: 1, name: "Rotina diária", summary: "Torre 30 · Raid · Boss 3×/dia · Passe", data }], active: { acc1: 1 }, custom: ["acc2"], times: {}, default: data, targets: [10, 20, 30, 40, 50], towerOptions: ["dano", "cura"], bosses: [{ key: "suicune", name: "Suicune", level: 100 }, { key: "raikou", name: "Raikou", level: 100 }] });
     }
     if (path.startsWith("/api/activities/") || /\/(activity-profile|tower-time)$/.test(path)) return json({ ok: true });
     const catalog0 = [{ id: 70013, minGold: 9_000_000 }, { id: 70014, minGold: 4_000_000 }, { id: 70011, minGold: 11_000_000 }, { id: 23, minGold: 2_000_000 }];
@@ -311,7 +311,7 @@ function installMockApi(accs: AccountSnapshot[]) {
       return json({ ok: true, prey: { day: new Date().toISOString().slice(0, 10), resetsAt: Date.now() + 5 * 3_600_000 + 754_000, unlocked: 1, gold: 5_300_000, bonusTable: { dano: [10, 20, 30, 40, 50], defesa: [10, 20, 30, 40, 50], captura: [2, 4, 6, 8, 10], spawn: [1, 2, 3, 4, 5] }, cards: [card, null], hunting: { on: !!a?.prey, card: 0, back: true }, holding: null } });
     }
     if (path === "/api/sales/catalog") {
-      const item = (id: number, name: string, category: string, file: string, gold: number | null, orb: number | null, stock: number) => ({ id, name, category, group: category === "stones" ? "stones" : id < 9 ? "main" : "other", icon: `https://pokeidle.io/assets/site/assets/items/${file}.png`, gold, orb, stock, minGold: gold && Math.round(gold * 0.97), minOrb: orb, listed: id % 3 === 0 ? 4 : 0, accounts: stock > 0 ? [{ id: 1, nick: "Treinador1", stock: Math.ceil(stock / 2), listed: 0 }, { id: 2, nick: "Treinador2", stock: Math.floor(stock / 2), listed: id % 3 === 0 ? 4 : 0 }] : [], avgs: { "24h": { gold: gold && Math.round(gold * 0.98), orb }, "3d": { gold: gold && Math.round(gold * 0.96), orb }, "7d": { gold, orb } } });
+      const item = (id: number, name: string, category: string, file: string, gold: number | null, orb: number | null, stock: number) => ({ id, name, category, groups: [...(id < 5 ? ["dashboard"] : []), ...(category === "stones" ? ["stones"] : []), ...(/fragmento/i.test(name) ? ["fragments"] : []), ...(/token/i.test(name) ? ["tokens"] : []), ...(gold || orb ? ["market"] : []), ...(category !== "stones" && id >= 9 ? ["other"] : [])], icon: `https://pokeidle.io/assets/site/assets/items/${file}.png`, gold, orb, stock, minGold: gold && Math.round(gold * 0.97), minOrb: orb, listed: id % 3 === 0 ? 4 : 0, accounts: stock > 0 ? [{ id: 1, nick: "Treinador1", stock: Math.ceil(stock / 2), listed: 0 }, { id: 2, nick: "Treinador2", stock: Math.floor(stock / 2), listed: id % 3 === 0 ? 4 : 0 }] : [], avgs: { "24h": { gold: gold && Math.round(gold * 0.98), orb }, "3d": { gold: gold && Math.round(gold * 0.96), orb }, "7d": { gold, orb } } });
       return json({
         pricesOk: true,
         categories: [{ id: "stones", label: "Pedras elementais" }, { id: "tokens", label: "Boss Tokens" }, { id: "fragments", label: "Fragmentos" }, { id: "rare", label: "Itens raros" }, { id: "other", label: "Outros itens" }],

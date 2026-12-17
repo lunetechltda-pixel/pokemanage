@@ -22,6 +22,7 @@ class TowerRaidIn(BaseModel):
     jitter: int = 20
     onShortage: str = "skip"
     maxTokenPrice: int = 0
+    choices: dict[str, list[str]] | None = None
 
 
 def register_towerraid_routes(app: FastAPI, manager: "AccountManager", auth: "Auth") -> None:
