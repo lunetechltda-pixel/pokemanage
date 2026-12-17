@@ -40,7 +40,7 @@ export function DropGrid({ drops }: { drops: SessionDrop[] }) {
 }
 
 /** A soma de todas as contas, no resumo geral do Dashboard. */
-export function TotalDrops() {
+export function TotalDrops({ compact = false }: { compact?: boolean }) {
   const accounts = useAccountsMap();
   const total = useMemo(() => {
     const byKey = new Map<string, SessionDrop>();
@@ -54,12 +54,12 @@ export function TotalDrops() {
 
   if (total.length === 0) return null;
   return (
-    <section aria-label="Drops da sessão, todas as contas" className="tile flex flex-wrap items-center gap-1.5 px-3 py-1.5 sm:px-4">
+    <section aria-label="Drops da sessão, todas as contas" className={`tile flex flex-wrap items-center gap-1.5 px-3 sm:px-4 ${compact ? "py-1" : "py-1.5"}`}>
       <h2 className="mr-2 text-sm text-mute">Drops da sessão</h2>
       {total.map((d) => (
         <span key={d.key} className="flex items-center gap-1.5 rounded-2xl border border-line bg-surface py-0.5 pl-0.5 pr-2.5 text-sm" title={d.name}>
-          <DropIcon drop={d} />
-          <span className={d.qty ? "" : "text-mute"}>{d.name.replace("Fragmento de ", "Frag. ")}</span>
+          <DropIcon drop={d} small={compact} />
+          <span className={`${d.qty ? "" : "text-mute"} ${compact ? "sr-only" : ""}`}>{d.name.replace("Fragmento de ", "Frag. ")}</span>
           <b className={`tnum font-semibold ${d.qty ? "text-poke-gold" : "text-mute"}`}>
             <AnimatedNumber value={d.qty} />
           </b>

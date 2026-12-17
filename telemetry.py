@@ -259,6 +259,7 @@ def account_snapshot(c: "AccountConnection") -> dict:
         "huntRev": c.huntmode.rev if getattr(c, "huntmode", None) is not None else 0,   # muda a cada troca de modo
         "huntStatus": c.huntmode.status() if getattr(c, "huntmode", None) is not None else None,
         "tower": _tower_public(getattr(c, "towerraid", None)),
+        "topCatch": c.topcatch.badge() if getattr(c, "topcatch", None) is not None else None,
         "restock": {
             "potion": {"on": bool(c.acc.auto_potion), "min": c.acc.potion_restock_threshold, "qty": c.acc.potion_restock_qty,
                        "max": c.acc.potion_restock_max},
@@ -272,6 +273,7 @@ def account_snapshot(c: "AccountConnection") -> dict:
         "huntOff": bool(c.control and c.control.off),
         "sellAlerts": c.autosell.sell_alerts() if getattr(c, "autosell", None) is not None else [],
         "huntPauseUntil": c.control.pause_until_ms() if c.control else None,
+        "huntPauseKind": c.control.pause_kind() if c.control else None,
         "inCenter": bool(est.get("noCentro")),                # parado no Centro Pokémon: não caça nada
         "prey": c.prey.badge() if getattr(c, "prey", None) is not None else None,
         "gold": est.get("gold") or 0,
@@ -302,7 +304,9 @@ def _tower_public(tower) -> dict | None:
     """A próxima Torre da conta, para o card."""
     if tower is None:
         return None
-    return {**tower.schedule(), "target": tower.config()["target"]}
+    floor = tower._floor["andar"] if getattr(tower, "_floor", None) else None
+    return {**tower.schedule(), "target": tower.config()["target"], "busy": bool(getattr(tower.conn, "tower_busy", False)),
+            "floor": floor or None}
 
 
 def _automation_public(auto) -> dict:

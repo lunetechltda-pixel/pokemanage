@@ -127,6 +127,8 @@ export interface AccountSnapshot {
   huntStatus?: { text: string; transition: boolean; mode: import("./huntMode").HuntModeId; target: string | null } | null;
   /** Próxima Torre diária da conta (null = servidor antigo). */
   tower?: (import("./towerRaid").TowerNext & { target: number }) | null;
+  /** Top Catch: run em andamento (active) e/ou choque de horário com a Torre (conflict). */
+  topCatch?: { active: boolean; species: string | null; got: number; caps: number; leftMin: number | null; conflict: string | null } | null;
   /** Compra automática de poção e de ball (liga, mínimo e quantidade por compra). */
   restock?: Record<"potion" | "ball" | "revive", { on: boolean; min: number; qty: number; max: number }>;
   /** Volta à última hunt quando a conta morre ou reseta. */
@@ -135,6 +137,8 @@ export interface AccountSnapshot {
   huntOff?: boolean;
   /** Pausa por "Desistir do combate" na janela do jogo: hora (ms) em que a hunt volta. */
   huntPauseUntil?: number | null;
+  /** Por que a hunt está em pausa: foi ao Centro Pokémon ou desistiu do combate. */
+  huntPauseKind?: "centro" | "desistir" | null;
   /** A Prey que a conta está caçando (null = não está em modo Prey). */
   prey?: { pk: number | null; name: string | null; bonus: "dano" | "defesa" | "captura" | "spawn" | null; stars: number | null; value: number | null } | null;
   /** Vendas seguradas pela trava de 70% do mercado. */

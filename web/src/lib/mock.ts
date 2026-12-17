@@ -18,8 +18,10 @@ export function startMock(emit: (m: SnapshotMessage) => void, setState: (s: Conn
     xpBonus: { trainerPct: [138.2, 65, 150, 0][i % 4], pokemonPct: 100, vip: i % 4 !== 3, guildRankPct: 5, guildBoost: i % 4 === 0, twitchPct: i % 4 === 0 ? 25 : 0, eventTrainerPct: i % 4 === 2 ? 10 : 0, eventPokemonPct: 0 },
     goldPerHour: 15_000 + i * 3_000,
     captured: { session: 140 + i * 37, p4: i, p5: i > 1 ? 1 : 0, top: i, good: 20 + i, failed: 3 + i, total: 2_400 + i * 311, shiny: i },
-    huntPauseUntil: i === 1 ? Date.now() + 165_000 : null,
+    huntPauseUntil: i === 1 && !location.search.includes("torre") ? Date.now() + 165_000 : null,
+    huntPauseKind: i === 1 ? ("centro" as const) : null,
     proxy: i === 2 ? "socks5" : null,
+    topCatch: i === 1 && location.search.includes("topcatch") ? { active: true, species: "Zubat", got: 3, caps: 8, leftMin: 41, conflict: null } : null,
     prey: i === 0 ? { pk: 19, name: "Rattata", bonus: "captura" as const, stars: 4, value: 8 } : null,
     huntOff: i === 3,
     inCenter: i === 2,
@@ -32,7 +34,7 @@ export function startMock(emit: (m: SnapshotMessage) => void, setState: (s: Conn
     huntRev: 1,
     huntStatus: i === 0 ? { text: "Caçando Dragonite — Modo: Subir XP (1.250.000 xp/h)", transition: false, mode: "xp", target: "dragonite" }
       : i === 1 ? { text: "Farmando Dragonite, ajustando para caçar Brave A (Farm de Gemas)", transition: true, mode: "outland", target: "out-a" } : null,
-    tower: i < 2 ? { state: i === 0 ? "agendada" : "feita", at: new Date().setHours(i === 0 ? 23 : 18, i === 0 ? 33 : 20, 0, 0) + i * 86_400_000, target: i === 0 ? 30 : 10 } : { state: "off", at: null, target: 10 },
+    tower: i === 0 && location.search.includes("torre") ? { state: "andamento" as const, at: null, target: 30, busy: true, floor: 7 } : i < 2 ? { state: i === 0 ? "agendada" : "feita", at: new Date().setHours(i === 0 ? 23 : 18, i === 0 ? 33 : 20, 0, 0) + i * 86_400_000, target: i === 0 ? 30 : 10 } : { state: "off", at: null, target: 10 },
     restock: { potion: { on: true, min: 20, qty: 100, max: 100 }, ball: { on: i !== 2, min: 20, qty: 100, max: 100 }, revive: { on: false, min: 5, qty: 20, max: 20 } },
     equipped: {
       potion: { id: 70070, name: ["Golden Potion", "Super Potion", "Hyper Potion", "Potion"][i], qty: 120 - i * 10, icon: "/img/itens/golden-potion.png" },
@@ -264,13 +266,14 @@ function installMockApi(accs: AccountSnapshot[]) {
     }
     if (path === "/api/activities/profiles" && (!init?.method || init.method === "GET")) {
       const data = {
-        tower: { on: true, target: 30, hour: 18, minute: 30, jitter: 10, onShortage: "buy", maxTokenPrice: 60_000, choices: { chefe: ["cura"], comum: ["dano"] } },
+        tower: { on: true, target: 30, hour: 18, minute: 30, jitter: 10, onShortage: "buy", maxTokenPrice: 60_000, choices: { chefe: ["cura"], comum: ["dano"] }, smart: false },
+        topCatch: { on: false, species: ["Pidgey", "Rattata", "Zubat"], start: "10:00", end: "12:00", durMin: 30, durMax: 90, capMin: 5, capMax: 10, maxDeaths: 3 },
         raid: { on: true, keepToken: true },
         boss: { on: true, key: "suicune", perDay: 3, keepTokens: 2, buyRevive: false },
         pass: { on: true },
         pvp: { on: false },
       };
-      return json({ profiles: [{ id: 1, name: "Rotina diária", summary: "Torre 30 · Raid · Boss 3×/dia · Passe", data }], active: { acc1: 1 }, custom: ["acc2"], times: {}, default: data, targets: [10, 20, 30, 40, 50], towerOptions: ["dano", "cura"], bosses: [{ key: "suicune", name: "Suicune", level: 100 }, { key: "raikou", name: "Raikou", level: 100 }] });
+      return json({ profiles: [{ id: 1, name: "Rotina diária", summary: "Torre 30 · Raid · Boss 3×/dia · Passe", data }], active: { acc1: 1 }, custom: ["acc2"], times: {}, default: data, targets: [10, 20, 30, 40, 50], towerOptions: ["dano", "cura", "reviver", "aoe"], bosses: [{ key: "suicune", name: "Suicune", level: 100 }, { key: "raikou", name: "Raikou", level: 100 }] });
     }
     if (path.startsWith("/api/activities/") || /\/(activity-profile|tower-time)$/.test(path)) return json({ ok: true });
     const catalog0 = [{ id: 70013, minGold: 9_000_000 }, { id: 70014, minGold: 4_000_000 }, { id: 70011, minGold: 11_000_000 }, { id: 23, minGold: 2_000_000 }];
@@ -452,7 +455,9 @@ function installMockApi(accs: AccountSnapshot[]) {
         const at = new Date().setHours(mockTower.hour, mockTower.minute, 0, 0);
         for (const acc of accs) acc.tower = { state: mockTower.tower ? "agendada" : "off", at: at < Date.now() ? at + 86_400_000 : at, target: mockTower.target };
       }
-      return json({ ...mockTower, tokens: 21, busy: false, log: mockTower.tower ? [{ ts: Date.now() - 60000, text: "Entrando na Torre até o andar 30 (custo 3 token)." }, { ts: Date.now() - 40000, text: "Andar 10 limpo: escolhi cura." }] : [] });
+      return json({ ...mockTower, targets: {}, frames: { reviver: "pokemonId" }, options: [{ id: "dano", seen: false }, { id: "cura", seen: false }, { id: "reviver", seen: true }, { id: "aoe", seen: true }],
+        team: [{ id: 1, name: "Tyranitar", level: 90, hp: 100, types: ["ROCK", "DARK"] }, { id: 2, name: "Enraged Typhlosion", level: 95, hp: 0, types: ["FIRE"] }, { id: 3, name: "Blastoise", level: 92, hp: 100, types: ["WATER"] }],
+        tokens: 21, busy: false, log: mockTower.tower ? [{ ts: Date.now() - 60000, text: "Entrando na Torre até o andar 30 (custo 3 token)." }, { ts: Date.now() - 40000, text: "Andar 10 limpo: escolhi cura." }] : [] });
     }
     if (/^\/api\/accounts\/\d+\/evolve$/.test(path)) {
       if (init?.method === "PUT") Object.assign(mockEvolve, JSON.parse(String(init.body)));

@@ -9,8 +9,23 @@ export interface TowerChoices {
   chefe: string[];
   comum: string[];
 }
+/** Top Catch: uma run por dia, com hora, duração e capturas sorteadas dentro dos limites escolhidos. */
+export interface TopCatchCfg {
+  on: boolean;
+  /** As espécies da semana, na ordem em que a run as caça. */
+  species: string[];
+  start: string;
+  end: string;
+  durMin: number;
+  durMax: number;
+  capMin: number;
+  capMax: number;
+  /** Mortes sem nenhuma captura para passar à próxima espécie. */
+  maxDeaths: number;
+}
 export interface ActivityData {
-  tower: { on: boolean; target: number; hour: number; minute: number; jitter: number; onShortage: Shortage; maxTokenPrice: number; choices: TowerChoices };
+  tower: { on: boolean; target: number; hour: number; minute: number; jitter: number; onShortage: Shortage; maxTokenPrice: number; choices: TowerChoices; smart: boolean };
+  topCatch: TopCatchCfg;
   raid: { on: boolean; keepToken: boolean };
   boss: { on: boolean; key: string; perDay: number; keepTokens: number; buyRevive: boolean };
   pass: { on: boolean };

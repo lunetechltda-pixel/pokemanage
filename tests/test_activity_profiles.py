@@ -223,3 +223,30 @@ def test_bad_tower_choices_are_refused():
         ap.clean({"tower": {"choices": {"chefe": "dano", "comum": []}}})
     with pytest.raises(ap.ActivityError):
         ap.clean({"tower": {"choices": {"chefe": ["dano; drop"], "comum": []}}})
+
+
+def test_profile_carries_the_smart_lead_option_to_the_account_and_defaults_to_off(act):
+    assert ap.clean({"tower": {"on": True}})["tower"]["smart"] is False
+    apply(act, form(tower={"on": True, "smart": True}))
+    assert setting(act.store, f"towerraid:{act.acc_id}")["smart"] is True
+    assert act.conn.towerraid.config()["smart"] is True
+
+
+def test_profile_carries_the_top_catch_to_the_account_and_summarizes_it(act):
+    top = {"on": True, "species": ["rattata", "Pidgey"], "start": "10:00", "end": "12:00", "durMin": 30, "durMax": 90,
+           "capMin": 5, "capMax": 10}
+    p = apply(act, form(topCatch=top, tower={"on": True, "hour": 18, "minute": 0}))
+    saved = setting(act.store, f"topcatch:{act.acc_id}")
+    assert saved["on"] and saved["species"] == ["Rattata", "Pidgey"] and saved["maxDeaths"] == 3
+    assert "Top Catch 10:00–12:00" in ap.summary(ap.clean(p["data"]))
+
+
+def test_profile_refuses_a_top_catch_that_overlaps_the_tower_or_has_bad_data(act):
+    top = {"on": True, "species": ["Rattata"], "start": "17:30", "end": "18:30", "durMin": 30, "durMax": 60}
+    with pytest.raises(ap.ActivityError, match="bate com a Torre"):
+        ap.add(act.store, "Choque", form(topCatch=top, tower={"on": True, "hour": 18, "minute": 0}))
+    ap.add(act.store, "Torre desligada", form(topCatch=top))                    # sem Torre ligada não há choque
+    with pytest.raises(ap.ActivityError, match="desconhecida"):
+        ap.add(act.store, "Ruim", form(topCatch={**top, "species": ["Naoexiste"]}))
+    with pytest.raises(ap.ActivityError, match="mínima"):
+        ap.add(act.store, "Ruim2", form(topCatch={**top, "durMin": 90, "durMax": 30}))

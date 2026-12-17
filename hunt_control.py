@@ -25,6 +25,9 @@ MAX_PAUSE_MIN = 24 * 60.0
 
 OFF_REASON = "Perfil de Hunt: Nenhum. A conta não caça."
 PAUSE_REASON = "Pausa manual: você desistiu do combate na janela do jogo."
+TOPCATCH_REASON = "Top Catch em andamento: a conta caça as espécies da semana."
+CENTER_PAUSE_REASON = "Pausa no Centro Pokémon: a automação espera para você mexer na conta."
+DEFAULT_CENTER_PAUSE_MIN = 2.0
 PREY_REASON = "A conta está caçando o Pokémon da Prey."
 
 
@@ -44,6 +47,7 @@ class HuntControl:
         self._off = store.get_flag(self._key("hunt_off"))
         self._pause = self._json("huntpause")
         self._prey = self._json("prey")
+        self.topcatch_on = False          # uma run do Top Catch está em andamento (não é gravado: some ao reiniciar)
 
     def _key(self, name: str) -> str:
         return f"{name}:{self.conn.acc.index}"
@@ -71,13 +75,20 @@ class HuntControl:
     def pause_minutes(self) -> float:
         return parse_pause_minutes(self.store.get_setting("surrender_pause_min") or DEFAULT_PAUSE_MIN)
 
-    def pause(self, resume_slug: str | None) -> bool:
-        """Começa (ou renova) a pausa. False se a pausa está desligada (0 minutos)."""
-        minutes = self.pause_minutes()
+    def center_pause_minutes(self) -> float:
+        return parse_pause_minutes(self.store.get_setting("center_pause_min") or DEFAULT_CENTER_PAUSE_MIN)
+
+    def pause(self, resume_slug: str | None, *, center: bool = False) -> bool:
+        """Começa (ou renova) a pausa. False se a pausa está desligada (0 minutos). `center`: a pessoa foi ao Centro
+        Pokémon, pausa curta (2 min) para mexer na Torre ou no Depot com calma."""
+        minutes = self.center_pause_minutes() if center else self.pause_minutes()
         if minutes <= 0:
             return False
         keep = resume_slug or self._pause.get("resume")      # desistiu de novo durante a pausa
-        self._pause = {"until": self.clock() + minutes * 60, "resume": keep}
+        until = self.clock() + minutes * 60
+        if self._pause.get("kind") == "desistir" and center and self._pause.get("until", 0) > until:
+            return True                                      # a pausa de desistência é maior: fica ela
+        self._pause = {"until": until, "resume": keep, "kind": "centro" if center else "desistir"}
         self._save("huntpause", self._pause)
         return True
 
@@ -91,6 +102,10 @@ class HuntControl:
     @property
     def paused(self) -> bool:
         return self.pause_left() > 0
+
+    def pause_kind(self) -> str | None:
+        """"centro" (foi ao Centro Pokémon) ou "desistir" (desistiu do combate) enquanto há pausa."""
+        return self._pause.get("kind", "desistir") if self.paused else None
 
     def pause_until_ms(self) -> int | None:
         """Hora (ms) em que a pausa acaba, ou None. Fixa durante a pausa: o painel faz a contagem."""
@@ -125,11 +140,15 @@ class HuntControl:
         if source == "manual":
             return None
         if self.paused:
-            return PAUSE_REASON
+            return CENTER_PAUSE_REASON if self._pause.get("kind") == "centro" else PAUSE_REASON
         if source == "prey":
             return None
         if self.prey_on:
             return PREY_REASON
+        if source == "topcatch":
+            return None
+        if self.topcatch_on:
+            return TOPCATCH_REASON
         if self._off:
             return OFF_REASON
         return None

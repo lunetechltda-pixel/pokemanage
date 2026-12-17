@@ -445,3 +445,20 @@ def test_game_ball_modes_are_sent_for_an_account_with_vip(env):
     r = c.post(f"/api/accounts/{acc_id}/automation", json={"autoBallAteCapturar": True}, headers=H)
     assert r.status_code == 200
     assert conn.hunt._ws.sent[-1]["autoBallAteCapturar"] is True
+
+
+def test_panel_center_button_pauses_the_automation_for_two_minutes(env):
+    from hunt_control import HuntControl
+    c, conn, acc_id, store = env
+    conn.control = HuntControl(conn, store)
+    assert c.post(f"/api/accounts/{acc_id}/center", headers=H).json() == {"ok": True}
+    assert conn.control.pause_left() == 120
+
+
+def test_in_the_tower_the_panel_blocks_hunt_and_center(env):
+    c, conn, acc_id, _ = env
+    conn.tower_busy = True
+    r = c.post(f"/api/accounts/{acc_id}/hunt", json={"slug": "shellder"}, headers=H)
+    assert r.status_code == 409 and "Torre" in r.json()["error"]
+    assert c.post(f"/api/accounts/{acc_id}/center", headers=H).status_code == 409
+    assert conn.hunt._ws.sent == []

@@ -25,6 +25,7 @@ from anti_wipe import AntiWipe
 from item_log import ItemLog
 from lead_guard import LeadGuard
 from auto_evolve import AutoEvolve
+from top_catch import TopCatch
 from tower_raid import TowerRaid
 from market_sell import AutoSell
 from hunt_control import HuntControl
@@ -107,13 +108,17 @@ class AccountManager:
         conn.pokedex = PokedexHunter(conn, self.store)
         conn.bestiary = BestiaryHunter(conn, self.store)
         conn.activities = Activities(conn, self.store)
+        conn.topcatch = TopCatch(conn, self.store)
 
-        def allow(name, conn=conn):       # na Auto-Pokédex, a bola vai no que falta; senão, no filtro do perfil
+        def allow(name, conn=conn):       # no Top Catch a bola vai em tudo; na Auto-Pokédex, no que falta; senão, no filtro do perfil
+            if conn.topcatch.active():
+                return True
             return conn.pokedex.wants(name) if conn.pokedex.active() else conn.capfilter.allows(name)
 
         def on_caught(name, conn=conn):
             conn.capfilter.caught(name)
             conn.pokedex.on_caught(name)
+            conn.topcatch.on_caught(name)
 
         conn.balls.allow = allow
         conn.balls.on_caught = on_caught

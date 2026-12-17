@@ -47,3 +47,23 @@ def test_put_rejects_buy_without_price_cap(env):  # noqa: F811
     body = {"raid": False, "tower": True, "target": 30, "hour": 19, "onShortage": "buy"}
     r = c.put(f"/api/accounts/{acc_id}/tower-raid", json=body, headers=H)
     assert r.status_code == 400 and "preço máximo" in r.json()["error"]
+
+
+def test_put_with_only_the_boss_targets_keeps_the_rest_and_get_lists_the_team(env):  # noqa: F811
+    c, conn, acc_id = _arm(env)
+    conn.estado["pokemons"] = [{"id": 7, "nome": "Tyranitar", "tipos": ["ROCK", "DARK"], "hp": 80, "slot": 1, "level": 90}]
+    conn.towerraid._remember(["reviver"])
+    c.put(f"/api/accounts/{acc_id}/tower-raid", json={"raid": True, "tower": True, "target": 30, "hour": 19}, headers=H)
+    r = c.put(f"/api/accounts/{acc_id}/tower-raid", json={"targets": {"reviver": 7}}, headers=H).json()
+    assert r["ok"] and r["targets"] == {"reviver": 7} and r["target"] == 30 and r["tower"] is True
+    assert r["team"] == [{"id": 7, "name": "Tyranitar", "level": 90, "hp": 80, "types": ["ROCK", "DARK"]}]
+    assert c.put(f"/api/accounts/{acc_id}/tower-raid", json={"targets": {"nada": 7}}, headers=H).status_code == 400
+
+
+def test_top_catch_card_route(env):  # noqa: F811
+    from top_catch import TopCatch
+    c, conn, acc_id, store = env
+    conn.topcatch = TopCatch(conn, store)
+    r = c.get(f"/api/accounts/{acc_id}/top-catch", headers=H).json()
+    assert r["on"] is False and r["species"] == [] and r["running"] is False
+    assert c.get(f"/api/accounts/{acc_id}/top-catch").status_code == 401

@@ -85,7 +85,7 @@ def test_a_dropped_connection_is_one_warning_without_a_traceback(cls, error, cap
     async def nothing():
         return None
 
-    worker.run_once, worker.answer_choices = fail, nothing
+    worker.run_once, worker.answer_choices, worker.adjust_lead = fail, nothing, nothing
     monkeypatch.setattr(asyncio, "sleep", stop)
     with caplog.at_level(logging.INFO), pytest.raises(asyncio.CancelledError):
         asyncio.run(worker.run_forever())
@@ -107,7 +107,7 @@ def test_a_real_bug_still_leaves_the_traceback(cls, caplog, monkeypatch):
     async def nothing():
         return None
 
-    worker.run_once, worker.answer_choices = fail, nothing
+    worker.run_once, worker.answer_choices, worker.adjust_lead = fail, nothing, nothing
     monkeypatch.setattr(asyncio, "sleep", stop)
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(worker.run_forever())

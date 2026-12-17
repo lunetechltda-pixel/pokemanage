@@ -83,7 +83,7 @@ def test_defaults_off_and_validation():
     tr, *_ = make()
     assert tr.config() == {"raid": False, "tower": False, "target": 10, "hour": 18, "minute": 0, "jitter": 20,
                            "keepRaidToken": True, "onShortage": "skip", "maxTokenPrice": 0,
-                           "choices": {"chefe": ["cura"], "comum": ["dano"]}}
+                           "choices": {"chefe": ["cura"], "comum": ["dano"]}, "smart": False, "targets": {}}
     with pytest.raises(ValueError):
         tr.configure(target=15)
     with pytest.raises(ValueError):
@@ -419,3 +419,119 @@ def test_choices_validation():
         tr.configure(choices={"chefe": "dano", "comum": []})
     with pytest.raises(ValueError):
         tr.configure(choices={"chefe": ["dano"]})
+
+
+# ---------------------------------------------------------------- Pokémon por tipo do andar, alvo da vantagem, Torre manual
+def team_conn(active=1):
+    conn = Conn()
+    conn.estado.update({"level": 100, "activeId": active, "pokemons": [
+        {"id": 1, "nome": "Typhlosion", "tipos": ["FIRE"], "hp": 100, "slot": 1, "level": 90, "poder": 900},
+        {"id": 2, "nome": "Tyranitar", "tipos": ["ROCK", "DARK"], "hp": 100, "slot": 2, "level": 90, "poder": 800},
+        {"id": 3, "nome": "Reserva", "tipos": ["BUG"], "hp": 100, "slot": None, "level": 90, "poder": 9999}]})
+    return conn
+
+
+def floor_event(andar, *enemy_types, kind="torreEntrou", **extra):
+    return {"t": "batalha", "ev": [{"k": kind, "andar": andar, "inimigos": [{"nome": "x", "tipos": t} for t in enemy_types], **extra}]}
+
+
+def lead_frames(conn):
+    return [f["pokemonId"] for f in conn.sent if f["t"] == "team.active"]
+
+
+def test_smart_lead_picks_the_team_pokemon_with_no_weakness_and_best_advantage():
+    conn = team_conn(active=1)
+    tr, conn, _ = make(conn, tower=True, smart=True)
+    tr.handle_frame(floor_event(2, ["PSYCHIC"], ["PSYCHIC"]))
+    assert conn.tower_busy
+    asyncio.run(tr.adjust_lead())
+    assert lead_frames(conn) == [2]                       # o Dark (imune a Psychic, x2 nele); o Bug fora da equipe nunca entra
+    assert any("Tyranitar" in e["text"] and "sem fraqueza" in e["text"] for e in tr.events)
+
+
+def test_smart_lead_is_off_by_default_and_asks_only_once_per_floor():
+    tr, conn, _ = make(team_conn(), tower=True)
+    tr.handle_frame(floor_event(2, ["PSYCHIC"]))
+    asyncio.run(tr.adjust_lead())
+    assert lead_frames(conn) == []
+    tr.configure(smart=True)
+    asyncio.run(tr.adjust_lead())
+    asyncio.run(tr.adjust_lead())
+    assert lead_frames(conn) == [2]
+
+
+def test_smart_lead_goes_back_to_the_old_leader_when_the_tower_ends():
+    tr, conn, clock = make(team_conn(active=1), tower=True, smart=True)
+    tr.handle_frame(floor_event(2, ["PSYCHIC"]))
+    asyncio.run(tr.adjust_lead())
+    conn.estado["activeId"] = 2
+    clock["t"] += 60
+    tr.handle_frame(info(ativa=False))                     # a Torre acabou
+    assert not conn.tower_busy
+    asyncio.run(tr.adjust_lead())
+    assert lead_frames(conn) == [2, 1]
+
+
+def test_smart_lead_without_enemy_types_in_the_event_says_so_and_changes_nothing():
+    tr, conn, _ = make(team_conn(), tower=True, smart=True)
+    tr.handle_frame({"t": "batalha", "ev": [{"k": "torreEntrou", "andar": 1, "alvo": 10}]})
+    asyncio.run(tr.adjust_lead())
+    assert lead_frames(conn) == [] and any("não trouxe os tipos" in e["text"] for e in tr.events)
+
+
+def test_enemy_types_can_come_with_the_next_floor_of_a_cleared_one():
+    tr, *_ = make(tower=True, smart=True)
+    tr.handle_frame(floor_event(1, kind="torreLimpo", proximo={"andar": 2, "inimigos": [{"tipos": ["psychic"]}]}))
+    assert tr._floor == {"andar": 2, "enemies": [["PSYCHIC"]]}
+
+
+def test_a_tower_started_in_the_game_window_holds_the_account():
+    tr, conn, _ = make()
+    tr.handle_frame(info(ativa=True))
+    assert conn.tower_busy is True
+
+
+def primed(conn, **cfg):
+    tr, conn, clock = make(conn)
+    tr._remember(["reviver", "aoe"])                     # opções que o jogo já ofereceu a esta conta
+    tr.configure(tower=True, **cfg)
+    return tr, conn, clock
+
+
+def test_an_option_with_no_target_and_no_known_format_is_sent_as_a_plain_choice():
+    tr, conn, _ = primed(team_conn(), choices={"chefe": ["reviver", "cura"], "comum": []})
+    clear(tr, 10, opcoes=["reviver", "cura"])
+    asyncio.run(tr.answer_choices(delay=False))
+    assert conn.sent == [{"t": "torre.escolher", "opcao": "reviver"}]
+
+
+def test_target_is_sent_only_in_the_shape_the_window_showed():
+    tr, conn, _ = primed(team_conn(), choices={"chefe": ["reviver", "cura"], "comum": []}, targets={"reviver": 2})
+    clear(tr, 10, opcoes=["reviver", "cura"])
+    asyncio.run(tr.answer_choices(delay=False))
+    assert tr.frames() == {}
+    assert sent_choices(conn) == ["cura"]                  # alvo marcado mas formato desconhecido: não inventa, vai para a próxima
+    tr.learn_frame({"t": "torre.escolher", "opcao": "reviver", "pokemonId": 1})     # a pessoa clicou na janela
+    assert tr.frames() == {"reviver": "pokemonId"}
+    clear(tr, 20, opcoes=["reviver", "cura"])
+    conn.sent.clear()
+    asyncio.run(tr.answer_choices(delay=False))
+    assert conn.sent == [{"t": "torre.escolher", "opcao": "reviver", "pokemonId": 2}]
+
+
+def test_a_target_option_without_a_target_is_skipped_and_the_game_decides_if_nothing_else_is_marked():
+    tr, conn, _ = primed(team_conn(), choices={"chefe": ["reviver"], "comum": []})
+    tr.learn_frame({"t": "torre.escolher", "opcao": "reviver", "pokemonId": 1})
+    clear(tr, 10, opcoes=["reviver"])
+    asyncio.run(tr.answer_choices(delay=False))
+    assert conn.sent == [] and any("marque o Pokémon alvo" in e["text"] for e in tr.events)
+
+
+def test_target_validation_and_learning_ignores_ids_that_are_not_pokemon_of_the_account():
+    tr, *_ = primed(team_conn())
+    with pytest.raises(ValueError):
+        tr.configure(targets={"nao-existe": 2})
+    with pytest.raises(ValueError):
+        tr.configure(targets={"dano": "x"})
+    tr.learn_frame({"t": "torre.escolher", "opcao": "aoe", "pokemonId": 999})
+    assert tr.frames() == {}

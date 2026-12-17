@@ -292,6 +292,7 @@ class AccountConnection:
         self.return_to_hunt = None                # ReturnToHunt (voltar à hunt ao morrer/resetar), posto pelo AccountManager
         self.pokedex = None                       # PokedexHunter (completar a Pokédex), posto pelo AccountManager
         self.bestiary = None                      # BestiaryHunter (meta de abates por espécie), idem
+        self.topcatch = None                      # TopCatch (run diária das espécies da semana), idem
         self.control = None                       # HuntControl ("Nenhum", pausa manual, Prey), posto pelo AccountManager
         self.prey = None                          # PreyManager, idem
         self.pending_source = "auto"              # quem pediu a hunt da fila
@@ -461,8 +462,14 @@ class AccountConnection:
         if kind == "centro.desistir":       # os comandos do próprio bot não chegam aqui (ver browser_tap)
             self.on_surrender()
             return
+        if kind == "torre.escolher" and isinstance(msg, dict):      # a pessoa escolheu uma vantagem: aprende o formato
+            tower = getattr(self, "towerraid", None)
+            if tower is not None:
+                tower.learn_frame(msg)
         if kind in ("centro.ir", "hunt.select"):     # a pessoa foi ao Centro (ou voltou a caçar) pela janela
             self.center_hold = kind == "centro.ir"
+            if kind == "centro.ir":
+                self.on_center_click()
         if not isinstance(kind, str) or kind in self._KNOWN_COMMANDS or kind.startswith(self._KNOWN_PREFIXES):
             return
         if kind in self._sent_seen or len(self._sent_seen) >= 200:
@@ -704,6 +711,8 @@ class AccountConnection:
             background.append(go("pokédex", lambda: self.pokedex.run_forever()))
         if self.bestiary is not None:
             background.append(go("bestiário", lambda: self.bestiary.run_forever()))
+        if self.topcatch is not None:
+            background.append(go("top catch", lambda: self.topcatch.run_forever()))
         if self.activities is not None:
             background.append(go("atividades", lambda: self.activities.run_forever()))
         if self.acc.auto_catch:
@@ -766,6 +775,8 @@ class AccountConnection:
             self.pokedex.handle_frame(msg)
         if self.bestiary is not None:
             self.bestiary.handle_frame(msg)
+        if self.topcatch is not None:
+            self.topcatch.handle_frame(msg)
         if msg.get("t") == "ranking.ficha" and self.on_ficha:
             self.on_ficha(self, msg)
         if msg.get("t") == "pvpMensal" and self.on_pvp_month:
@@ -1116,6 +1127,17 @@ class AccountConnection:
         if self.control.pause(slug):
             self.pending_hunt, self.pending_center = None, False
             log.info("[%s] desistiu do combate na janela: hunt pausada por %s s", self.acc.name, self.control.pause_left())
+
+    def on_center_click(self) -> None:
+        """A pessoa foi ao Centro Pokémon pela janela do jogo: a automação espera 2 min (padrão) e depois retoma.
+        Na Torre não pausa nada: lá a conta já está ocupada e o bloqueio da Torre vale."""
+        if self.control is None or self.tower_busy:
+            return
+        session = self.hunt.session
+        slug = self.estado.get("huntSlug") or (session.slug if session else None)
+        if self.control.pause(slug, center=True):
+            self.pending_hunt, self.pending_center = None, False
+            log.info("[%s] foi ao Centro Pokémon na janela: automação em pausa por %s s", self.acc.name, self.control.pause_left())
 
     async def _hunt_queue_loop(self) -> None:
         """Envia `hunt.select` da hunt na fila quando a trava de combate acaba e só dá a fila por cumprida

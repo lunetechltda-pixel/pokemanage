@@ -50,3 +50,14 @@ def test_activities_none_also_stops_a_running_boss(env):  # noqa: F811
     conn.boss.stop = stop
     assert c.post(f"/api/accounts/{acc_id}/activity-profile", json={"profileId": 0}, headers=H).json()["ok"]
     assert stopped == [True]
+
+
+def test_in_the_tower_the_prey_cannot_be_changed_but_can_be_looked_at_and_stopped(env):  # noqa: F811
+    c, conn, acc_id, store = env
+    wire(conn, store)
+    conn.tower_busy = True
+    r = c.post(f"/api/accounts/{acc_id}/prey/hunt", json={"card": 0}, headers=H)
+    assert r.status_code == 409 and "Torre" in r.json()["error"]
+    assert c.post(f"/api/accounts/{acc_id}/prey/roll", json={"card": 1, "category": "tudo"}, headers=H).status_code == 409
+    assert c.get(f"/api/accounts/{acc_id}/prey", headers=H).status_code == 200
+    assert c.delete(f"/api/accounts/{acc_id}/prey/hunt", headers=H).status_code == 200

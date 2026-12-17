@@ -155,7 +155,7 @@ function Dashboard({ mode }: { mode: CardMode }) {
 
   return (
     <div className="space-y-3 sm:space-y-4">
-      {mode === "sessao" && <TotalDrops />}
+      <TotalDrops compact={mode !== "sessao"} />
       {ids.length > 1 && (
         <div className="card flex flex-wrap items-end gap-x-6 gap-y-2 px-4 py-3">
           <p className="pb-2 text-sm font-semibold">Aplicar em todas as contas</p>

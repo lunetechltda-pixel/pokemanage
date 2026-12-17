@@ -100,3 +100,45 @@ def test_the_hunt_from_the_account_settings_is_not_started_while_blocked(store):
     assert conn.may_hunt() is False
     conn.control.set_off(False)
     assert conn.may_hunt() is True
+
+
+# ---------------------------------------------------------------- Centro Pokémon: pausa curta; Torre: nada pausa
+def go_center(conn):
+    conn.tap_sent(json.dumps({"t": "centro.ir"}))
+
+
+def test_going_to_the_pokemon_center_in_the_window_pauses_for_two_minutes(store):
+    conn, now = make(store, huntSlug="rattata")
+    go_center(conn)
+    assert conn.control.pause_left() == 120
+    assert "Centro Pokémon" in conn.control.blocker("auto")
+    assert conn.queue_hunt("dragonite") is False
+    now["t"] += 121
+    assert conn.control.pause_left() == 0 and conn.queue_hunt("dragonite") is True
+
+
+def test_the_center_pause_is_configurable_and_zero_turns_it_off(store):
+    store.set_setting("center_pause_min", "5")
+    conn, _ = make(store, huntSlug="rattata")
+    go_center(conn)
+    assert conn.control.pause_left() == 300
+    store.set_setting("center_pause_min", "0")
+    other, _ = make(store, huntSlug="rattata")
+    other.control.resume()
+    go_center(other)
+    assert other.control.pause_left() == 0
+
+
+def test_a_longer_surrender_pause_is_not_shortened_by_a_center_click(store):
+    conn, _ = make(store, huntSlug="rattata")
+    surrender(conn)
+    go_center(conn)
+    assert conn.control.pause_left() == 180
+    assert "desistiu" in conn.control.blocker("auto")
+
+
+def test_inside_the_tower_a_center_click_pauses_nothing(store):
+    conn, _ = make(store, huntSlug="rattata")
+    conn.tower_busy = True
+    go_center(conn)
+    assert conn.control.pause_left() == 0

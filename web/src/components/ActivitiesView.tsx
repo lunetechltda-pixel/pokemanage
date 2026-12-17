@@ -1,8 +1,9 @@
-import { Castle, Gift, Plus, Swords, Users } from "lucide-react";
+import { Castle, Fish, Gift, Plus, Swords, Users } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Switch } from "@/components/bossUi";
 import { DeleteTrigger } from "@/components/DeleteButton";
 import { Labeled, Notice, NumberField, errorText } from "@/components/form";
+import { BossTargets, TopCatchFields, optionHint, optionLabel } from "@/components/TowerExtras";
 import { ConfirmDialog } from "@/components/ui";
 import { activitiesApi, useActivityProfiles, type ActivityData, type ActivityProfiles, type TowerChoices } from "@/lib/activities";
 import { PASSE_NIVEL_MIN, passState } from "@/lib/pass";
@@ -67,9 +68,6 @@ function ToggleRow({ title, desc, on, onChange, children }: { title: string; des
   );
 }
 
-const OPTION_LABEL: Record<string, string> = { dano: "Dano", cura: "Cura" };
-const optionLabel = (id: string) => OPTION_LABEL[id] ?? id.charAt(0).toUpperCase() + id.slice(1);
-
 /** Lista de marcação: o que o bot pode escolher a cada andar com escolha. Nada marcado = o bot não escolhe. */
 function TowerChecklist({ options, choices, onChange }: { options: string[]; choices: TowerChoices; onChange: (c: TowerChoices) => void }) {
   const rows: { kind: keyof TowerChoices; title: string; hint: string }[] = [
@@ -85,7 +83,7 @@ function TowerChecklist({ options, choices, onChange }: { options: string[]; cho
   return (
     <fieldset className="space-y-2.5 rounded-xl border border-line bg-tile/40 p-3">
       <legend className="px-1 text-sm font-medium">O que escolher em cada andar</legend>
-      <p className="text-xs text-mute">Marque o que o bot pode escolher. Com mais de uma marcada, vale a primeira da lista que o jogo oferecer; sem nenhuma, ele não escolhe e o jogo decide.</p>
+      <p className="text-xs text-mute">Marque o que o bot pode escolher. Com mais de uma marcada, vale a primeira da lista que o jogo oferecer; sem nenhuma, ele não escolhe e o jogo decide. No andar de chefe (10, 20…) o jogo pede uma vantagem: curar a equipe (+15% da vida), reviver um Pokémon ou AoE 3×3 (as duas últimas entram na lista quando o jogo as oferecer).</p>
       {rows.map((r) => (
         <div key={r.kind} className="space-y-1.5">
           <p className="text-xs text-mute">{r.title}</p>
@@ -99,6 +97,7 @@ function TowerChecklist({ options, choices, onChange }: { options: string[]; cho
                   role="checkbox"
                   aria-checked={on}
                   onClick={() => toggle(r.kind, id)}
+                  title={optionHint(id)}
                   className={`rounded-full border px-3 py-1 text-sm font-medium transition-colors ${on ? "border-edge bg-edge/15 text-fg" : "border-line text-mute hover:text-fg"}`}
                 >
                   {on ? "✓ " : ""}
@@ -312,6 +311,18 @@ function Editor({ draft, info, onOpen, onNew, onSaved, onDeleted, reload }: { dr
                 choices={d.tower.choices}
                 onChange={(choices) => set("tower", { choices })}
               />
+              <BossTargets accounts={chosen} nickOf={nickOf} />
+              <div className="rounded-xl border border-line bg-tile/40 p-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium">Escolher o Pokémon pelo tipo do andar</p>
+                    <p className="text-xs text-mute">
+                      Lê os tipos dos inimigos do andar e põe em campo o Pokémon da equipe sem fraqueza contra eles. Se mais de um não tiver fraqueza, vai o de maior vantagem (x2 sobre os inimigos). Ao fim da Torre, devolve o líder de antes. Só age quando o jogo informa os tipos do andar.
+                    </p>
+                  </div>
+                  <Switch label="Escolher o Pokémon pelo tipo do andar" on={d.tower.smart} onChange={(smart) => set("tower", { smart })} />
+                </div>
+              </div>
               {using.length > 0 && (
                 <details>
                   <summary className="cursor-pointer text-sm text-mute hover:text-fg">Horário diferente em alguma conta</summary>
@@ -337,6 +348,16 @@ function Editor({ draft, info, onOpen, onNew, onSaved, onDeleted, reload }: { dr
                 </details>
               )}
             </div>
+          )}
+        </ActivityCard>
+
+        <ActivityCard icon={Fish} title="Top Catch" desc="Uma run por dia, sempre com hora, duração e capturas sorteadas: placar semanal de espécies capturadas." active={d.topCatch.on} toggle={{ label: "Fazer o Top Catch sozinho", on: d.topCatch.on, onChange: (on) => set("topCatch", { on }) }}>
+          {d.topCatch.on && (
+            <TopCatchFields
+              cfg={d.topCatch}
+              onChange={(patch) => set("topCatch", patch)}
+              conflicts={chosen.flatMap((a) => (accounts[a]?.topCatch?.conflict ? [`${nickOf(a)}: ${accounts[a]!.topCatch!.conflict}`] : []))}
+            />
           )}
         </ActivityCard>
 

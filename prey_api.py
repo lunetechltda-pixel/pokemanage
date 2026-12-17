@@ -37,12 +37,14 @@ def register_prey_routes(app: FastAPI, manager: "AccountManager", auth: "Auth") 
         conn = manager.get(acc_id)
         return getattr(conn, "prey", None) if conn is not None else None
 
-    async def act(acc_id: int, request: Request, tok: str | None, action):
+    async def act(acc_id: int, request: Request, tok: str | None, action, *, changes: bool = True):
         if (r := auth.guard(request, tok)):
             return r
         prey = prey_of(acc_id)
         if prey is None:
             return fail("conta não encontrada ou desligada", 404)
+        if changes and getattr(manager.get(acc_id), "tower_busy", False):
+            return fail("Pokémon na Torre: a Prey fica bloqueada até a Torre acabar.", 409)
         try:
             await action(prey)
         except PreyError as e:
@@ -53,7 +55,7 @@ def register_prey_routes(app: FastAPI, manager: "AccountManager", auth: "Auth") 
     async def view(acc_id: int, request: Request, tok: str | None = Query(None, alias="token")):
         async def nothing(_prey):
             return None
-        return await act(acc_id, request, tok, nothing)
+        return await act(acc_id, request, tok, nothing, changes=False)
 
     @app.post("/api/accounts/{acc_id}/prey/roll")
     async def roll(acc_id: int, body: RollIn, request: Request, tok: str | None = Query(None, alias="token")):
@@ -73,7 +75,7 @@ def register_prey_routes(app: FastAPI, manager: "AccountManager", auth: "Auth") 
     async def stop(acc_id: int, request: Request, tok: str | None = Query(None, alias="token")):
         async def end(p):
             p.stop()
-        return await act(acc_id, request, tok, end)
+        return await act(acc_id, request, tok, end, changes=False)
 
     @app.post("/api/accounts/{acc_id}/hunt-pause/resume")
     async def resume(acc_id: int, request: Request, tok: str | None = Query(None, alias="token")):

@@ -271,6 +271,8 @@ def register_action_routes(app: FastAPI, manager: "AccountManager", store: Store
             return JSONResponse({"error": "conta não encontrada ou desligada"}, status_code=404)
         if not conn.can_send:
             return JSONResponse({"error": "A conta está offline."}, status_code=409)
+        if conn.tower_busy:
+            return JSONResponse({"error": "Pokémon na Torre: espere a Torre acabar para trocar de hunt."}, status_code=409)
         if body.slug not in {h.get("slug") for h in conn.hunts if isinstance(h, dict)}:
             return JSONResponse({"error": "Hunt desconhecida para esta conta."}, status_code=400)
         # Em combate o jogo recusa a troca: entra na fila e o bot troca sozinho quando a trava acabar.
@@ -429,8 +431,11 @@ def register_action_routes(app: FastAPI, manager: "AccountManager", store: Store
         wait = conn.combat_lock_ms()
         if wait > 0:
             return JSONResponse({"error": f"Em combate: aguarde {wait // 1000 + 1}s para voltar ao Center."}, status_code=409)
+        if conn.tower_busy:
+            return JSONResponse({"error": "Pokémon na Torre: espere a Torre acabar para ir ao Center."}, status_code=409)
         conn.center_hold = True
         await conn.hunt.go_to_center()
+        conn.on_center_click()           # a automação espera 2 min (padrão) para a pessoa mexer na conta com calma
         return {"ok": True}
 
     @app.post("/api/accounts/{acc_id}/equip")

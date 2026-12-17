@@ -13,16 +13,18 @@ if TYPE_CHECKING:
 
 
 class TowerRaidIn(BaseModel):
-    raid: bool
-    tower: bool
-    target: int
-    hour: int
+    raid: bool | None = None       # o que não vem fica como estava (dá para mandar só `smart` ou só `targets`)
+    tower: bool | None = None
+    target: int | None = None
+    hour: int | None = None
     keepRaidToken: bool = True
     minute: int = 0
     jitter: int = 20
     onShortage: str = "skip"
     maxTokenPrice: int = 0
     choices: dict[str, list[str]] | None = None
+    smart: bool = False
+    targets: dict[str, int] | None = None
 
 
 def register_towerraid_routes(app: FastAPI, manager: "AccountManager", auth: "Auth") -> None:
@@ -51,3 +53,13 @@ def register_towerraid_routes(app: FastAPI, manager: "AccountManager", auth: "Au
         except ValueError as e:
             return JSONResponse({"error": str(e)}, status_code=400)
         return {"ok": True, **tr.card()}
+
+    @app.get("/api/accounts/{acc_id}/top-catch")
+    async def get_top_catch(acc_id: int, request: Request, tok: str | None = Query(None, alias="token")):
+        if (r := auth.guard(request, tok)):
+            return r
+        conn = manager.get(acc_id)
+        tc = getattr(conn, "topcatch", None) if conn is not None else None
+        if tc is None:
+            return JSONResponse({"error": "conta não encontrada ou desligada"}, status_code=404)
+        return tc.card()

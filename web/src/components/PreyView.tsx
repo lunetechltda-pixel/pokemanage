@@ -1,5 +1,5 @@
 /** Aba Prey: uma cartela por slot, como na janela do jogo (Pokémon, Bônus e Estrelas lado a lado), cada bloco com o seu "Atualizar". */
-import { Crosshair, Dices, Lock, RefreshCw, Shield, Sparkles, Star, Swords, Target } from "lucide-react";
+import { Castle, Crosshair, Dices, Lock, RefreshCw, Shield, Sparkles, Star, Swords, Target } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { AccountBar, AccountPanel } from "@/components/AccountBar";
 import { PokemonSprite } from "@/components/Sprites";
@@ -8,7 +8,7 @@ import { ConfirmDialog } from "@/components/ui";
 import { useClockTick } from "@/lib/clock";
 import { preyApi, type PreyBonus, type PreyCard, type PreyCategory, type PreyData } from "@/lib/prey";
 import { bonusSquares, cartelaBadge, dayLeft, regionText, rerollChoices, slotStatus, type SlotTone } from "@/lib/preyView";
-import { serverNow, useAccountIds } from "@/lib/telemetry";
+import { serverNow, useAccountIds, useAccountsMap } from "@/lib/telemetry";
 import { everyWhileVisible } from "@/lib/visible";
 
 const num = (n: number) => n.toLocaleString("pt-BR");
@@ -229,8 +229,10 @@ function Cartela({ index, card, data, busy, onAsk, onRoll, onChoose, onHunt, onS
 
 export function PreyView() {
   const ids = useAccountIds();
+  const accounts = useAccountsMap();
   const [picked, setPicked] = useState("");
   const acc = ids.includes(picked) ? picked : (ids[0] ?? "");
+  const inTower = !!accounts[acc]?.tower?.busy;
   const [state, setState] = useState<{ acc: string; data: PreyData } | null>(null);
   const [busyCards, setBusyCards] = useState<number[]>([]);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -285,12 +287,21 @@ export function PreyView() {
           </span>
         )}
       </div>
+      {inTower && (
+        <div role="status" className="card flex items-center gap-3 !border-teal-mid bg-teal-deep p-3 text-fg">
+          <Castle className="size-10 shrink-0 text-poke-gold" strokeWidth={2} aria-hidden />
+          <div>
+            <p className="text-base font-extrabold">Pokémon na Torre</p>
+            <p className="text-sm opacity-90">A Prey fica travada enquanto a conta está na Torre. Volta a liberar quando ela acabar.</p>
+          </div>
+        </div>
+      )}
       {data?.holding && <p role="status" className="card border-poke-yellow/50 p-3 text-sm text-poke-yellow">{data.holding}</p>}
       {msg && <Notice msg={msg} />}
       {!data ? (
         <p className="card p-10 text-center text-mute">{error || "Carregando a Prey…"}</p>
       ) : (
-        <div className="grid grid-cols-1 items-start gap-3 xl:grid-cols-2">
+        <fieldset disabled={inTower} className={`m-0 grid min-w-0 grid-cols-1 items-start gap-3 border-0 p-0 xl:grid-cols-2 ${inTower ? "opacity-50" : ""}`}>
           {data.cards.map((card, i) => (
             <Cartela
               key={`${acc}:${i}`}
@@ -305,7 +316,7 @@ export function PreyView() {
               onStop={() => void run(i, () => preyApi.stop(acc), "Caça à Prey desligada.")}
             />
           ))}
-        </div>
+        </fieldset>
       )}
       <ConfirmDialog open={!!ask} title={ask?.title ?? ""} message={ask?.message ?? ""} confirmLabel={ask?.label} danger={false} onCancel={() => setAsk(null)} onConfirm={() => ask?.run()} />
       </AccountPanel>

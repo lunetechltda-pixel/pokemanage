@@ -1,0 +1,239 @@
+"""Top Catch: sorteios por dia, prioridade (Prey > Top Catch > hunt), 3 mortes sem captura e choque com a Torre."""
+import json
+import random
+import time
+
+import pytest
+
+import top_catch as tc
+from hunt_control import HuntControl
+from top_catch import TopCatch
+
+
+class MemStore:
+    def __init__(self):
+        self.d = {}
+
+    def get_setting(self, k):
+        return self.d.get(k, "")
+
+    def set_setting(self, k, v):
+        self.d[k] = v
+
+    def get_flag(self, k):
+        return False
+
+    def set_flag(self, k, v):
+        pass
+
+
+class Tower:
+    def __init__(self, cfg=None):
+        self.cfg = {"tower": False, "hour": 18, "minute": 0, "jitter": 20, **(cfg or {})}
+
+    def config(self):
+        return self.cfg
+
+
+class Conn:
+    def __init__(self, store):
+        self.acc = type("A", (), {"index": 1, "name": "Ash"})()
+        self.can_send = True
+        self.tower_busy = False
+        self.estado = {"level": 100}
+        self.hunts = [{"slug": "rattata-route", "nivel": 1, "especies": [{"pokeId": 19, "nome": "Rattata", "pontos": 10}]},
+                      {"slug": "pidgey-route", "nivel": 2, "especies": [{"pokeId": 16, "nome": "Pidgey", "pontos": 10}]},
+                      {"slug": "zubat-cave", "nivel": 3, "especies": [{"pokeId": 41, "nome": "Zubat", "pontos": 10}]}]
+        self.pending_hunt = None
+        self.hunt = type("H", (), {"session": None})()
+        self.boss = type("B", (), {"busy": False, "active": staticmethod(lambda: False)})()
+        self.antiwipe = type("W", (), {"state": "idle", "resume_slug": None})()
+        self.return_to_hunt = type("R", (), {"last_slug": None})()
+        self.towerraid = Tower()
+        self.queued = []
+        self.control = HuntControl(self, store, clock=lambda: 0.0)
+
+    def queue_hunt(self, slug, source="auto"):
+        if self.control.blocker(source) is not None:
+            return False
+        self.queued.append((slug, source))
+        self.pending_hunt = slug
+        return True
+
+
+def at(hour, minute=0, day=9):
+    return time.mktime((2026, 12, day, hour, minute, 0, 0, 0, -1))      # 9/12/2026 é uma quarta
+
+
+def make(now=None, species=("Rattata", "Pidgey"), tower=None, **cfg):
+    store = MemStore()
+    conn = Conn(store)
+    clock = {"t": now if now is not None else at(9)}
+    t = TopCatch(conn, store, clock=lambda: clock["t"], rng=random.Random(3))
+    if tower:
+        conn.towerraid = Tower(tower)
+    base = {"on": True, "species": list(species), "start": "10:00", "end": "12:00", "durMin": 30, "durMax": 90, "capMin": 2, "capMax": 4}
+    t.configure(**{**base, **cfg})
+    return t, conn, clock
+
+
+def run_until(t, clock, until, step=1.0):
+    slug = None
+    while clock["t"] < until:
+        clock["t"] += step
+        slug = t.tick() or slug
+    return slug
+
+
+def test_species_names_are_resolved_to_the_game_spelling_and_unknown_ones_refused():
+    assert tc.resolve_species("rattata, PIDGEY\nZubat") == ["Rattata", "Pidgey", "Zubat"]
+    with pytest.raises(ValueError, match="desconhecida"):
+        tc.resolve_species(["Rattata", "Naoexiste"])
+    with pytest.raises(ValueError):
+        tc.clean({"on": True, "species": []})
+
+
+def test_validation_of_ranges_and_times():
+    with pytest.raises(ValueError):
+        tc.clean({"durMin": 90, "durMax": 30})
+    with pytest.raises(ValueError):
+        tc.clean({"capMin": 10, "capMax": 5})
+    with pytest.raises(ValueError):
+        tc.clean({"start": "25:00"})
+    assert tc.clean({"start": "9:05"})["start"] == "09:05"
+
+
+def test_the_day_plan_is_drawn_inside_the_ranges_once_and_kept():
+    t, conn, clock = make()
+    t.tick()
+    plan = json.loads(t.store.d["topcatch_state:1"])["plan"]
+    hour = time.localtime(plan["start"]).tm_hour
+    assert 10 <= hour <= 12 and 30 * 60 <= plan["dur"] <= 90 * 60 and 2 <= plan["caps"] <= 4
+    t.tick()
+    assert json.loads(t.store.d["topcatch_state:1"])["plan"] == plan
+
+
+def test_it_waits_for_the_drawn_time_then_hunts_the_first_species():
+    t, conn, clock = make()
+    assert t.tick() is None and not t.active()
+    start = json.loads(t.store.d["topcatch_state:1"])["plan"]["start"]
+    clock["t"] = start + 1
+    assert t.tick() == "rattata-route" and t.active()
+    assert conn.control.topcatch_on and t.wants("Qualquer")
+
+
+def test_priority_prey_over_top_catch_over_the_chosen_hunt():
+    t, conn, clock = make()
+    t.tick()
+    clock["t"] = json.loads(t.store.d["topcatch_state:1"])["plan"]["start"] + 1
+    t.tick()
+    assert conn.queue_hunt("dragonite") is False                  # a hunt escolhida espera o Top Catch
+    assert conn.queue_hunt("rattata-route", source="topcatch") is True
+    conn.control.set_prey({"on": True, "card": 0, "pk": 19})
+    assert conn.queue_hunt("rattata-route", source="topcatch") is False    # a Prey passa na frente
+    assert t.tick() is None                                       # e o relógio da run não anda
+    before = json.loads(t.store.d["topcatch_state:1"])["plan"]["ran"]
+    clock["t"] += 600
+    t.tick()
+    assert json.loads(t.store.d["topcatch_state:1"])["plan"]["ran"] == before
+
+
+def test_three_deaths_without_a_capture_move_to_the_next_species_and_a_capture_resets_the_count():
+    t, conn, clock = make()
+    t.tick()
+    clock["t"] = json.loads(t.store.d["topcatch_state:1"])["plan"]["start"] + 1
+    assert t.tick() == "rattata-route"
+    die = {"t": "batalha", "ev": [{"k": "morte", "quem": "jogador", "nome": "Blastoise"}]}
+    t.handle_frame(die)
+    t.handle_frame(die)
+    t.on_caught("Zubat")                                          # capturou: zera as mortes
+    t.handle_frame(die)
+    t.handle_frame(die)
+    clock["t"] += 1
+    t.tick()
+    assert t._target == "Rattata"
+    t.handle_frame(die)                                           # 3 mortes seguidas sem captura
+    clock["t"] += 20
+    assert t.tick() == "pidgey-route" and t._target == "Pidgey"
+    assert any("próxima espécie" in e["text"] for e in t.events)
+
+
+def test_the_run_ends_with_the_drawn_captures_and_does_not_repeat_the_same_day():
+    t, conn, clock = make(capMin=2, capMax=2)
+    t.tick()
+    clock["t"] = json.loads(t.store.d["topcatch_state:1"])["plan"]["start"] + 1
+    t.tick()
+    t.on_caught("Pidgey")
+    t.on_caught("Zubat")
+    clock["t"] += 1
+    t.tick()
+    assert not t.active() and not conn.control.topcatch_on
+    clock["t"] += 3 * 3600
+    assert t.tick() is None and not t.active()                    # hoje não repete
+    clock["t"] = at(10, 30, day=10)                               # amanhã, novo sorteio
+    t.tick()
+    assert json.loads(t.store.d["topcatch_state:1"])["plan"]["day"] == "2026-12-10"
+
+
+def test_the_run_ends_when_the_drawn_time_is_over():
+    t, conn, clock = make(durMin=30, durMax=30, capMin=50, capMax=50)
+    t.tick()
+    clock["t"] = json.loads(t.store.d["topcatch_state:1"])["plan"]["start"] + 1
+    t.tick()
+    run_until(t, clock, clock["t"] + 31 * 60)
+    assert not t.active()
+    assert json.loads(t.store.d["topcatch_state:1"])["plan"]["status"] == "done"
+
+
+def test_species_without_an_unlocked_hunt_are_skipped():
+    t, conn, clock = make(species=["Mewtwo", "Pidgey"])
+    t.tick()
+    clock["t"] = json.loads(t.store.d["topcatch_state:1"])["plan"]["start"] + 1
+    assert t.tick() == "pidgey-route"
+    assert any("nenhuma hunt liberada" in e["text"] for e in t.events)
+
+
+def test_it_does_not_start_while_the_account_is_in_the_tower():
+    t, conn, clock = make()
+    t.tick()
+    clock["t"] = json.loads(t.store.d["topcatch_state:1"])["plan"]["start"] + 1
+    conn.tower_busy = True
+    assert t.tick() is None and not t.active()
+    conn.tower_busy = False
+    assert t.tick() == "rattata-route"
+
+
+# ---------------------------------------------------------------- choque de horário com a Torre
+def test_a_top_catch_window_that_overlaps_the_tower_is_refused():
+    with pytest.raises(ValueError, match="bate com a Torre"):
+        make(tower={"tower": True, "hour": 11, "minute": 0, "jitter": 10})
+    t, *_ = make(tower={"tower": True, "hour": 18, "minute": 0, "jitter": 20})       # 18:00 não toca 10:00–13:30
+    assert t.conflict() is None
+
+
+def test_overlap_math_crosses_midnight_and_ignores_a_disabled_tower():
+    assert tc.overlaps((23 * 60, 25 * 60), (30, 90))
+    assert not tc.overlaps((600, 700), (700, 800))
+    cfg = tc.clean({"on": True, "species": ["Rattata"], "start": "10:00", "end": "11:00"})
+    assert tc.conflict(cfg, {"tower": False, "hour": 10, "minute": 0, "jitter": 0}) is None
+
+
+def test_a_tower_time_changed_later_shows_a_conflict_and_blocks_the_run():
+    t, conn, clock = make()
+    conn.towerraid = Tower({"tower": True, "hour": 10, "minute": 30, "jitter": 0})          # horário só desta conta
+    assert "bate com a Torre" in t.conflict()
+    assert t.badge()["conflict"] and t.badge()["active"] is False
+    t.tick()
+    clock["t"] = json.loads(t.store.d["topcatch_state:1"])["plan"]["start"] + 1
+    assert t.tick() is None and not t.active()
+    assert any("Não começo a run" in e["text"] for e in t.events)
+
+
+def test_the_badge_shows_the_run_for_the_dashboard():
+    t, conn, clock = make()
+    assert t.badge() is None
+    t.tick()
+    clock["t"] = json.loads(t.store.d["topcatch_state:1"])["plan"]["start"] + 1
+    t.tick()
+    b = t.badge()
+    assert b["active"] and b["species"] == "Rattata" and b["caps"] >= 2 and b["leftMin"] >= 29

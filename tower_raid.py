@@ -11,6 +11,11 @@ Ao limpar um andar com escolha, responde só se a Torre automática estiver LIGA
 marcou na lista (`choices`, por tipo de andar: chefe = andar de dezena, comum = os demais). Sem marcação, ou com a
 Torre desligada, não responde nada: a escolha fica com a pessoa (ou com o tempo do jogo). Quando o jogo lista as
 opções do andar, vale a primeira marcada que ele oferece; as opções vistas ficam guardadas para a lista crescer.
+Com "Escolher o Pokémon pelo tipo do andar" ligado, a cada andar lido a conta põe em campo o Pokémon da equipe sem
+fraqueza contra os inimigos (e, entre eles, o de maior vantagem; ver tower_matchup.py) via `team.active`, e devolve o
+líder anterior quando a Torre acaba. Só age quando o jogo informa os tipos dos inimigos no próprio evento do andar.
+Vantagens do chefe que pedem um Pokémon (reviver, AoE 3×3): o alvo é escolhido por conta (`towerextra:{n}`) e só vai
+ao jogo no formato que a própria janela do jogo já mostrou ao app (`learn_frame`); nada é inventado.
 Com a Torre em andamento a conta fica "ocupada": a fila de hunt e a proteção anti-wipe esperam, para ninguém tirar
 a conta da Torre.
 
@@ -49,6 +54,9 @@ FLOOR_KINDS = ("chefe", "comum")
 OPTION_ID = re.compile(r"^[\w\-]{1,40}$")
 OPTION_KEYS = ("opcoes", "opções", "options", "escolhas")
 MAX_SEEN = 24
+ENEMY_KEYS = ("inimigos", "enemies", "selvagens", "monstros", "pokemons")
+ENEMY_FLOOR_KINDS = ("torreEntrou", "torreAndar", "torreProximo", "torreLimpo")
+LEAD_RETRY_S = 20.0
 RESET_HOUR = 18             # a Torre do jogo libera uma nova entrada às 18:00
 DAY_S = 86400
 LATE_CUTOFF_S = 23 * 3600   # atrasada, não entra na última hora antes do reset
@@ -91,6 +99,11 @@ class TowerRaid:
         self._warned: tuple[str, str] = ("", "")
         self._buy_at = float("-inf")
         self._arriving = (0, 0.0)          # (saldo esperado depois da compra, até quando esperar)
+        self._floor: dict | None = None    # o andar lido do jogo: {"andar", "enemies": [[tipos], ...]}
+        self._floor_done = ""              # o andar (como texto) para o qual o líder já foi escolhido
+        self._lead_before: int | None = None
+        self._lead_try = float("-inf")
+        self._blind_warned = False
 
     # ------------------------------------------------------------ config
     @property
@@ -111,7 +124,47 @@ class TowerRaid:
                 "keepRaidToken": raw.get("keepRaidToken", True) is not False,
                 "onShortage": raw.get("onShortage") if raw.get("onShortage") in SHORTAGE else "skip",
                 "maxTokenPrice": price if _int_in(price, 0, 10**12) else 0,
-                "choices": self._clean_choices(raw.get("choices"))}
+                "choices": self._clean_choices(raw.get("choices")), "smart": bool(raw.get("smart")),
+                "targets": self.targets()}
+
+    # ------------------------------------------------------------ alvos por conta (reviver / AoE)
+    @property
+    def _extra_key(self) -> str:
+        return f"towerextra:{self.conn.acc.index}"
+
+    def targets(self) -> dict:
+        """{opção: id do Pokémon alvo}, só desta conta (os ids de Pokémon não valem em outra)."""
+        try:
+            raw = json.loads(self.store.get_setting(self._extra_key) or "{}")
+        except ValueError:
+            return {}
+        t = raw.get("targets") if isinstance(raw, dict) else None
+        return {k: v for k, v in t.items() if isinstance(k, str) and OPTION_ID.match(k) and _int_in(v, 1, 10**12)} if isinstance(t, dict) else {}
+
+    # ------------------------------------------------------------ formato visto na janela do jogo
+    @property
+    def _frames_key(self) -> str:
+        return f"towerraid_frames:{self.conn.acc.index}"
+
+    def frames(self) -> dict:
+        """{opção: nome do campo que leva o id do Pokémon alvo}, aprendido de `torre.escolher` que a janela enviou."""
+        try:
+            raw = json.loads(self.store.get_setting(self._frames_key) or "{}")
+        except ValueError:
+            return {}
+        return {k: v for k, v in raw.items() if isinstance(k, str) and isinstance(v, str) and OPTION_ID.match(v)} if isinstance(raw, dict) else {}
+
+    def learn_frame(self, msg: dict) -> None:
+        """A pessoa escolheu uma vantagem pela janela do jogo: guarda qual campo levou o id de um Pokémon dela."""
+        opt = msg.get("opcao")
+        if not isinstance(opt, str) or not OPTION_ID.match(opt):
+            return
+        ids = {p.get("id") for p in (self.conn.estado.get("pokemons") or []) if isinstance(p, dict)}
+        keys = [k for k, v in msg.items() if k not in ("t", "opcao") and isinstance(k, str) and OPTION_ID.match(k)
+                and isinstance(v, int) and not isinstance(v, bool) and v in ids]
+        self._remember([opt])
+        if len(keys) == 1 and self.frames().get(opt) != keys[0]:
+            self.store.set_setting(self._frames_key, json.dumps({**self.frames(), opt: keys[0]}))
 
     def _clean_choices(self, raw) -> dict:
         """As opções marcadas por tipo de andar. Sem nada gravado vale o padrão antigo (cura no chefe, dano nos demais)."""
@@ -186,6 +239,11 @@ class TowerRaid:
             ch[kind] = list(dict.fromkeys(ch[kind]))
         if cfg["onShortage"] == "buy" and cfg["maxTokenPrice"] < 1:
             raise ValueError("Para comprar token, defina o preço máximo em ouro por token.")
+        targets = cfg.pop("targets", None) or {}
+        if not isinstance(targets, dict) or any(k not in valid or not _int_in(v, 1, 10**12) for k, v in targets.items()):
+            raise ValueError("Alvo da Torre inválido: use uma opção da lista e o id de um Pokémon da conta.")
+        cfg["smart"] = bool(cfg.get("smart"))
+        self.store.set_setting(self._extra_key, json.dumps({"targets": targets}))
         self.store.set_setting(self._key, json.dumps(cfg))
         self._log("Configuração salva.")
 
@@ -194,7 +252,9 @@ class TowerRaid:
 
     def card(self) -> dict:
         i = self.info or {}
-        return {**self.config(), "options": self.options(), "tokens": self.tokens(), "busy": bool(getattr(self.conn, "tower_busy", False)),
+        return {**self.config(), "options": self.options(), "frames": self.frames(), "team": self.team_view(),
+                "floor": self._floor and {"andar": self._floor["andar"], "types": self._floor["enemies"]},
+                "tokens": self.tokens(), "busy": bool(getattr(self.conn, "tower_busy", False)),
                 "tower_open": i.get("ligada"), "usedToday": i.get("usadaHoje"), "next": self.schedule(),
                 "log": list(self.events)[-15:]}
 
@@ -232,18 +292,98 @@ class TowerRaid:
             self.info = msg["info"]
             if self.conn.tower_busy and not self.info.get("ativa") and self.clock() - self._entered_at >= 30:
                 self.conn.tower_busy = False
+                self._floor = None
                 self._log("A Torre terminou: a conta voltou ao normal.")
+            elif self.info.get("ativa") and not self.conn.tower_busy:
+                self.conn.tower_busy, self._entered_at = True, self.clock()    # entrou pela janela do jogo (ou antes de abrir o app)
         elif t == "batalha":
             for ev in msg.get("ev") or []:
                 if not isinstance(ev, dict):
                     continue
+                if ev.get("k") in ENEMY_FLOOR_KINDS:
+                    self._read_floor(ev)
                 if ev.get("k") == "torreEntrou":
+                    if not self.conn.tower_busy:
+                        self._entered_at = self.clock()
                     self.conn.tower_busy = True
                 elif ev.get("k") == "torreLimpo" and isinstance(ev.get("escolha"), dict) and not ev.get("ultimo"):
                     offered = self.offered(ev["escolha"])
                     self._remember(offered)                      # só aprende; nunca envia nada por isso
                     if self.config()["tower"]:                   # Torre desligada: a escolha é da pessoa, não do bot
                         self._pending.append({"andar": int(ev.get("andar") or 0), "offered": offered})
+
+    # ------------------------------------------------------------ andar: inimigos e tipos
+    @staticmethod
+    def enemies_of(ev: dict) -> list[list[str]]:
+        """Os tipos de cada inimigo do andar, quando o evento os traz (`tipos`/`types` por inimigo). [] se não trouxer."""
+        from tower_matchup import norm_types
+
+        for src in (ev, ev.get("proximo") if isinstance(ev.get("proximo"), dict) else {}):
+            for key in ENEMY_KEYS:
+                items = src.get(key)
+                if isinstance(items, list):
+                    found = [norm_types(i.get("tipos") or i.get("types")) for i in items if isinstance(i, dict)]
+                    found = [f for f in found if f]
+                    if found:
+                        return found
+        return []
+
+    def _read_floor(self, ev: dict) -> None:
+        enemies = self.enemies_of(ev)
+        if enemies:
+            nxt = ev.get("proximo") if isinstance(ev.get("proximo"), dict) else None
+            if nxt is not None:                                   # "andar limpo" que já traz o próximo
+                andar = nxt.get("andar") or int(ev.get("andar") or 0) + 1
+            else:
+                andar = ev.get("andar") or 0
+            self._floor = {"andar": int(andar) if isinstance(andar, (int, float)) else 0, "enemies": enemies}
+        elif self.config()["smart"] and not self._blind_warned:
+            self._blind_warned = True
+            self._log("O jogo não trouxe os tipos dos inimigos do andar (campos: " + ", ".join(sorted(str(k) for k in ev))[:160]
+                      + "): não troco o Pokémon por tipo.")
+
+    def team_view(self) -> list[dict]:
+        from anti_wipe import team_of
+
+        return [{"id": p.get("id"), "name": p.get("nome"), "level": p.get("level") or 0, "hp": p.get("hp") or 0,
+                 "types": p.get("tipos") or []} for p in team_of(self.conn.estado)]
+
+    async def adjust_lead(self) -> None:
+        """Põe em campo o melhor Pokémon da equipe contra o andar lido; devolve o líder de antes quando a Torre acaba."""
+        from actions_api import can_use
+        from anti_wipe import team_of
+        from tower_matchup import pick
+
+        est, now = self.conn.estado, self.clock()
+        if not self.conn.tower_busy:
+            if self._lead_before is not None and now - self._lead_try >= LEAD_RETRY_S:
+                self._lead_try = now
+                before, self._lead_before = self._lead_before, None
+                if est.get("activeId") != before and any(p.get("id") == before and (p.get("hp") or 0) > 0 for p in team_of(est)):
+                    await self._send({"t": "team.active", "pokemonId": before})
+                    self._log("A Torre acabou: devolvi o líder de antes.")
+            return
+        if not self.config()["smart"] or not self._floor or not self.conn.can_send or now - self._lead_try < LEAD_RETRY_S:
+            return
+        key = f"{self._floor['andar']}:{self._floor['enemies']}"
+        if key == self._floor_done:
+            return
+        level = int(est.get("level") or 0)
+        team = [p for p in team_of(est) if can_use(level, p)]
+        best = pick(team, self._floor["enemies"])
+        self._floor_done = key
+        if best is None:
+            self._log(f"Andar {self._floor['andar']}: não achei Pokémon da equipe com tipos conhecidos; deixei como está.")
+            return
+        mon = best["pokemon"]
+        if mon.get("id") == est.get("activeId"):
+            return
+        self._lead_try = now
+        if self._lead_before is None:
+            self._lead_before = est.get("activeId")
+        await self._send({"t": "team.active", "pokemonId": mon["id"]})
+        why = ("sem fraqueza" if not best["weak"] else "fraco só a " + "/".join(best["weak"])) + f", vantagem x{best['advantage']:g}"
+        self._log(f"Andar {self._floor['andar']}: {mon.get('nome')} ({'/'.join(best['types'])}) entra em campo: {why}.")
 
     # ------------------------------------------------------------ ações
     async def _send(self, frame: dict) -> None:
@@ -254,9 +394,23 @@ class TowerRaid:
         kind = "chefe" if andar % 10 == 0 else "comum"
         sendable = {o["id"] for o in self.options()}      # nunca manda uma opção que nem o jogo nem o app conhecem
         for opt in self.config()["choices"][kind]:
-            if opt in sendable and (not offered or opt in offered):
+            if opt in sendable and (not offered or opt in offered) and self.target_ready(opt)[0]:
                 return opt
         return None
+
+    def target_ready(self, opt: str) -> tuple[bool, str]:
+        """(pode enviar, motivo). Opção que leva um Pokémon (reviver, AoE) só sai com alvo marcado e formato conhecido."""
+        needs = opt in self.frames() or opt in self.targets()
+        if not needs:
+            return True, ""
+        if opt not in self.targets():
+            return False, f"marque o Pokémon alvo de {opt}"
+        if opt not in self.frames():
+            return False, f"ainda não sei mandar o alvo de {opt}: escolha uma vez pela janela do jogo e eu aprendo o formato"
+        target = self.targets()[opt]
+        if not any(p.get("id") == target for p in self.conn.estado.get("pokemons") or [] if isinstance(p, dict)):
+            return False, f"o Pokémon alvo de {opt} não está mais na conta"
+        return True, ""
 
     async def answer_choices(self, delay: bool = True) -> None:
         if not self.config()["tower"]:
@@ -267,15 +421,21 @@ class TowerRaid:
             opt = self.pick(p["andar"], p.get("offered") or [])
             if opt is None:
                 kind = "chefe" if p["andar"] % 10 == 0 else "comum"
-                if p.get("offered") and self.config()["choices"][kind]:
+                skipped = [self.target_ready(o)[1] for o in self.config()["choices"][kind] if not self.target_ready(o)[0]]
+                if skipped:
+                    self._log(f"Andar {p['andar']} limpo: {skipped[0]}; deixei o jogo escolher.")
+                elif p.get("offered") and self.config()["choices"][kind]:
                     self._log(f"Andar {p['andar']} limpo: nenhuma das opções marcadas apareceu ({', '.join(p['offered'])}); deixei o jogo escolher.")
                 else:
                     self._log(f"Andar {p['andar']} limpo: nenhuma opção marcada para este andar; deixei o jogo escolher.")
                 continue
             if delay:
                 await asyncio.sleep(self.rng.uniform(1.0, 3.0))
-            await self._send({"t": "torre.escolher", "opcao": opt})
-            self._log(f"Andar {p['andar']} limpo: escolhi {opt}.")
+            frame = {"t": "torre.escolher", "opcao": opt}
+            if opt in self.targets() and opt in self.frames():
+                frame[self.frames()[opt]] = self.targets()[opt]
+            await self._send(frame)
+            self._log(f"Andar {p['andar']} limpo: escolhi {opt}" + (f" (Pokémon {self.targets()[opt]})" if len(frame) > 2 else "") + ".")
 
     async def run_once(self) -> None:
         cfg = self.config()
@@ -370,6 +530,7 @@ class TowerRaid:
         while True:
             try:
                 await self.answer_choices()
+                await self.adjust_lead()
                 if time.monotonic() - last >= CHECK_S:
                     last = time.monotonic()
                     await self.run_once()

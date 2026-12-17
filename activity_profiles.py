@@ -15,6 +15,7 @@ import json
 from dataclasses import replace
 from typing import TYPE_CHECKING, Callable
 
+import top_catch as tc
 from tower_raid import DEFAULT_CHOICES, FLOOR_KINDS, JITTER_MAX_S, OPTION_ID, SHORTAGE, TARGETS
 
 if TYPE_CHECKING:
@@ -25,7 +26,8 @@ MAX_PROFILES = 20
 MAX_FIGHTS = 20
 DEFAULT_DATA: dict = {
     "tower": {"on": False, "target": 10, "hour": 18, "minute": 0, "jitter": JITTER_MAX_S // 60,
-              "onShortage": "skip", "maxTokenPrice": 0, "choices": DEFAULT_CHOICES},
+              "onShortage": "skip", "maxTokenPrice": 0, "choices": DEFAULT_CHOICES, "smart": False},
+    "topCatch": dict(tc.DEFAULTS),
     "raid": {"on": False, "keepToken": True},
     "boss": {"on": False, "key": "", "perDay": 1, "keepTokens": 0, "buyRevive": False},
     "pass": {"on": False},
@@ -75,6 +77,13 @@ def clean(data: dict) -> dict:
             part.update({k: v for k, v in raw.items() if k in part})
         part["on"] = bool(part["on"])
     tower, raid, boss = out["tower"], out["raid"], out["boss"]
+    try:
+        out["topCatch"] = tc.clean(out["topCatch"])
+    except ValueError as e:
+        raise ActivityError(str(e)) from None
+    if (text := tc.conflict(out["topCatch"], {"tower": bool(tower["on"]), "hour": tower["hour"], "minute": tower["minute"],
+                                              "jitter": tower["jitter"]})):
+        raise ActivityError(text)
     tower["target"] = _int(tower["target"], "Andar da Torre", 10, 100)
     if tower["target"] not in TARGETS:
         raise ActivityError("O andar-alvo da Torre deve ser 10, 20, 30, 40, 50, 60 ou 100.")
@@ -85,6 +94,7 @@ def clean(data: dict) -> dict:
         raise ActivityError("Escolha o que fazer quando faltar Boss Token.")
     tower["maxTokenPrice"] = _int(tower["maxTokenPrice"], "Preço máximo do token", 0, 10**12)
     tower["choices"] = _choices(tower["choices"])
+    tower["smart"] = bool(tower["smart"])
     if tower["on"] and tower["onShortage"] == "buy" and tower["maxTokenPrice"] < 1:
         raise ActivityError("Para comprar token, defina o preço máximo em ouro por token.")
     raid["keepToken"] = bool(raid["keepToken"])
@@ -103,6 +113,8 @@ def summary(data: dict) -> str:
     parts = []
     if tower["on"]:
         parts.append(f"Torre até o {tower['target']} às {tower['hour']:02d}:{tower['minute']:02d}")
+    if d["topCatch"]["on"]:
+        parts.append(f"Top Catch {d['topCatch']['start']}–{d['topCatch']['end']}")
     if d["raid"]["on"]:
         parts.append("Raid semanal")
     if boss["on"]:
@@ -197,7 +209,8 @@ def _write(store: "Store", acc_id: int, data: dict, conn: "AccountConnection | N
         "tower": tower["on"], "raid": raid["on"], "target": tower["target"],
         "hour": own.get("hour", tower["hour"]), "minute": own.get("minute", tower["minute"]),
         "jitter": tower["jitter"], "keepRaidToken": raid["keepToken"], "onShortage": tower["onShortage"],
-        "maxTokenPrice": tower["maxTokenPrice"], "choices": tower["choices"]}))
+        "maxTokenPrice": tower["maxTokenPrice"], "choices": tower["choices"], "smart": tower["smart"]}))
+    store.set_setting(f"topcatch:{acc_id}", json.dumps(data["topCatch"], ensure_ascii=False))
     store.set_setting(f"activities:{acc_id}", json.dumps(
         {"pass": data["pass"]["on"], "boss": {k: boss[k] for k in ("on", "key", "perDay", "keepTokens")}}))
     pvp, revive = data["pvp"]["on"], boss["on"] and boss["buyRevive"]
