@@ -16,6 +16,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Callable
 
 import top_catch as tc
+import tower_boss
 from tower_raid import DEFAULT_CHOICES, FLOOR_KINDS, JITTER_MAX_S, OPTION_ID, SHORTAGE, TARGETS
 
 if TYPE_CHECKING:
@@ -26,7 +27,8 @@ MAX_PROFILES = 20
 MAX_FIGHTS = 20
 DEFAULT_DATA: dict = {
     "tower": {"on": False, "target": 10, "hour": 18, "minute": 0, "jitter": JITTER_MAX_S // 60,
-              "onShortage": "skip", "maxTokenPrice": 0, "choices": DEFAULT_CHOICES, "smart": False},
+              "onShortage": "skip", "maxTokenPrice": 0, "choices": DEFAULT_CHOICES, "smart": False,
+              "boss": tower_boss.DEFAULT_BOSS},
     "topCatch": dict(tc.DEFAULTS),
     "raid": {"on": False, "keepToken": True},
     "boss": {"on": False, "key": "", "perDay": 1, "keepTokens": 0, "buyRevive": False},
@@ -82,7 +84,7 @@ def clean(data: dict) -> dict:
     except ValueError as e:
         raise ActivityError(str(e)) from None
     if (text := tc.conflict(out["topCatch"], {"tower": bool(tower["on"]), "hour": tower["hour"], "minute": tower["minute"],
-                                              "jitter": tower["jitter"]})):
+                                              "jitter": tower["jitter"], "target": tower["target"]})):
         raise ActivityError(text)
     tower["target"] = _int(tower["target"], "Andar da Torre", 10, 100)
     if tower["target"] not in TARGETS:
@@ -95,6 +97,10 @@ def clean(data: dict) -> dict:
     tower["maxTokenPrice"] = _int(tower["maxTokenPrice"], "Preço máximo do token", 0, 10**12)
     tower["choices"] = _choices(tower["choices"])
     tower["smart"] = bool(tower["smart"])
+    try:
+        tower["boss"] = tower_boss.clean(tower["boss"])
+    except ValueError as e:
+        raise ActivityError(str(e)) from None
     if tower["on"] and tower["onShortage"] == "buy" and tower["maxTokenPrice"] < 1:
         raise ActivityError("Para comprar token, defina o preço máximo em ouro por token.")
     raid["keepToken"] = bool(raid["keepToken"])
@@ -209,7 +215,8 @@ def _write(store: "Store", acc_id: int, data: dict, conn: "AccountConnection | N
         "tower": tower["on"], "raid": raid["on"], "target": tower["target"],
         "hour": own.get("hour", tower["hour"]), "minute": own.get("minute", tower["minute"]),
         "jitter": tower["jitter"], "keepRaidToken": raid["keepToken"], "onShortage": tower["onShortage"],
-        "maxTokenPrice": tower["maxTokenPrice"], "choices": tower["choices"], "smart": tower["smart"]}))
+        "maxTokenPrice": tower["maxTokenPrice"], "choices": tower["choices"], "smart": tower["smart"],
+        "boss": tower["boss"]}))
     store.set_setting(f"topcatch:{acc_id}", json.dumps(data["topCatch"], ensure_ascii=False))
     store.set_setting(f"activities:{acc_id}", json.dumps(
         {"pass": data["pass"]["on"], "boss": {k: boss[k] for k in ("on", "key", "perDay", "keepTokens")}}))

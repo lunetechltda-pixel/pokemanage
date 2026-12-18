@@ -56,7 +56,7 @@ def test_put_with_only_the_boss_targets_keeps_the_rest_and_get_lists_the_team(en
     c.put(f"/api/accounts/{acc_id}/tower-raid", json={"raid": True, "tower": True, "target": 30, "hour": 19}, headers=H)
     r = c.put(f"/api/accounts/{acc_id}/tower-raid", json={"targets": {"reviver": 7}}, headers=H).json()
     assert r["ok"] and r["targets"] == {"reviver": 7} and r["target"] == 30 and r["tower"] is True
-    assert r["team"] == [{"id": 7, "name": "Tyranitar", "level": 90, "hp": 80, "types": ["ROCK", "DARK"]}]
+    assert r["team"] == [{"id": 7, "name": "Tyranitar", "level": 90, "hp": 80, "maxHp": 0, "slot": 1, "speciesId": None, "types": ["ROCK", "DARK"]}]
     assert c.put(f"/api/accounts/{acc_id}/tower-raid", json={"targets": {"nada": 7}}, headers=H).status_code == 400
 
 

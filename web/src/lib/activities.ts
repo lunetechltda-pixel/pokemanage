@@ -23,8 +23,22 @@ export interface TopCatchCfg {
   /** Mortes sem nenhuma captura para passar à próxima espécie. */
   maxDeaths: number;
 }
+/** Prioridade do andar de chefe: três blocos avaliados na ordem escolhida, cada um olhando a equipe por slot (1 a 5). */
+export type BossBlock = "reviver" | "curar" | "aoe";
+export const SLOTS = [1, 2, 3, 4, 5] as const;
+export interface TowerBoss {
+  /** Ligado: o chefe segue os blocos. Desligado: vale a lista "O que escolher em cada andar". */
+  on: boolean;
+  order: BossBlock[];
+  /** Reviver: slots que podem receber, e a ordem em que recebem. */
+  revive: { slots: number[]; order: number[] };
+  /** Curar a equipe (+15% da vida máxima): só dispara com algum slot marcado vivo e com a vida em `pct`% ou menos. */
+  heal: { slots: number[]; pct: number };
+  /** AoE 3×3: slots marcados, ordem e quantos Pokémon podem receber o buff na subida. */
+  aoe: { slots: number[]; order: number[]; limit: number };
+}
 export interface ActivityData {
-  tower: { on: boolean; target: number; hour: number; minute: number; jitter: number; onShortage: Shortage; maxTokenPrice: number; choices: TowerChoices; smart: boolean };
+  tower: { on: boolean; target: number; hour: number; minute: number; jitter: number; onShortage: Shortage; maxTokenPrice: number; choices: TowerChoices; smart: boolean; boss: TowerBoss };
   topCatch: TopCatchCfg;
   raid: { on: boolean; keepToken: boolean };
   boss: { on: boolean; key: string; perDay: number; keepTokens: number; buyRevive: boolean };
@@ -50,6 +64,16 @@ export interface ActivityProfiles {
   towerOptions: string[];
   bosses: { key: string; name: string; level: number }[];
 }
+
+/** As espécies capturáveis nas hunts das contas online (para marcar no Top Catch). */
+export interface CapturableSpecies {
+  id: number;
+  name: string;
+  level: number;
+}
+export const topCatchApi = {
+  species: () => call<{ species: CapturableSpecies[] }>("GET", "/api/top-catch/species"),
+};
 
 export const activitiesApi = {
   list: () => call<ActivityProfiles>("GET", "/api/activities/profiles"),

@@ -257,3 +257,97 @@ def test_the_view_says_when_the_cards_of_the_day_change():
     until = prey_module.next_reset_ms(noon)
     assert dt.datetime.fromtimestamp(until / 1000, dt.timezone.utc) == dt.datetime(2026, 12, 13, 21, 0, tzinfo=dt.timezone.utc)
     assert prey_module.day_key(until - 1) == "2026-12-13" and prey_module.day_key(until) == "2026-12-14"
+
+
+# ---------------------------------------------------------------- agenda: Lançar, horários 18h→18h e prioridades
+def at_cycle_minute(conn, minute):
+    """Põe o relógio do jogo `minute` minutos depois do reset das 18:00 do ciclo de NOW_MS."""
+    from prey import next_reset_ms
+    start = next_reset_ms(NOW_MS) - 86_400_000
+    conn.market.server_now_ms = lambda: int(start + minute * 60_000)
+
+
+def test_launch_without_windows_hunts_now_and_cancel_lets_the_account_go(store):
+    conn, _ = make(store, chosen())
+    conn.prey.launch()
+    assert conn.control.prey_on and conn.pending_hunt == "fraca" and conn.prey.schedule()["armed"]
+    assert conn.prey.view()["schedule"]["armed"] is True and conn.prey.badge()["armed"] is True
+    conn.prey.cancel()
+    assert not conn.control.prey_on and not conn.prey.schedule()["armed"]
+
+
+def test_launch_needs_a_chosen_pokemon(store):
+    conn, _ = make(store, chosen(pk=None))
+    with pytest.raises(PreyError, match="Escolha o Pokémon"):
+        conn.prey.launch()
+    assert not conn.prey.schedule()["armed"]
+
+
+def test_windows_are_cleaned_sorted_and_must_not_overlap(store):
+    conn, _ = make(store, chosen())
+    conn.prey.configure_schedule([{"from": 600, "to": 700}, {"from": 60, "to": 120}], True, False)
+    assert conn.prey.schedule()["windows"] == [{"from": 60, "to": 120}, {"from": 600, "to": 700}]
+    for bad in ([{"from": 100, "to": 50}], [{"from": 0, "to": 100}, {"from": 90, "to": 200}], [{"from": 0, "to": 1500}], [{"from": "a", "to": 5}]):
+        with pytest.raises(PreyError):
+            conn.prey.configure_schedule(bad, True, False)
+
+
+def test_scheduled_prey_starts_inside_a_window_and_stops_when_it_ends(store):
+    conn, _ = make(store, chosen())
+    conn.prey.configure_schedule([{"from": 120, "to": 240}], True, False)
+    conn.prey.launch()
+    assert not conn.control.prey_on                      # armada, mas fora do horário: nada ainda
+    at_cycle_minute(conn, 130)
+    conn.prey.tick()
+    assert conn.control.prey_on and conn.pending_hunt == "fraca" and conn.control.prey["scheduled"]
+    at_cycle_minute(conn, 250)
+    conn.prey.tick()
+    assert not conn.control.prey_on                      # acabou o horário: volta à estratégia
+    at_cycle_minute(conn, 100)
+    assert conn.prey.view()["schedule"]["inWindow"] is False
+    at_cycle_minute(conn, 130)
+    assert conn.prey.view()["schedule"]["inWindow"] is True
+
+
+def test_an_unarmed_schedule_never_starts_the_prey(store):
+    conn, _ = make(store, chosen())
+    conn.prey.configure_schedule([{"from": 0, "to": 1440}], True, False)
+    conn.prey.tick()
+    assert not conn.control.prey_on
+
+
+def test_scheduled_prey_does_not_override_a_manual_pause_or_the_tower(store):
+    conn, _ = make(store, chosen())
+    conn.prey.configure_schedule([{"from": 0, "to": 1440}], True, False)
+    conn.prey.launch()
+    conn.tower_busy = True
+    conn.prey.tick()
+    assert not conn.control.prey_on
+    conn.tower_busy = False
+    conn.prey.tick()
+    assert conn.control.prey_on
+
+
+def test_the_best_card_is_the_one_with_more_stars_unless_the_schedule_picks_one(store):
+    conn, _ = make(store, chosen(est=2))
+    conn.estado["automation"]["preyCartela2"] = 1
+    conn.estado["automation"]["prey"]["cartelas"][1] = chosen(pk=19, est=5)
+    assert conn.prey.pick_card() == 1
+    conn.prey.configure_schedule([], True, False, card=0)
+    assert conn.prey.pick_card() == 0
+
+
+def test_top_catch_may_run_over_the_prey_only_when_the_rule_is_unchecked(store):
+    conn, _ = make(store, chosen())
+    conn.prey.start(0)
+    conn.control.topcatch_on = True
+    assert conn.control.blocker("topcatch") is not None           # padrão: a Prey tem prioridade (caixa marcada)
+    conn.prey.configure_schedule([], False, False)
+    assert conn.control.blocker("topcatch") is None               # caixa desmarcada: o Top Catch passa na frente
+    conn.pending_hunt = None
+    conn.estado.update(huntSlug="outra")
+    conn.prey.tick()
+    assert conn.pending_hunt is None                              # e a Prey espera a run acabar em vez de brigar
+    conn.control.topcatch_on = False
+    conn.prey.tick()
+    assert conn.pending_hunt == "fraca"

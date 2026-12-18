@@ -18,6 +18,12 @@ class MemStore:
     def set_setting(self, k, v):
         self.d[k] = v
 
+    def get_flag(self, k):
+        return False
+
+    def set_flag(self, k, v):
+        pass
+
 
 class Boss:
     def __init__(self):
@@ -83,7 +89,9 @@ def test_defaults_off_and_validation():
     tr, *_ = make()
     assert tr.config() == {"raid": False, "tower": False, "target": 10, "hour": 18, "minute": 0, "jitter": 20,
                            "keepRaidToken": True, "onShortage": "skip", "maxTokenPrice": 0,
-                           "choices": {"chefe": ["cura"], "comum": ["dano"]}, "smart": False, "targets": {}}
+                           "choices": {"chefe": ["cura"], "comum": ["dano"]}, "smart": False, "targets": {},
+                           "boss": {"on": False, "order": ["reviver", "curar", "aoe"], "revive": {"slots": [], "order": [1, 2, 3, 4, 5]},
+                                    "heal": {"slots": [1, 2, 3, 4, 5], "pct": 100}, "aoe": {"slots": [], "order": [1, 2, 3, 4, 5], "limit": 5}}}
     with pytest.raises(ValueError):
         tr.configure(target=15)
     with pytest.raises(ValueError):
@@ -535,3 +543,149 @@ def test_target_validation_and_learning_ignores_ids_that_are_not_pokemon_of_the_
         tr.configure(targets={"dano": "x"})
     tr.learn_frame({"t": "torre.escolher", "opcao": "aoe", "pokemonId": 999})
     assert tr.frames() == {}
+
+
+# ---------------------------------------------------------------- chefe: prioridade por slot
+def boss_conn(*hps):
+    conn = Conn()
+    conn.estado.update({"level": 100, "activeId": 1, "pokemons": [
+        {"id": i + 1, "nome": f"P{i + 1}", "tipos": ["FIRE"], "hp": hp, "maxHp": 100, "slot": i, "level": 90, "poder": 900}
+        for i, hp in enumerate(hps or (100, 100, 100))]})
+    return conn
+
+
+def boss_cfg(**patch):
+    import tower_boss
+
+    base = {**tower_boss.DEFAULT_BOSS, "on": True}
+    base.update(patch)
+    return {"boss": base}
+
+
+def learn_all(tr):
+    tr.learn_frame({"t": "torre.escolher", "opcao": "reviver", "pokemonId": 1})
+    tr.learn_frame({"t": "torre.escolher", "opcao": "aoe3x3", "pokemonId": 1})
+
+
+def boss_primed(conn, **boss):
+    tr, conn, clock = make(conn)
+    tr._remember(["reviver", "aoe3x3"])
+    tr.configure(tower=True, **boss_cfg(**boss))
+    learn_all(tr)
+    tr.conn.sent.clear()
+    return tr, conn, clock
+
+
+OFFER = ["cura", "reviver", "aoe3x3"]
+
+
+def test_boss_revives_the_first_dead_slot_in_the_chosen_order():
+    tr, conn, _ = boss_primed(boss_conn(0, 0, 100), revive={"slots": [1, 2], "order": [2, 1, 3, 4, 5]})
+    clear(tr, 10, opcoes=OFFER)
+    asyncio.run(tr.answer_choices(delay=False))
+    assert conn.sent == [{"t": "torre.escolher", "opcao": "reviver", "pokemonId": 2}]
+
+
+def test_boss_heals_when_the_marked_slot_is_below_the_percentage_and_revive_has_nobody():
+    tr, conn, _ = boss_primed(boss_conn(40, 100, 100), heal={"slots": [1], "pct": 50})
+    clear(tr, 10, opcoes=OFFER)
+    asyncio.run(tr.answer_choices(delay=False))
+    assert conn.sent == [{"t": "torre.escolher", "opcao": "cura"}]
+
+
+def test_boss_aoe_goes_one_pokemon_at_a_time_up_to_the_limit_then_heals():
+    tr, conn, _ = boss_primed(boss_conn(100, 100, 100), order=["aoe", "curar", "reviver"],
+                              aoe={"slots": [1, 2, 3], "order": [3, 1, 2, 4, 5], "limit": 2})
+    for andar in (10, 20, 30):
+        clear(tr, andar, opcoes=OFFER)
+        asyncio.run(tr.answer_choices(delay=False))
+    assert conn.sent == [{"t": "torre.escolher", "opcao": "aoe3x3", "pokemonId": 3},
+                         {"t": "torre.escolher", "opcao": "aoe3x3", "pokemonId": 1},
+                         {"t": "torre.escolher", "opcao": "cura"}]
+
+
+def test_boss_target_without_a_known_format_falls_back_to_healing_and_says_so():
+    tr, conn, _ = make(boss_conn(100, 100, 100))
+    tr._remember(["aoe3x3"])
+    tr.configure(tower=True, **boss_cfg(order=["aoe", "curar", "reviver"], aoe={"slots": [1], "order": [1, 2, 3, 4, 5], "limit": 5}))
+    clear(tr, 10, opcoes=OFFER)
+    asyncio.run(tr.answer_choices(delay=False))
+    assert conn.sent == [{"t": "torre.escolher", "opcao": "cura"}]
+    assert any("ainda não sei mandar o alvo" in e["text"] for e in tr.events)
+
+
+def test_boss_game_refusal_tries_the_next_priority_then_heals():
+    tr, conn, clock = boss_primed(boss_conn(100, 100, 100), order=["aoe", "curar", "reviver"],
+                                  aoe={"slots": [1, 2], "order": [1, 2, 3, 4, 5], "limit": 5})
+    clear(tr, 10, opcoes=OFFER)
+    asyncio.run(tr.answer_choices(delay=False))
+    tr.handle_frame({"t": "erro", "chave": "torre.escolher.invalida"})          # o 1 já tinha o buff
+    asyncio.run(tr.answer_choices(delay=False))
+    tr.handle_frame({"t": "erro", "chave": "torre.escolher.invalida"})
+    asyncio.run(tr.answer_choices(delay=False))
+    assert [(m["opcao"], m.get("pokemonId")) for m in conn.sent] == [("aoe3x3", 1), ("aoe3x3", 2), ("cura", None)]
+
+
+def test_boss_modal_that_never_moves_falls_back_to_healing_after_the_time_limit():
+    tr, conn, clock = boss_primed(boss_conn(100, 100, 100), order=["aoe", "curar", "reviver"],
+                                  aoe={"slots": [1], "order": [1, 2, 3, 4, 5], "limit": 5})
+    conn.tower_busy = True
+    clear(tr, 10, opcoes=OFFER)
+    asyncio.run(tr.answer_choices(delay=False))
+    asyncio.run(tr._boss_timeout())
+    assert len(conn.sent) == 1                                                  # ainda dentro do tempo
+    clock["t"] += 10
+    asyncio.run(tr._boss_timeout())
+    assert conn.sent[-1] == {"t": "torre.escolher", "opcao": "cura"}
+
+
+def test_boss_no_fallback_when_the_battle_went_on_after_the_choice():
+    tr, conn, clock = boss_primed(boss_conn(100, 100, 100), order=["aoe", "curar", "reviver"],
+                                  aoe={"slots": [1], "order": [1, 2, 3, 4, 5], "limit": 5})
+    conn.tower_busy = True
+    clear(tr, 10, opcoes=OFFER)
+    asyncio.run(tr.answer_choices(delay=False))
+    clock["t"] += 3
+    tr.handle_frame({"t": "batalha", "ev": [{"k": "ataque"}]})                  # a Torre andou: a escolha valeu
+    clock["t"] += 20
+    asyncio.run(tr._boss_timeout())
+    assert len(conn.sent) == 1
+
+
+def test_boss_off_keeps_the_old_checklist_rule():
+    tr, conn, _ = make(boss_conn(0, 100, 100), tower=True)
+    clear(tr, 10)
+    asyncio.run(tr.answer_choices(delay=False))
+    assert sent_choices(conn) == ["cura"]
+
+
+def test_boss_config_is_validated_and_saved_with_the_rest():
+    tr, *_ = make(boss_conn(), tower=True)
+    with pytest.raises(ValueError, match="1% a 100%"):
+        tr.configure(boss={**boss_cfg()["boss"], "heal": {"slots": [1], "pct": 500}})
+    tr.configure(**boss_cfg(heal={"slots": [2], "pct": 40}))
+    assert tr.config()["boss"]["on"] and tr.config()["boss"]["heal"] == {"slots": [2], "pct": 40}
+
+
+def test_tower_waits_while_the_prey_is_active_only_when_that_rule_is_checked():
+    from hunt_control import HuntControl
+
+    tr, conn, clock = make(tower=True, hour=18, jitter=0)
+    store = tr.store
+    conn.control = HuntControl(conn, store)
+    conn.control.set_prey({"on": True, "card": 0, "pk": 25, "day": "x"})
+    flags = {"noTower": False}
+    conn.prey = type("P", (), {"schedule": staticmethod(lambda: flags)})()
+    tr.handle_frame(info())
+    clock["t"] = at(19)
+    run(tr)
+    assert [m for m in conn.sent if m["t"] == "torre.entrar"]            # sem a regra marcada a Torre entra por cima da Prey
+    tr2, conn2, clock2 = make(tower=True, hour=18, jitter=0)
+    conn2.control = HuntControl(conn2, tr2.store)
+    conn2.control.set_prey({"on": True, "card": 0, "pk": 25, "day": "x"})
+    conn2.prey = type("P", (), {"schedule": staticmethod(lambda: {"noTower": True})})()
+    tr2.handle_frame(info())
+    clock2["t"] = at(19)
+    run(tr2)
+    assert not [m for m in conn2.sent if m["t"] == "torre.entrar"]
+    assert any("Torre adiada" in e["text"] for e in tr2.events)

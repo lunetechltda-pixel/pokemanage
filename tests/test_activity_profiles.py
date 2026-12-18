@@ -250,3 +250,22 @@ def test_profile_refuses_a_top_catch_that_overlaps_the_tower_or_has_bad_data(act
         ap.add(act.store, "Ruim", form(topCatch={**top, "species": ["Naoexiste"]}))
     with pytest.raises(ap.ActivityError, match="mínima"):
         ap.add(act.store, "Ruim2", form(topCatch={**top, "durMin": 90, "durMax": 30}))
+
+
+def test_boss_priority_is_part_of_the_profile_and_is_validated():
+    data = form(tower={"on": True, "boss": {"on": True, "order": ["curar", "reviver", "aoe"], "heal": {"slots": [1], "pct": 50}}})
+    clean = ap.clean(data)
+    assert clean["tower"]["boss"]["on"] and clean["tower"]["boss"]["order"] == ["curar", "reviver", "aoe"]
+    assert clean["tower"]["boss"]["heal"] == {"slots": [1], "pct": 50}
+    assert clean["tower"]["boss"]["revive"]["order"] == [1, 2, 3, 4, 5]          # completado
+    with pytest.raises(ap.ActivityError, match="1% a 100%"):
+        ap.clean(form(tower={"on": True, "boss": {"on": True, "heal": {"slots": [1], "pct": 0}}}))
+    assert ap.default_data()["tower"]["boss"]["on"] is False
+
+
+def test_a_taller_tower_run_makes_the_clash_with_top_catch_bigger():
+    """A duração estimada da Torre cresce com o andar: o mesmo horário que cabia com 10 andares choca com 50."""
+    top = {"topCatch": {"on": True, "species": ["Pidgey"], "start": "18:50", "end": "19:00", "durMin": 5, "durMax": 5}}
+    ap.clean(form(**top, tower={"on": True, "target": 10, "hour": 18, "minute": 0, "jitter": 0}))
+    with pytest.raises(ap.ActivityError, match="bate com a Torre"):
+        ap.clean(form(**top, tower={"on": True, "target": 60, "hour": 18, "minute": 0, "jitter": 0}))

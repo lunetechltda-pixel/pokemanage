@@ -2,7 +2,7 @@
  * A faixa de aviso do cartão. Ela tem sempre a mesma altura e mostra o que mais importa agora:
  * pausa por desistência, Prey ativa, Pokémon Foco caído, conta no Centro, perfil "Nenhum" ou a hunt normal.
  */
-import { Castle, Crosshair, Fish, PauseCircle, Shield, TriangleAlert } from "lucide-react";
+import { Castle, Crosshair, Fish, PauseCircle, Shield, Star, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { Fit } from "@/components/Fit";
 import { bonusText, preyApi } from "@/lib/prey";
@@ -21,15 +21,28 @@ const TONE = {
   plain: "border-line bg-tile text-mute",
   warn: "border-poke-yellow/60 bg-poke-yellow/10 text-poke-yellow",
   danger: "border-poke-red/70 bg-poke-red/10 text-poke-red",
-  prey: "border-poke-gold bg-poke-gold text-void",
+  prey: "border-[#e8883a] bg-[#e8883a] text-void",
   tower: "border-teal-mid bg-teal-deep text-fg",
   topcatch: "border-poke-gold/70 bg-poke-gold/15 text-poke-gold",
 };
 
+/** As estrelas da Prey como ícones repetidos (nunca "4⭐" nem número solto). */
+export function Stars({ n, className = "size-3.5" }: { n: number | null | undefined; className?: string }) {
+  const count = Math.max(0, Math.min(5, Math.round(n ?? 0)));
+  if (!count) return null;
+  return (
+    <span className="inline-flex items-center align-middle" role="img" aria-label={`${count} ${count === 1 ? "estrela" : "estrelas"}`}>
+      {Array.from({ length: count }, (_, i) => (
+        <Star key={i} className={`${className} fill-current`} aria-hidden />
+      ))}
+    </span>
+  );
+}
+
 /** Há algo a avisar além da hunt normal (pausa, Prey, Foco caído, perfil Nenhum, Centro)? Sem isso a hunt só aparece embaixo. */
 export function huntStateIsSpecial(acc: AccountSnapshot): boolean {
   const focus = acc.focus;
-  return !!(acc.tower?.busy || acc.topCatch || acc.huntPauseUntil || acc.prey || (focus && (focus.state !== "idle" || (focus.inTeam && focus.hp <= 0))) || acc.huntOff || (acc.inCenter && acc.status === "online"));
+  return !!(acc.tower?.busy || acc.topCatch?.active || acc.topCatch?.conflict || acc.huntPauseUntil || acc.prey || (focus && (focus.state !== "idle" || (focus.inTeam && focus.hp <= 0))) || acc.huntOff || (acc.inCenter && acc.status === "online"));
 }
 
 export function HuntState({ acc, huntName, inline = false }: { acc: AccountSnapshot; huntName: string; inline?: boolean }) {
@@ -63,7 +76,12 @@ export function HuntState({ acc, huntName, inline = false }: { acc: AccountSnaps
     // Dentro da Torre nada mais mexe na conta: sem Prey, sem trocar de hunt. Ícone grande para ninguém ignorar.
     tone = "tower";
     icon = <Castle className="size-6 shrink-0 text-poke-gold" strokeWidth={2.2} aria-hidden />;
-    title = <b className="font-extrabold">Pokémon na Torre{acc.tower.floor ? ` · andar ${acc.tower.floor}` : ""}</b>;
+    title = (
+      <>
+        <b className="font-extrabold">Pokémon na Torre</b>
+        {acc.tower.floor ? <span className="tnum"> · andar {acc.tower.floor}/{acc.tower.target}</span> : null}
+      </>
+    );
     detail = "Prey e troca de hunt travadas até a Torre acabar.";
   } else if (acc.huntPauseUntil) {
     tone = "warn";
@@ -75,14 +93,22 @@ export function HuntState({ acc, huntName, inline = false }: { acc: AccountSnaps
   } else if (acc.prey) {
     tone = "prey";
     icon = <Crosshair className="size-5 shrink-0" aria-hidden />;
-    title = <b className="font-extrabold">Prey</b>;
+    title = (
+      <>
+        <b className="font-extrabold">Prey</b> <Stars n={acc.prey.stars} className="size-3" />
+      </>
+    );
     detail = `Caçando ${acc.prey.name} (Prioridade) · ${bonusText(acc.prey.bonus, acc.prey.value)}`;
     action = button("Voltar ao normal", () => preyApi.stop(acc.id), "Não consegui sair da Prey.");
   } else if (acc.topCatch?.active) {
     const t = acc.topCatch;
     tone = "topcatch";
     icon = <Fish className="size-5 shrink-0" aria-hidden />;
-    title = <><b className="font-extrabold">Top Catch</b> <span className="tnum">{t.got}/{t.caps}</span></>;
+    title = (
+      <>
+        <b className="font-extrabold">Top Catch</b> <span className="tnum">{t.week ? `${t.week.done}/${t.week.total}` : `${t.got}/${t.caps}`}</span>
+      </>
+    );
     detail = `Caçando ${t.species ?? "a espécie da vez"} (Prioridade) · ${t.got}/${t.caps} capturas${t.leftMin != null ? ` · restam ${t.leftMin} min` : ""}`;
   } else if (acc.topCatch?.conflict) {
     tone = "warn";

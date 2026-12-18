@@ -2,6 +2,7 @@
 import { Castle, Crosshair, Dices, Lock, RefreshCw, Shield, Sparkles, Star, Swords, Target } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { AccountBar, AccountPanel } from "@/components/AccountBar";
+import { PreySchedule } from "@/components/PreySchedule";
 import { PokemonSprite } from "@/components/Sprites";
 import { Notice, errorText } from "@/components/form";
 import { ConfirmDialog } from "@/components/ui";
@@ -318,6 +319,7 @@ export function PreyView() {
           ))}
         </fieldset>
       )}
+      {data && <PreySchedule acc={acc} data={data} inTower={inTower} onData={(d) => setState({ acc, data: d })} />}
       <ConfirmDialog open={!!ask} title={ask?.title ?? ""} message={ask?.message ?? ""} confirmLabel={ask?.label} danger={false} onCancel={() => setAsk(null)} onConfirm={() => ask?.run()} />
       </AccountPanel>
     </div>

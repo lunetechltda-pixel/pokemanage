@@ -552,7 +552,7 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
         ) : (
           <div className="min-w-0 flex-1">
             <Strip>
-              <TowerLine accId={acc.id} tower={acc.tower} huntMode={acc.huntMode} huntStatus={acc.huntStatus} />
+              <TowerLine accId={acc.id} tower={acc.tower} topCatch={acc.topCatch} huntMode={acc.huntMode} huntStatus={acc.huntStatus} />
               <RouteLine route={acc.route} />
               {acc.supplyAlert && <Pill warn title={acc.supplyAlert} icon={<TriangleAlert className="size-3.5" aria-hidden />}>{acc.supplyAlert}</Pill>}
               {acc.huntPending && <Pill>na fila: <span className="text-poke-gold">{acc.huntPending.name}</span></Pill>}

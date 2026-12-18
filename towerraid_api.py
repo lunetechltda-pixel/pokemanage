@@ -25,6 +25,7 @@ class TowerRaidIn(BaseModel):
     choices: dict[str, list[str]] | None = None
     smart: bool = False
     targets: dict[str, int] | None = None
+    boss: dict | None = None
 
 
 def register_towerraid_routes(app: FastAPI, manager: "AccountManager", auth: "Auth") -> None:
@@ -53,6 +54,15 @@ def register_towerraid_routes(app: FastAPI, manager: "AccountManager", auth: "Au
         except ValueError as e:
             return JSONResponse({"error": str(e)}, status_code=400)
         return {"ok": True, **tr.card()}
+
+    @app.get("/api/top-catch/species")
+    async def top_catch_species(request: Request, tok: str | None = Query(None, alias="token")):
+        """As espécies capturáveis nas hunts das contas online, para marcar no Top Catch sem digitar nomes."""
+        if (r := auth.guard(request, tok)):
+            return r
+        from top_catch import capturable
+
+        return {"species": capturable(manager.connections())}
 
     @app.get("/api/accounts/{acc_id}/top-catch")
     async def get_top_catch(acc_id: int, request: Request, tok: str | None = Query(None, alias="token")):

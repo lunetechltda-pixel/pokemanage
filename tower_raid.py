@@ -16,6 +16,9 @@ fraqueza contra os inimigos (e, entre eles, o de maior vantagem; ver tower_match
 líder anterior quando a Torre acaba. Só age quando o jogo informa os tipos dos inimigos no próprio evento do andar.
 Vantagens do chefe que pedem um Pokémon (reviver, AoE 3×3): o alvo é escolhido por conta (`towerextra:{n}`) e só vai
 ao jogo no formato que a própria janela do jogo já mostrou ao app (`learn_frame`); nada é inventado.
+No andar de chefe, com "prioridade do chefe" ligada (`boss`, ver tower_boss.py), três blocos (reviver, curar, AoE 3×3) são
+avaliados na ordem escolhida, por slot da equipe; se nada servir, ou o jogo recusar, ou o tempo do modal estiver
+acabando, a conta cai sempre em "curar a equipe".
 Com a Torre em andamento a conta fica "ocupada": a fila de hunt e a proteção anti-wipe esperam, para ninguém tirar
 a conta da Torre.
 
@@ -33,6 +36,7 @@ import time
 from collections import deque
 from typing import TYPE_CHECKING, Callable
 
+import tower_boss
 from market_buy import buy_cheapest
 from tasks import dropped
 
@@ -64,6 +68,14 @@ LATE_GRACE_S = 3600         # a não ser que o próprio horário escolhido caia 
 SHORTAGE = ("skip", "max", "buy")
 BUY_RETRY_S = 300           # entre duas tentativas de compra
 ARRIVAL_WAIT_S = 900        # tempo que o token comprado pode levar para aparecer no inventário
+BOSS_FALLBACK_S = 9.0       # no chefe, sem a batalha andar depois da escolha, volta para "curar a equipe"
+BOSS_ERROR_S = 6.0          # uma recusa do jogo até esse tempo depois do envio vale para a escolha enviada
+TOWER_MIN_PER_FLOOR = 1.5   # estimativa de quanto a Torre segura a conta por andar (usada nos choques de horário)
+
+
+def tower_minutes(target: int) -> int:
+    """Quanto tempo, em minutos, uma subida até `target` costuma levar (estimativa)."""
+    return max(10, round(int(target) * TOWER_MIN_PER_FLOOR))
 
 
 def tower_cost(target: int) -> int:
@@ -104,6 +116,11 @@ class TowerRaid:
         self._lead_before: int | None = None
         self._lead_try = float("-inf")
         self._blind_warned = False
+        self._buffed: set[int] = set()                       # Pokémon que já levaram o AoE 3×3 nesta subida
+        self._refused: set[tuple[str, int | None]] = set()   # (opção, Pokémon) que o jogo recusou nesta subida
+        self._sent: dict | None = None                       # a última escolha do chefe, até a batalha andar
+        self._last_battle = float("-inf")
+        self._no_frame_warned: set[str] = set()
 
     # ------------------------------------------------------------ config
     @property
@@ -125,7 +142,14 @@ class TowerRaid:
                 "onShortage": raw.get("onShortage") if raw.get("onShortage") in SHORTAGE else "skip",
                 "maxTokenPrice": price if _int_in(price, 0, 10**12) else 0,
                 "choices": self._clean_choices(raw.get("choices")), "smart": bool(raw.get("smart")),
-                "targets": self.targets()}
+                "targets": self.targets(), "boss": self._boss(raw.get("boss"))}
+
+    @staticmethod
+    def _boss(raw) -> dict:
+        try:
+            return tower_boss.clean(raw)
+        except ValueError:
+            return tower_boss.clean({})             # gravado errado: volta ao padrão (curar a equipe)
 
     # ------------------------------------------------------------ alvos por conta (reviver / AoE)
     @property
@@ -243,6 +267,7 @@ class TowerRaid:
         if not isinstance(targets, dict) or any(k not in valid or not _int_in(v, 1, 10**12) for k, v in targets.items()):
             raise ValueError("Alvo da Torre inválido: use uma opção da lista e o id de um Pokémon da conta.")
         cfg["smart"] = bool(cfg.get("smart"))
+        cfg["boss"] = tower_boss.clean(cfg.get("boss"))
         self.store.set_setting(self._extra_key, json.dumps({"targets": targets}))
         self.store.set_setting(self._key, json.dumps(cfg))
         self._log("Configuração salva.")
@@ -293,24 +318,32 @@ class TowerRaid:
             if self.conn.tower_busy and not self.info.get("ativa") and self.clock() - self._entered_at >= 30:
                 self.conn.tower_busy = False
                 self._floor = None
+                self._new_run()
                 self._log("A Torre terminou: a conta voltou ao normal.")
             elif self.info.get("ativa") and not self.conn.tower_busy:
                 self.conn.tower_busy, self._entered_at = True, self.clock()    # entrou pela janela do jogo (ou antes de abrir o app)
+                self._new_run()
+        elif t == "erro" and str(msg.get("chave") or "").startswith("torre") and self._sent is not None:
+            self._boss_refused()
         elif t == "batalha":
+            self._last_battle = self.clock()
             for ev in msg.get("ev") or []:
                 if not isinstance(ev, dict):
                     continue
                 if ev.get("k") in ENEMY_FLOOR_KINDS:
                     self._read_floor(ev)
+                    if ev.get("k") != "torreLimpo":
+                        self._sent = None                          # o andar seguinte começou: a escolha anterior foi aceita
                 if ev.get("k") == "torreEntrou":
                     if not self.conn.tower_busy:
                         self._entered_at = self.clock()
+                        self._new_run()
                     self.conn.tower_busy = True
                 elif ev.get("k") == "torreLimpo" and isinstance(ev.get("escolha"), dict) and not ev.get("ultimo"):
                     offered = self.offered(ev["escolha"])
                     self._remember(offered)                      # só aprende; nunca envia nada por isso
                     if self.config()["tower"]:                   # Torre desligada: a escolha é da pessoa, não do bot
-                        self._pending.append({"andar": int(ev.get("andar") or 0), "offered": offered})
+                        self._pending.append({"andar": int(ev.get("andar") or 0), "offered": offered, "sent": self.clock()})
 
     # ------------------------------------------------------------ andar: inimigos e tipos
     @staticmethod
@@ -346,7 +379,8 @@ class TowerRaid:
         from anti_wipe import team_of
 
         return [{"id": p.get("id"), "name": p.get("nome"), "level": p.get("level") or 0, "hp": p.get("hp") or 0,
-                 "types": p.get("tipos") or []} for p in team_of(self.conn.estado)]
+                 "maxHp": p.get("maxHp") or 0, "slot": n, "speciesId": p.get("speciesId"),
+                 "types": p.get("tipos") or []} for n, p in enumerate(team_of(self.conn.estado), start=1)]
 
     async def adjust_lead(self) -> None:
         """Põe em campo o melhor Pokémon da equipe contra o andar lido; devolve o líder de antes quando a Torre acaba."""
@@ -418,6 +452,9 @@ class TowerRaid:
             return
         while self._pending:
             p = self._pending.pop(0)
+            if p["andar"] % 10 == 0 and self.config()["boss"]["on"]:
+                await self._answer_boss(p, delay)
+                continue
             opt = self.pick(p["andar"], p.get("offered") or [])
             if opt is None:
                 kind = "chefe" if p["andar"] % 10 == 0 else "comum"
@@ -437,6 +474,76 @@ class TowerRaid:
             await self._send(frame)
             self._log(f"Andar {p['andar']} limpo: escolhi {opt}" + (f" (Pokémon {self.targets()[opt]})" if len(frame) > 2 else "") + ".")
 
+    # ------------------------------------------------------------ chefe: prioridade por slot
+    def _new_run(self) -> None:
+        self._buffed.clear()
+        self._refused.clear()
+        self._sent = None
+        self._no_frame_warned.clear()
+
+    def _boss_options(self, offered: list[str]) -> dict[str, str]:
+        """Do que o jogo oferece (ou do que o app já conhece), o id de cada bloco: {"curar": "cura", ...}."""
+        sendable = [o["id"] for o in self.options()]
+        found: dict[str, str] = {}
+        for opt in (offered or sendable):
+            kind = tower_boss.kind_of(opt)
+            if kind and kind not in found and opt in sendable:
+                found[kind] = opt
+        return found
+
+    async def _answer_boss(self, p: dict, delay: bool) -> None:
+        from anti_wipe import team_of
+
+        offered = p.get("offered") or []
+        options = self._boss_options(offered)
+        attempts = tower_boss.plan(self.config()["boss"], team_of(self.conn.estado), options, self._buffed, self._refused)
+        for a in attempts:
+            opt, pid = a["option"], a["pokemon"]
+            frame = {"t": "torre.escolher", "opcao": opt}
+            if pid is not None:
+                field = self.frames().get(opt)
+                if field is None:
+                    if opt not in self._no_frame_warned:
+                        self._no_frame_warned.add(opt)
+                        self._log(f"Andar {p['andar']}: ainda não sei mandar o alvo de {opt}: escolha uma vez pela janela do jogo e eu aprendo o formato; "
+                                  "passei para a próxima prioridade.")
+                    continue
+                frame[field] = pid
+            if delay:
+                await asyncio.sleep(self.rng.uniform(1.0, 3.0))
+            await self._send(frame)
+            if tower_boss.kind_of(opt) == "aoe" and pid is not None:
+                self._buffed.add(pid)
+            self._sent = {"andar": p["andar"], "option": opt, "pokemon": pid, "at": self.clock(), "offered": offered, "fallback": a["block"] == "curar"}
+            self._log(f"Andar {p['andar']} (chefe): {a['why']} → {opt}" + (f" no Pokémon {pid}" if pid is not None else "") + ".")
+            return
+        self._log(f"Andar {p['andar']} (chefe): nenhuma prioridade serviu e o jogo não ofereceu curar a equipe; deixei o jogo escolher.")
+
+    def _boss_refused(self) -> None:
+        """O jogo recusou a escolha enviada (ex.: Pokémon que já tem o buff): tenta a próxima prioridade."""
+        sent, self._sent = self._sent, None
+        if sent is None or self.clock() - sent["at"] > BOSS_ERROR_S or sent.get("fallback"):
+            return
+        self._refused.add((sent["option"], sent["pokemon"]))
+        if sent["pokemon"] is not None:
+            self._buffed.discard(sent["pokemon"])
+        self._log(f"O jogo recusou {sent['option']}: tento a próxima prioridade.")
+        self._pending.insert(0, {"andar": sent["andar"], "offered": sent["offered"], "sent": self.clock()})
+
+    async def _boss_timeout(self) -> None:
+        """Sem a batalha andar depois da escolha, manda "curar a equipe": o modal nunca prende a Torre."""
+        sent = self._sent
+        if sent is None or sent.get("fallback") or not self.conn.tower_busy or not self.conn.can_send:
+            return
+        now = self.clock()
+        if now - sent["at"] < BOSS_FALLBACK_S or self._last_battle > sent["at"]:
+            return
+        heal = self._boss_options(sent["offered"]).get("curar")
+        self._sent = None
+        if heal:
+            await self._send({"t": "torre.escolher", "opcao": heal})
+            self._log(f"Andar {sent['andar']} (chefe): o jogo não andou depois de {sent['option']}; mandei curar a equipe.")
+
     async def run_once(self) -> None:
         cfg = self.config()
         if not self.conn.can_send:
@@ -444,6 +551,7 @@ class TowerRaid:
         now = self.clock()
         if self.conn.tower_busy and now - self._entered_at > BUSY_MAX_S:
             self.conn.tower_busy = False
+            self._new_run()
             self._log("Travas de segurança: a Torre passou de 2 h, soltei a conta.")
         if cfg["raid"]:
             await self._raid_step()
@@ -475,6 +583,11 @@ class TowerRaid:
         i = self.info
         if not i or not i.get("ligada") or i.get("usadaHoje") or i.get("ativa") or self.conn.tower_busy:
             return
+        prey = getattr(self.conn, "prey", None)
+        if control is not None and control.prey_on and prey is not None and prey.schedule()["noTower"]:
+            self._log_once(time.strftime("%Y-%m-%d", time.localtime(tower_day_start(now))),
+                           "Torre adiada: a Prey está ativa e a regra “Não fazer Torre enquanto a Prey estiver ativa” está marcada.")
+            return
         start = tower_day_start(now)
         day = time.strftime("%Y-%m-%d", time.localtime(start))
         if day == self._entered_day:
@@ -498,6 +611,7 @@ class TowerRaid:
             self._log(f"Faltam {missing} Boss Token para o andar {cfg['target']}: vou até o andar {target}.")
         await self._send({"t": "torre.entrar", "alvo": target})
         self._entered_day, self._entered_at = day, now
+        self._new_run()
         self.conn.tower_busy = True
         self._log(f"Entrando na Torre até o andar {target} (custo {tower_cost(target)} token).")
 
@@ -530,6 +644,7 @@ class TowerRaid:
         while True:
             try:
                 await self.answer_choices()
+                await self._boss_timeout()
                 await self.adjust_lead()
                 if time.monotonic() - last >= CHECK_S:
                     last = time.monotonic()

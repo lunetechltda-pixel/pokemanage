@@ -37,6 +37,35 @@ function GemTag({ v }: { v: number }) {
   );
 }
 
+/** O Pokémon principal (o que lidera a equipe) de cada conta, num quadrado grande no topo da aba. */
+function MainPokemon({ rows, nick, showNick, onOpen }: { rows: PokemonRow[]; nick: (id: string) => string; showNick: boolean; onOpen: (p: PokemonRow) => void }) {
+  const mains = rows.filter((p) => p.active);
+  if (!mains.length) return null;
+  return (
+    <section aria-label="Pokémon principal" className="mb-3 flex flex-wrap gap-3">
+      {mains.map((p) => (
+        <button
+          key={`${p.account}-${p.id}`}
+          type="button"
+          onClick={() => onOpen(p)}
+          aria-label={`Pokémon principal${showNick ? ` de ${nick(p.account)}` : ""}: ${p.name}. Abrir a ficha.`}
+          className="tile-gold tile flex size-52 shrink-0 flex-col items-center justify-between gap-1 p-3 text-center transition-transform hover:scale-[1.02] focus-visible:ring-2 focus-visible:ring-fg"
+        >
+          <span className="w-full truncate text-xs font-semibold text-mute">{showNick ? `${nick(p.account)} · principal` : "Pokémon principal"}</span>
+          <PokemonSprite looktype={p.looktype} species={p.speciesId} size={104} />
+          <span className="w-full min-w-0">
+            <span className="flex items-center justify-center gap-1.5 font-bold">
+              <span className="truncate">{p.name}</span>
+              {p.shiny && <ShinyMark />}
+            </span>
+            <span className="tnum block text-xs text-mute">Nível {fmtInt(p.level)}{p.power ? ` · poder ${fmtInt(p.power)}` : ""}</span>
+          </span>
+        </button>
+      ))}
+    </section>
+  );
+}
+
 export function PokemonsView({ account, valuation }: { account: string; valuation?: Valuation | null }) {
   const [refreshNonce, setRefreshNonce] = useState(0);
   const { rows, error } = usePokemons(account, refreshNonce);
@@ -96,6 +125,7 @@ export function PokemonsView({ account, valuation }: { account: string; valuatio
 
   return (
     <div className="card p-2.5 sm:p-4">
+      {rows && <MainPokemon rows={rows} nick={nick} showNick={account === "all"} onOpen={(p) => openSheet({ kind: "own", account: accountNumber(p.account), id: p.id })} />}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <input className="field w-full sm:w-64" placeholder="Buscar Pokémon" value={query} onChange={(e) => setQuery(e.target.value)} />
         <div className="-mx-0.5 flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto px-0.5 pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">

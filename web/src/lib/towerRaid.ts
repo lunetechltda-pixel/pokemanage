@@ -29,7 +29,7 @@ export interface TowerRaidData extends TowerRaidCfg {
   busy: boolean;
   log: { ts: number; text: string }[];
   /** Pokémon da equipe da conta, para escolher o alvo de "Reviver" e de "AoE 3×3". */
-  team?: { id: number; name: string; level: number; hp: number; types: string[] }[];
+  team?: { id: number; name: string; level: number; hp: number; maxHp?: number; slot?: number; speciesId?: number | null; types: string[] }[];
   /** Alvo escolhido por opção (id do Pokémon) e as opções para as quais o app já viu o formato na janela do jogo. */
   targets?: Record<string, number>;
   frames?: Record<string, string>;

@@ -117,6 +117,7 @@ def pokemon_rows(c: "AccountConnection") -> list[dict]:
             "shiny": bool(p.get("shiny")), "quality": p.get("quality"), "power": p.get("poder"),
             "grade": p.get("nota"), "slot": p.get("slot"), "ivTotal": sum(v for v in ivs.values() if isinstance(v, (int, float))),
             "caughtAt": p.get("caughtAt"), "looktype": look_of(p), "potency": p.get("potencia"),
+            "active": p.get("id") is not None and p.get("id") == c.estado.get("activeId"),
         })
     return rows
 

@@ -32,7 +32,8 @@ from typing import TYPE_CHECKING, Callable
 
 import config
 from game_data import POKEMON_NAMES
-from pokedex_hunt import wild_species
+from pokedex_hunt import VARIANT_ID, wild_species
+from tower_raid import tower_minutes
 
 if TYPE_CHECKING:
     from connection import AccountConnection
@@ -42,8 +43,7 @@ log = logging.getLogger("top_catch")
 
 DEFAULTS = {"on": False, "species": [], "start": "10:00", "end": "12:00", "durMin": 30, "durMax": 90,
             "capMin": 5, "capMax": 10, "maxDeaths": 3}
-TOWER_EST_MIN = 60              # quanto a Torre costuma segurar a conta (para checar choque de horário)
-MAX_SPECIES = 40
+MAX_SPECIES = 400
 MAX_DEATHS = 20
 LATE_S = 3600                   # com o app fechado na hora, ainda começa até 1 h depois da janela
 ASK_AGAIN_S = 15.0
@@ -121,9 +121,10 @@ def top_interval(cfg: dict) -> tuple[int, int]:
 
 
 def tower_interval(tower: dict) -> tuple[int, int]:
-    """Minutos do dia em que a Torre da conta pode estar rodando (horário + atraso aleatório + a duração estimada)."""
+    """Minutos do dia em que a Torre da conta pode estar rodando (horário + atraso aleatório + a duração estimada,
+    que cresce com o andar-alvo)."""
     start = int(tower.get("hour", 18)) * 60 + int(tower.get("minute", 0))
-    return start, start + int(tower.get("jitter", 0)) + TOWER_EST_MIN
+    return start, start + int(tower.get("jitter", 0)) + tower_minutes(int(tower.get("target", 10)))
 
 
 def overlaps(a: tuple[int, int], b: tuple[int, int]) -> bool:
@@ -140,6 +141,18 @@ def conflict(cfg: dict, tower: dict) -> str | None:
         return None
     return (f"Top Catch ({cfg['start']} às {cfg['end']}, até {cfg['durMax']} min) bate com a Torre "
             f"({hhmm(t[0])} a {hhmm(t[1])}). Mude um dos dois horários.")
+
+
+def capturable(conns: list) -> list[dict]:
+    """As espécies que dá para capturar nas hunts liberadas das contas online (a união delas), da mais acessível à mais
+    forte: {"id", "name", "level"}. Sem nenhuma conta com hunts carregadas, a Pokédex inteira (sem variantes)."""
+    seen: dict[int, dict] = {}
+    for c in conns:
+        for s in wild_species(getattr(c, "hunts", None) or [], int(c.estado.get("level") or 0)):
+            seen.setdefault(s["pokeId"], {"id": s["pokeId"], "name": s["name"], "level": s["level"]})
+    if not seen:
+        seen = {i: {"id": i, "name": n, "level": 0} for i, n in POKEMON_NAMES.items() if i < VARIANT_ID}
+    return sorted(seen.values(), key=lambda s: (s["level"], s["id"]))
 
 
 def week_key(now: float) -> str:
@@ -244,7 +257,29 @@ class TopCatch:
         """Durante a run a bola vai em tudo: cada espécie nova rende um ponto."""
         return self._running
 
+    def _caught_week(self, state: dict, now: float) -> list[str]:
+        """As espécies capturadas na semana do placar (zera no domingo 00h)."""
+        week = week_key(now)
+        if state.get("week") != week:
+            state.clear()
+            state.update({"week": week, "idx": 0, "plan": None, "caught": []})
+        return state.setdefault("caught", [])
+
+    def progress(self) -> dict:
+        """O placar da semana: quantas espécies da lista já foram capturadas (de qualquer jeito que o app viu)."""
+        species = self.config()["species"]
+        state = self._state()
+        got = state.get("caught") if state.get("week") == week_key(self.clock()) else []
+        mine = {n.casefold() for n in got or []}
+        return {"done": sum(1 for s in species if s.casefold() in mine), "total": len(species)}
+
     def on_caught(self, name: str | None) -> None:
+        if name:
+            state = self._state()
+            caught = self._caught_week(state, self.clock())
+            if name.casefold() not in {n.casefold() for n in caught}:
+                caught.append(name)
+                self._save(state)
         if not self._running:
             return
         state = self._state()
@@ -268,7 +303,7 @@ class TopCatch:
         boss = getattr(c, "boss", None)
         if not c.can_send:
             return "conta offline"
-        if control is not None and control.prey_on:
+        if control is not None and control.prey_on and not getattr(control, "topcatch_over_prey", False):
             return "a Prey tem prioridade"
         if control is not None and control.paused:
             return "pausa manual"
@@ -400,10 +435,8 @@ class TopCatch:
             return None
         plan = self._state().get("plan") or {}
         running = self._running and plan.get("status") == "running"
-        if not running and not text:
-            return None
         return {"active": running, "species": self._target if running else None, "got": int(plan.get("got") or 0),
-                "caps": int(plan.get("caps") or 0),
+                "caps": int(plan.get("caps") or 0), "week": self.progress(),
                 "leftMin": max(0, int((float(plan.get("dur") or 0) - float(plan.get("ran") or 0)) // 60)) if running else None,
                 "conflict": text}
 
@@ -411,7 +444,8 @@ class TopCatch:
         cfg = self.config()
         state = self._state()
         plan = state.get("plan") or {}
-        return {**cfg, "conflict": self.conflict(), "running": self._running, "plan": plan, "log": list(self.events)[-15:]}
+        return {**cfg, "conflict": self.conflict(), "running": self._running, "plan": plan, "week": self.progress(),
+                "log": list(self.events)[-15:]}
 
     async def run_forever(self) -> None:
         while True:

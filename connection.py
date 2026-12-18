@@ -466,6 +466,8 @@ class AccountConnection:
             tower = getattr(self, "towerraid", None)
             if tower is not None:
                 tower.learn_frame(msg)
+        if kind == "torre.entrar" and self.control is not None and self.control.prey_on:
+            log.info("[%s] Você entrou na Torre com a Prey ativa: se quiser evitar conflito, cancele a Prey na aba Prey.", self.acc.name)
         if kind in ("centro.ir", "hunt.select"):     # a pessoa foi ao Centro (ou voltou a caçar) pela janela
             self.center_hold = kind == "centro.ir"
             if kind == "centro.ir":

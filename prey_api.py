@@ -24,6 +24,20 @@ class ChooseIn(BaseModel):
     pk: int = Field(ge=1)
 
 
+class WindowIn(BaseModel):
+    start: int = Field(alias="from")
+    to: int
+
+    model_config = {"populate_by_name": True}
+
+
+class ScheduleIn(BaseModel):
+    windows: list[WindowIn] = Field(default_factory=list, max_length=6)
+    noTopCatch: bool = True
+    noTower: bool = False
+    card: int | None = Field(default=None, ge=0, le=1)
+
+
 class HuntPreyIn(BaseModel):
     card: int = Field(ge=0, le=1)
     back: bool = True
@@ -70,6 +84,24 @@ def register_prey_routes(app: FastAPI, manager: "AccountManager", auth: "Auth") 
         async def start(p):
             p.start(body.card, back=body.back)
         return await act(acc_id, request, tok, start)
+
+    @app.put("/api/accounts/{acc_id}/prey/schedule")
+    async def schedule(acc_id: int, body: ScheduleIn, request: Request, tok: str | None = Query(None, alias="token")):
+        async def save(p):
+            p.configure_schedule([{"from": w.start, "to": w.to} for w in body.windows], body.noTopCatch, body.noTower, body.card)
+        return await act(acc_id, request, tok, save, changes=False)
+
+    @app.post("/api/accounts/{acc_id}/prey/launch")
+    async def launch(acc_id: int, request: Request, tok: str | None = Query(None, alias="token")):
+        async def go(p):
+            p.launch()
+        return await act(acc_id, request, tok, go, changes=False)
+
+    @app.delete("/api/accounts/{acc_id}/prey/launch")
+    async def cancel(acc_id: int, request: Request, tok: str | None = Query(None, alias="token")):
+        async def end(p):
+            p.cancel()
+        return await act(acc_id, request, tok, end, changes=False)
 
     @app.delete("/api/accounts/{acc_id}/prey/hunt")
     async def stop(acc_id: int, request: Request, tok: str | None = Query(None, alias="token")):

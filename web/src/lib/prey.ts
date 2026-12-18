@@ -23,7 +23,28 @@ export interface PreyCard {
   rollCost: Record<"pokemon" | "bonus" | "estrelas", number>;
   hunt: PreyHunt | null;
 }
+/** Um horário da Prey, em minutos desde o reset das 18:00 (0 a 1440). */
+export interface PreyWindow {
+  from: number;
+  to: number;
+}
+export interface PreySchedule {
+  /** "Lançada": a conta caça a Prey nos horários marcados (sem horário nenhum, o tempo todo). */
+  armed: boolean;
+  windows: PreyWindow[];
+  /** Não fazer Top Catch enquanto a Prey estiver ativa (padrão: marcado). */
+  noTopCatch: boolean;
+  /** Não fazer Torre enquanto a Prey estiver ativa. */
+  noTower: boolean;
+  card: number | null;
+  inWindow: boolean;
+  /** Minutos desde o último reset (hora do servidor). */
+  cycleMinute: number;
+  /** Hora do servidor (ms) do último reset. */
+  cycleStart: number;
+}
 export interface PreyData {
+  schedule: PreySchedule;
   /** O valor de cada bônus em 1 a 5 estrelas (vem do motor, para a tela não repetir a tabela). */
   bonusTable?: Record<PreyBonus, number[]>;
   day: string;
@@ -54,5 +75,8 @@ export const preyApi = {
   choose: (accId: string, card: number, pk: number) => call<Reply>("POST", `${base(accId)}/prey/choose`, { card, pk }),
   hunt: (accId: string, card: number, back: boolean) => call<Reply>("POST", `${base(accId)}/prey/hunt`, { card, back }),
   stop: (accId: string) => call<Reply>("DELETE", `${base(accId)}/prey/hunt`),
+  saveSchedule: (accId: string, s: Pick<PreySchedule, "windows" | "noTopCatch" | "noTower" | "card">) => call<Reply>("PUT", `${base(accId)}/prey/schedule`, s),
+  launch: (accId: string) => call<Reply>("POST", `${base(accId)}/prey/launch`),
+  cancel: (accId: string) => call<Reply>("DELETE", `${base(accId)}/prey/launch`),
   resumeHunt: (accId: string) => call<{ ok: boolean }>("POST", `${base(accId)}/hunt-pause/resume`),
 };

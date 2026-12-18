@@ -48,6 +48,7 @@ class HuntControl:
         self._pause = self._json("huntpause")
         self._prey = self._json("prey")
         self.topcatch_on = False          # uma run do Top Catch está em andamento (não é gravado: some ao reiniciar)
+        self.topcatch_over_prey = False   # regra da agenda da Prey: o Top Catch pode rodar com a Prey ativa (a Prey espera)
 
     def _key(self, name: str) -> str:
         return f"{name}:{self.conn.acc.index}"
@@ -143,7 +144,7 @@ class HuntControl:
             return CENTER_PAUSE_REASON if self._pause.get("kind") == "centro" else PAUSE_REASON
         if source == "prey":
             return None
-        if self.prey_on:
+        if self.prey_on and not (source == "topcatch" and self.topcatch_over_prey):
             return PREY_REASON
         if source == "topcatch":
             return None

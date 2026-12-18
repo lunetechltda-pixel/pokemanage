@@ -231,9 +231,32 @@ def test_a_tower_time_changed_later_shows_a_conflict_and_blocks_the_run():
 
 def test_the_badge_shows_the_run_for_the_dashboard():
     t, conn, clock = make()
-    assert t.badge() is None
+    assert t.badge()["active"] is False and t.badge()["conflict"] is None      # ligado e esperando: só o placar da semana
     t.tick()
     clock["t"] = json.loads(t.store.d["topcatch_state:1"])["plan"]["start"] + 1
     t.tick()
     b = t.badge()
     assert b["active"] and b["species"] == "Rattata" and b["caps"] >= 2 and b["leftMin"] >= 29
+
+
+def test_week_progress_counts_listed_species_caught_this_week_even_outside_a_run():
+    t, conn, clock = make(species=("Rattata", "Pidgey", "Zubat"))
+    assert t.progress() == {"done": 0, "total": 3}
+    t.on_caught("Pidgey")
+    t.on_caught("pidgey")                       # a mesma espécie não conta duas vezes
+    t.on_caught("Charizard")                    # fora da lista da semana: não conta
+    assert t.progress() == {"done": 1, "total": 3}
+    assert t.badge()["week"] == {"done": 1, "total": 3} and t.card()["week"]["done"] == 1
+    clock["t"] += 8 * 86400                     # semana nova: o placar zera
+    assert t.progress() == {"done": 0, "total": 3}
+
+
+def test_capturable_lists_the_species_of_the_unlocked_hunts_of_all_accounts_without_repeats():
+    t, conn, _ = make()
+    other = Conn(MemStore())
+    other.estado = {"level": 2}
+    other.hunts = conn.hunts
+    names = [s["name"] for s in tc.capturable([conn, other])]
+    assert names == ["Rattata", "Pidgey", "Zubat"]
+    assert tc.capturable([other])[-1]["name"] == "Pidgey"                  # o nível 2 não chega na hunt do Zubat
+    assert len(tc.capturable([])) > 100                                    # nenhuma conta com hunts: a Pokédex inteira
