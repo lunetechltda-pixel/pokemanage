@@ -99,17 +99,18 @@ export function HuntState({ acc, huntName, inline = false }: { acc: AccountSnaps
       </>
     );
     detail = `Caçando ${acc.prey.name} (Prioridade) · ${bonusText(acc.prey.bonus, acc.prey.value)}`;
-    action = button("Voltar ao normal", () => preyApi.stop(acc.id), "Não consegui sair da Prey.");
+    // o mesmo que CANCELAR na aba Prey: desarma a agenda, senão ela religa a caça em seguida
+    action = button("Voltar ao normal", () => preyApi.cancel(acc.id), "Não consegui sair da Prey.");
   } else if (acc.topCatch?.active) {
     const t = acc.topCatch;
     tone = "topcatch";
     icon = <Fish className="size-5 shrink-0" aria-hidden />;
     title = (
       <>
-        <b className="font-extrabold">Top Catch</b> <span className="tnum">{t.week ? `${t.week.done}/${t.week.total}` : `${t.got}/${t.caps}`}</span>
+        <b className="font-extrabold">Top Catch</b> <span className="tnum">{t.week ? `${t.week.done}/${t.week.total}` : t.caps ? `${t.got}/${t.caps}` : t.got}</span>
       </>
     );
-    detail = `Caçando ${t.species ?? "a espécie da vez"} (Prioridade) · ${t.got}/${t.caps} capturas${t.leftMin != null ? ` · restam ${t.leftMin} min` : ""}`;
+    detail = `Caçando ${t.species ?? "a espécie da vez"} (Prioridade) · ${t.got}${t.caps ? `/${t.caps}` : ""} capturas${t.leftMin != null ? ` · restam ${t.leftMin} min` : ""}`;
   } else if (acc.topCatch?.conflict) {
     tone = "warn";
     icon = <TriangleAlert className="size-4 shrink-0" aria-hidden />;

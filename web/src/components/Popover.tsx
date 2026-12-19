@@ -5,7 +5,7 @@ const GAP = 6;
 const EDGE = 8;
 
 /** Caixinha flutuante presa a um botão. Vai para o <body> para não brigar com o arrasto nem com os outros cartões. */
-export function Popover({ anchor, label, onClose, children }: { anchor: RefObject<HTMLElement | null>; label: string; onClose: () => void; children: ReactNode }) {
+export function Popover({ anchor, label, onClose, up = false, children }: { anchor: RefObject<HTMLElement | null>; label: string; onClose: () => void; /** Abre para cima quando couber. */ up?: boolean; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: -9999, top: 0 });
 
@@ -15,7 +15,8 @@ export function Popover({ anchor, label, onClose, children }: { anchor: RefObjec
     if (!a || !b) return;
     const left = Math.max(EDGE, Math.min(a.left, window.innerWidth - b.offsetWidth - EDGE));
     const below = a.bottom + GAP;
-    const top = below + b.offsetHeight > window.innerHeight - EDGE ? Math.max(EDGE, a.top - b.offsetHeight - GAP) : below;
+    const above = a.top - b.offsetHeight - GAP;
+    const top = (up && above >= EDGE) || below + b.offsetHeight > window.innerHeight - EDGE ? Math.max(EDGE, above) : below;
     setPos((old) => (old.left === left && old.top === top ? old : { left, top }));
   });
 

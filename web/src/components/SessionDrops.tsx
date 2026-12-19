@@ -5,7 +5,7 @@ import { AnimatedNumber } from "@/components/ui";
 import { useAccountsMap } from "@/lib/telemetry";
 import type { SessionDrop } from "@/lib/types";
 
-/** O drop num quadrado de 36px, com fundo claro o bastante para o desenho aparecer. `small`: 28px, dentro da célula do cartão. */
+/** O drop num quadrado de 36px, com fundo claro o bastante para o desenho aparecer. `small`: 28px, na barra compacta. */
 export function DropIcon({ drop, small = false }: { drop: Pick<SessionDrop, "icon">; small?: boolean }) {
   return (
     <span className={`flex shrink-0 items-center justify-center border border-[#46575a] bg-[#e6edec]/[0.1] ${small ? "size-7 rounded-md" : "size-9 rounded-lg"}`} aria-hidden>
@@ -18,18 +18,18 @@ export function DropIcon({ drop, small = false }: { drop: Pick<SessionDrop, "ico
   );
 }
 
-/** Boss Tokens e fragmentos que caíram de abate nesta sessão: dois quadrados por linha, cada um só com o ícone e o número
- *  (o nome fica na dica e no leitor de tela). Reserva duas linhas, para os cartões da mesma fila terem a mesma altura. */
+/** Boss Tokens e fragmentos que caíram de abate nesta sessão, igual no Resumo e na Sessão: ícone grande, nome pequeno
+ *  embaixo e a quantidade. Quatro por linha, com altura fixa para os cartões da mesma fila ficarem alinhados. */
 export function DropGrid({ drops }: { drops: SessionDrop[] }) {
   return (
     <section aria-label="Drops da sessão">
       <h4 className="mb-2 text-xs text-mute" title="Só conta o que caiu de abate: compra e devolução do Market ficam de fora">Drops da sessão</h4>
-      <ul className="grid grid-cols-2 gap-2.5">
+      <ul className="grid min-h-[6.25rem] grid-cols-4 gap-2">
         {drops.map((d) => (
-          <li key={d.key} title={`${d.name}: ${d.qty}`} className="flex h-10 min-w-0 items-center justify-center gap-2 rounded-xl border border-line bg-tile px-2">
-            <DropIcon drop={d} small />
-            <span className="sr-only">{d.name}: </span>
-            <b className={`tnum min-w-0 text-lg font-bold leading-none ${d.qty ? "text-poke-gold" : "text-mute"}`}>
+          <li key={d.key} title={`${d.name}: ${d.qty}`} className="flex min-w-0 flex-col items-center gap-1 rounded-xl border border-line bg-tile px-1 py-1.5 text-center">
+            <DropIcon drop={d} />
+            <span className="w-full truncate text-[10px] leading-tight text-mute">{d.name.replace("Fragmento de ", "Frag. ")}</span>
+            <b className={`tnum text-base font-bold leading-none ${d.qty ? "text-poke-gold" : "text-mute"}`}>
               <AnimatedNumber value={d.qty} />
             </b>
           </li>

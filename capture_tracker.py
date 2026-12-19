@@ -11,6 +11,8 @@ import time
 from collections import deque
 from typing import Callable
 
+from game_data import POKEMON_NAMES
+
 log = logging.getLogger("capture_tracker")
 
 MATCH_S = 15.0
@@ -18,6 +20,7 @@ PERFECT_IV = 32
 GOOD_GRADE = 4.0
 TOP_GRADE = 8.5          # a nota do selo dourado do jogo (o jogo não tem letras S/SS)
 _KEYS = ("total", "checked", "p4", "p5", "good", "top", "alert")
+MAX_LISTED = 100
 
 
 def catalog_grade(pk: dict) -> float | None:
@@ -45,6 +48,7 @@ class CaptureTracker:
         # (Pokémon, nota, IVs perfeitos) -> True se bateu nos critérios de "Captura e avisos" (o contador do cartão)
         self.on_pokemon: Callable[[dict, float | None, int], bool | None] | None = None
         self._n = dict.fromkeys(_KEYS, 0)
+        self._listed: deque[dict] = deque(maxlen=MAX_LISTED)       # os que bateram nos avisos
         self._known: set = set()
         self._caught: deque[float] = deque(maxlen=50)              # capturas sem Pokémon ainda
         self._arrived: deque[tuple[float, dict]] = deque(maxlen=50)  # Pokémon novos sem captura ainda
@@ -53,14 +57,19 @@ class CaptureTracker:
     def counts(self) -> dict:
         return dict(self._n)
 
+    def listed(self) -> list[dict]:
+        return list(reversed(self._listed))
+
     def dump(self) -> dict:
-        return dict(self._n)
+        return {**self._n, "listed": list(self._listed)}
 
     def load(self, data) -> None:
         if isinstance(data, dict):
             for key in _KEYS:
                 if type(data.get(key)) is int and data[key] >= 0:
                     self._n[key] = data[key]
+            self._listed.clear()
+            self._listed.extend(x for x in data.get("listed") or [] if isinstance(x, dict) and x.get("speciesId"))
 
     def reset(self, estado: dict) -> None:
         """Novo ponto de partida (welcome): o que já está na mochila não é captura."""
@@ -72,6 +81,7 @@ class CaptureTracker:
         self._caught.clear()
         self._arrived.clear()
         self._ungraded.clear()
+        self._listed.clear()
 
     def _expire(self) -> None:
         cut = self.clock() - MATCH_S
@@ -125,6 +135,11 @@ class CaptureTracker:
         self._n["top"] += grade >= TOP_GRADE
         if self.on_pokemon is not None:
             try:
-                self._n["alert"] += bool(self.on_pokemon(pk, grade, perfect))
+                if self.on_pokemon(pk, grade, perfect):
+                    self._n["alert"] += 1
+                    self._listed.append({"id": pk.get("id"), "speciesId": pk.get("speciesId"), "looktype": pk.get("looktype"),
+                                         "name": pk.get("name") or POKEMON_NAMES.get(pk.get("speciesId")) or "",
+                                         "grade": round(grade, 2), "shiny": bool(pk.get("shiny")),
+                                         "ts": int(time.time() * 1000)})
             except Exception:  # noqa: BLE001 - um aviso que falha nunca pode parar a contagem
                 log.exception("aviso de captura falhou")

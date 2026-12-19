@@ -18,7 +18,7 @@ export function InventoryView({ account, onAccount }: { account: string; onAccou
 
   return (
     <div>
-    <AccountBar all value={selected} onChange={onAccount} label="Ver itens e Pokémon de" />
+    <AccountBar all value={selected} onChange={onAccount} label="Ver itens e Pokémon de" className="acc-tabs-top" />
     <AccountPanel account={selected} className="space-y-2.5 sm:space-y-4">
       <Reveal index={0}>
         <ValueCard account={selected} valuation={val.data} error={val.error} />

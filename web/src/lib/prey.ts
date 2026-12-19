@@ -10,6 +10,7 @@ export interface PreyHunt {
   level: number;
   /** O treinador tem nível para entrar. */
   allowed: boolean;
+  area?: string | null;
 }
 export interface PreyCard {
   /** As regiões das espécies sorteadas, em ordem de geração (ex.: Hoenn, Sinnoh). */
@@ -19,7 +20,9 @@ export interface PreyCard {
   bonus: PreyBonus | null;
   stars: number | null;
   value: number | null;
-  options: { id: number; name: string; hunt: PreyHunt | null }[];
+  options: { id: number; name: string; hunt: PreyHunt | null; /** Mapas em que a espécie aparece. */ areas?: string[] }[];
+  /** Mapa escolhido para caçar (null = qualquer um). */
+  area?: string | null;
   rollCost: Record<"pokemon" | "bonus" | "estrelas", number>;
   hunt: PreyHunt | null;
 }
@@ -37,6 +40,8 @@ export interface PreySchedule {
   /** Não fazer Torre enquanto a Prey estiver ativa. */
   noTower: boolean;
   card: number | null;
+  /** Ao concluir ou trocar a Prey, voltar ao perfil de estratégia. */
+  back?: boolean;
   inWindow: boolean;
   /** Minutos desde o último reset (hora do servidor). */
   cycleMinute: number;
@@ -46,6 +51,7 @@ export interface PreySchedule {
 export interface PreyData {
   schedule: PreySchedule;
   /** O valor de cada bônus em 1 a 5 estrelas (vem do motor, para a tela não repetir a tabela). */
+  maps?: { id: string; label: string }[];
   bonusTable?: Record<PreyBonus, number[]>;
   day: string;
   /** Hora do servidor (ms) em que o jogo troca as cartelas. */
@@ -74,8 +80,9 @@ export const preyApi = {
   roll: (accId: string, card: number, category: PreyCategory) => call<Reply>("POST", `${base(accId)}/prey/roll`, { card, category }),
   choose: (accId: string, card: number, pk: number) => call<Reply>("POST", `${base(accId)}/prey/choose`, { card, pk }),
   hunt: (accId: string, card: number, back: boolean) => call<Reply>("POST", `${base(accId)}/prey/hunt`, { card, back }),
+  setArea: (accId: string, card: number, area: string | null) => call<Reply>("PUT", `${base(accId)}/prey/area`, { card, area }),
   stop: (accId: string) => call<Reply>("DELETE", `${base(accId)}/prey/hunt`),
-  saveSchedule: (accId: string, s: Pick<PreySchedule, "windows" | "noTopCatch" | "noTower" | "card">) => call<Reply>("PUT", `${base(accId)}/prey/schedule`, s),
+  saveSchedule: (accId: string, s: Pick<PreySchedule, "windows" | "noTopCatch" | "noTower" | "card" | "back">) => call<Reply>("PUT", `${base(accId)}/prey/schedule`, s),
   launch: (accId: string) => call<Reply>("POST", `${base(accId)}/prey/launch`),
   cancel: (accId: string) => call<Reply>("DELETE", `${base(accId)}/prey/launch`),
   resumeHunt: (accId: string) => call<{ ok: boolean }>("POST", `${base(accId)}/hunt-pause/resume`),

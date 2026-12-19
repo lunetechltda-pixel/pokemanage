@@ -20,7 +20,9 @@ export function startMock(emit: (m: SnapshotMessage) => void, setState: (s: Conn
     captured: { session: 140 + i * 37, p4: i, p5: i > 1 ? 1 : 0, top: i, good: 20 + i, failed: 3 + i, total: 2_400 + i * 311, shiny: i },
     huntPauseUntil: i === 1 && !location.search.includes("torre") ? Date.now() + 165_000 : null,
     huntPauseKind: i === 1 ? ("centro" as const) : null,
-    proxy: i === 2 ? "socks5" : null,
+    proxy: i === 2 ? "socks5" : i === 0 ? "http" : null,
+    proxyName: i === 2 ? "Proxy 69" : i === 0 ? "Proxy 60" : null,
+    proxyBackup: i === 2,
     topCatch: i === 1 && location.search.includes("topcatch") ? { active: true, species: "Zubat", got: 3, caps: 8, leftMin: 41, conflict: null, week: { done: 1, total: 11 } } : i === 0 ? { active: false, species: null, got: 0, caps: 0, leftMin: null, conflict: null, week: { done: 4, total: 11 } } : null,
     prey: i === 0 ? { pk: 19, name: "Rattata", bonus: "captura" as const, stars: 4, value: 8 } : null,
     huntOff: i === 3,
@@ -204,6 +206,8 @@ const mockSell: { on: boolean; rules: unknown[] } = { on: false, rules: [] };
 /** Agenda da Prey por conta (modo demonstração): horários em minutos desde as 18:00. */
 const mockPreySchedule: Record<number, { armed: boolean; windows: { from: number; to: number }[]; noTopCatch: boolean; noTower: boolean; card: number | null }> = {};
 const preyScheduleOf = (n: number) => (mockPreySchedule[n] ??= { armed: false, windows: [{ from: 360, to: 480 }], noTopCatch: true, noTower: false, card: null });
+let mockPreyArea: string | null = null;
+const mockBoss = () => ({ on: false, order: ["reviver", "curar", "aoe"], revive: { slots: [], order: [1, 2, 3, 4, 5] }, heal: { slots: [1, 2, 3, 4, 5], pct: 100 }, aoe: { slots: [], order: [1, 2, 3, 4, 5], limit: 5 } });
 const mockTower = { raid: false, tower: false, target: 10, hour: 18, minute: 20, jitter: 0, keepRaidToken: true, onShortage: "skip", maxTokenPrice: 0 };
 const mockEvolve = { on: false, minPotency: 0, includeTeam: false, buyStones: false, maxStonePrice: 0 };
 const mockHuntMode: Record<string, { mode: "off" | "xp" | "outland"; maxDeaths: number }> = {};
@@ -270,7 +274,7 @@ function installMockApi(accs: AccountSnapshot[]) {
     if (path === "/api/activities/profiles" && (!init?.method || init.method === "GET")) {
       const data = {
         tower: { on: true, target: 30, hour: 18, minute: 30, jitter: 10, onShortage: "buy", maxTokenPrice: 60_000, choices: { chefe: ["cura"], comum: ["dano"] }, smart: false, boss: { on: true, order: ["reviver", "curar", "aoe"], revive: { slots: [2, 1, 3, 4], order: [2, 1, 3, 4, 5] }, heal: { slots: [1, 2, 3, 4, 5], pct: 50 }, aoe: { slots: [1, 3, 2, 5, 4], order: [1, 3, 2, 5, 4], limit: 3 } } },
-        topCatch: { on: true, species: ["Pidgey", "Rattata", "Zubat"], start: "11:29", end: "12:31", durMin: 30, durMax: 90, capMin: 5, capMax: 10, maxDeaths: 3 },
+        topCatch: { on: true, species: ["Pidgey", "Rattata", "Zubat"], start: "11:29", end: "12:31", durMin: 30, durMax: 90, capMin: 5, capMax: 10, maxDeaths: 3, scheduleMode: "window", until: 600, rateUnit: "min", rateMin: 0 },
         raid: { on: true, keepToken: true },
         boss: { on: true, key: "suicune", perDay: 3, keepTokens: 2, buyRevive: false },
         pass: { on: true },
@@ -300,11 +304,13 @@ function installMockApi(accs: AccountSnapshot[]) {
       const p = mockProfiles.find((x) => x.id === Number(read[1]));
       return p ? json({ ...p, form: mockForm }) : json({ error: "perfil não encontrado" }, 404);
     }
+    if (/\/captured-listed$/.test(path)) return json({ items: [{ id: 1, speciesId: 147, name: "Dratini", grade: 4.6, shiny: false, ts: Date.now() }, { id: 2, speciesId: 16, name: "Pidgey", grade: 4.1, shiny: true, ts: Date.now() }] });
+    if (/\/top-catch$/.test(path)) return json({ rates: [{ name: "Zubat", perMin: 14.5, hunt: "zubat" }, { name: "Pidgey", perMin: null, hunt: "pidgey" }] });
     if (path === "/api/top-catch/species") {
       const names = ["Pidgey", "Rattata", "Zubat", "Pikachu", "Geodude", "Machop", "Gastly", "Eevee", "Snorlax", "Dratini", "Magikarp", "Psyduck"];
       return json({ species: names.map((name, k) => ({ id: [16, 19, 41, 25, 74, 66, 92, 133, 143, 147, 129, 54][k], name, level: 5 + k * 12 })) });
     }
-    const preyM = path.match(/^\/api\/accounts\/(\d+)\/(prey(\/(roll|choose|hunt|schedule|launch))?|hunt-pause\/resume|market-sell\/confirm)$/);
+    const preyM = path.match(/^\/api\/accounts\/(\d+)\/(prey(\/(roll|choose|hunt|schedule|launch|area))?|hunt-pause\/resume|market-sell\/confirm)$/);
     if (preyM) {
       const a = accs[Number(preyM[1]) - 1];
       if (preyM[2] === "hunt-pause/resume") {
@@ -316,9 +322,10 @@ function installMockApi(accs: AccountSnapshot[]) {
         return json({ ok: true });
       }
       const hunt = (name: string, level: number) => ({ slug: name.toLowerCase(), name, level, allowed: level <= (a?.level ?? 0) });
-      const card = { regions: ["Kanto", "Hoenn", "Sinnoh"], pk: 19, name: "Rattata", bonus: "captura" as const, stars: 4, value: 8, options: SPECIES.slice(0, 9).map(([n, , id], k) => ({ id, name: n, hunt: hunt(n, 10 + k * 40) })), rollCost: { pokemon: 1_000_000, bonus: 2_000_000, estrelas: 1_000_000 }, hunt: hunt("Rattata", 20) };
+      const card = { regions: ["Kanto", "Hoenn", "Sinnoh"], pk: 19, name: "Rattata", bonus: "captura" as const, stars: 4, value: 8, options: SPECIES.slice(0, 9).map(([n, , id], k) => ({ id, name: n, hunt: hunt(n, 10 + k * 40), areas: k % 2 ? ["hoenn"] : ["kanto"] })), area: mockPreyArea, rollCost: { pokemon: 1_000_000, bonus: 2_000_000, estrelas: 1_000_000 }, hunt: hunt("Rattata", 20) };
       if (preyM[2] === "prey/hunt" && a) a.prey = init?.method === "DELETE" ? null : { pk: 19, name: "Rattata", bonus: "captura", stars: 4, value: 8 };
       const sched = preyScheduleOf(Number(preyM[1]));
+      if (preyM[2] === "prey/area") mockPreyArea = JSON.parse(String(init?.body)).area;
       if (preyM[2] === "prey/schedule" && init?.method === "PUT") {
         const b = JSON.parse(String(init.body));
         sched.windows = (b.windows ?? []).map((w: { from?: number; start?: number; to: number }) => ({ from: w.from ?? w.start ?? 0, to: w.to }));
@@ -332,7 +339,7 @@ function installMockApi(accs: AccountSnapshot[]) {
       const cycleStart = new Date().setHours(18, 0, 0, 0) - (new Date().getHours() < 18 ? 86_400_000 : 0);
       const cycleMinute = Math.floor((Date.now() - cycleStart) / 60_000);
       return json({ ok: true, prey: {
-        schedule: { ...sched, inWindow: sched.armed && sched.windows.some((w) => cycleMinute >= w.from && cycleMinute < w.to), cycleMinute, cycleStart }, day: new Date().toISOString().slice(0, 10), resetsAt: Date.now() + 5 * 3_600_000 + 754_000, unlocked: 1, gold: 5_300_000, bonusTable: { dano: [10, 20, 30, 40, 50], defesa: [10, 20, 30, 40, 50], captura: [2, 4, 6, 8, 10], spawn: [1, 2, 3, 4, 5] }, cards: [card, null], hunting: { on: !!a?.prey, card: 0, back: true }, holding: null } });
+        schedule: { ...sched, inWindow: sched.armed && sched.windows.some((w) => cycleMinute >= w.from && cycleMinute < w.to), cycleMinute, cycleStart }, maps: ["Kanto", "Outland", "Johto", "Hoenn", "Sinnoh", "Unova"].map((label) => ({ id: label.toLowerCase(), label })), day: new Date().toISOString().slice(0, 10), resetsAt: Date.now() + 5 * 3_600_000 + 754_000, unlocked: 1, gold: 5_300_000, bonusTable: { dano: [10, 20, 30, 40, 50], defesa: [10, 20, 30, 40, 50], captura: [2, 4, 6, 8, 10], spawn: [1, 2, 3, 4, 5] }, cards: [card, null], hunting: { on: !!a?.prey, card: 0, back: true }, holding: null } });
     }
     if (path === "/api/sales/catalog") {
       const item = (id: number, name: string, category: string, file: string, gold: number | null, orb: number | null, stock: number) => ({ id, name, category, groups: [...(id < 5 ? ["dashboard"] : []), ...(category === "stones" ? ["stones"] : []), ...(/fragmento/i.test(name) ? ["fragments"] : []), ...(/token/i.test(name) ? ["tokens"] : []), ...(gold || orb ? ["market"] : []), ...(category !== "stones" && id >= 9 ? ["other"] : [])], icon: `https://pokeidle.io/assets/site/assets/items/${file}.png`, gold, orb, stock, minGold: gold && Math.round(gold * 0.97), minOrb: orb, listed: id % 3 === 0 ? 4 : 0, accounts: stock > 0 ? [{ id: 1, nick: "Treinador1", stock: Math.ceil(stock / 2), listed: 0 }, { id: 2, nick: "Treinador2", stock: Math.floor(stock / 2), listed: id % 3 === 0 ? 4 : 0 }] : [], avgs: { "24h": { gold: gold && Math.round(gold * 0.98), orb }, "3d": { gold: gold && Math.round(gold * 0.96), orb }, "7d": { gold, orb } } });
@@ -472,11 +479,14 @@ function installMockApi(accs: AccountSnapshot[]) {
     }
     if (/^\/api\/accounts\/\d+\/tower-raid$/.test(path)) {
       if (init?.method === "PUT") {
-        Object.assign(mockTower, JSON.parse(String(init.body)));
+        const sent = JSON.parse(String(init.body));
+        if (sent.bossBlocks) sent.bossBlocks = { ...(mockTower as any).bossBlocks, ...sent.bossBlocks };
+        Object.assign(mockTower, sent);
         const at = new Date().setHours(mockTower.hour, mockTower.minute, 0, 0);
         for (const acc of accs) acc.tower = { state: mockTower.tower ? "agendada" : "off", at: at < Date.now() ? at + 86_400_000 : at, target: mockTower.target };
       }
-      return json({ ...mockTower, targets: {}, frames: { reviver: "pokemonId" }, options: [{ id: "dano", seen: false }, { id: "cura", seen: false }, { id: "reviver", seen: true }, { id: "aoe", seen: true }],
+      const towerBlocks = Object.fromEntries(Array.from({ length: mockTower.target / 10 }, (_, i) => [String((i + 1) * 10), (mockTower as any).bossBlocks?.[String((i + 1) * 10)] ?? mockBoss()]));
+      return json({ strategy: null, floors: {}, choices: { chefe: ["cura"], comum: ["dano"] }, smart: false, ...mockTower, bossBlocks: towerBlocks, targets: {}, frames: { reviver: "pokemonId" }, options: [{ id: "dano", seen: false }, { id: "cura", seen: false }, { id: "reviver", seen: true }, { id: "aoe", seen: true }],
         team: [{ id: 1, name: "Tyranitar", level: 90, hp: 100, maxHp: 100, slot: 1, speciesId: 248, types: ["ROCK", "DARK"] }, { id: 2, name: "Enraged Typhlosion", level: 95, hp: 0, maxHp: 100, slot: 2, speciesId: 157, types: ["FIRE"] }, { id: 3, name: "Blastoise", level: 92, hp: 60, maxHp: 100, slot: 3, speciesId: 9, types: ["WATER"] }, { id: 4, name: "Gengar", level: 90, hp: 100, maxHp: 100, slot: 4, speciesId: 94, types: ["GHOST", "POISON"] }],
         tokens: 21, busy: false, log: mockTower.tower ? [{ ts: Date.now() - 60000, text: "Entrando na Torre até o andar 30 (custo 3 token)." }, { ts: Date.now() - 40000, text: "Andar 10 limpo: escolhi cura." }] : [] });
     }
@@ -810,8 +820,18 @@ function installMockApi(accs: AccountSnapshot[]) {
       await wait();
       return json({ ok: true, confirmed: true, claim: { degrau: 7, premios: [{ trilha: "free", tipo: "coins", qtd: 1_000_000 }, { trilha: "free", tipo: "boost", boost: "loot", horas: 1 }] } });
     }
+    if (path === "/api/proxies") {
+      const base = { scheme: "http", port: 1337, lastProvider: null, lastError: null, backup: [] as string[] };
+      return json({ maxPerProxy: 4, proxies: [
+        { ...base, id: 1, label: "Proxy 60", host: "proxy60.exemplo.net", username: "usuario60", hasPassword: true, lastCheckAt: Date.now() / 1000, lastCheckOk: true, lastIp: "203.0.113.60", lastLatencyMs: 182, lastProvider: "AS64500 Exemplo", lastVerdict: "ok", primary: ["Treinador1"] },
+        { ...base, id: 2, label: "Proxy 69", host: "proxy69.exemplo.net", username: "usuario69", hasPassword: false, lastCheckAt: null, lastCheckOk: null, lastIp: null, lastLatencyMs: null, lastVerdict: null, primary: [] },
+      ] });
+    }
     if (path === "/api/accounts" && (!init?.method || init.method === "GET")) {
-      return json({ max: 4, accounts: [1, 2].map((n) => ({ id: `acc${n}`, numericId: n, nick: `Treinador${n}`, enabled: true, options: mockOpts[n] ?? (mockOpts[n] = { ...MOCK_OPTS }) })) });
+      return json({ max: 16, accounts: [1, 2].map((n) => ({ id: `acc${n}`, numericId: n, nick: `Treinador${n}`, enabled: true, tokenStatus: "ok", state: "ONLINE", lastReason: "", blocked: null,
+        proxy: n === 1 ? { scheme: "http", host: "proxy60.exemplo.net", port: 1337, username: "usuario60", hasPassword: true } : null,
+        proxyId: n === 1 ? 1 : null, backupProxyId: n === 1 ? 2 : null, proxyLabel: n === 1 ? "Proxy 60" : "", backupLabel: n === 1 ? "Proxy 69" : "",
+        options: mockOpts[n] ?? (mockOpts[n] = { ...MOCK_OPTS }) })) });
     }
     const accPatch = path.match(/^\/api\/accounts\/(\d+)$/);
     if (accPatch && init?.method === "PATCH") {

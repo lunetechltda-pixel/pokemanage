@@ -26,6 +26,9 @@ class TowerRaidIn(BaseModel):
     smart: bool = False
     targets: dict[str, int] | None = None
     boss: dict | None = None
+    strategy: str | None = None             # "dano" | "defesa": o lado dos andares sem escolha própria
+    floors: dict[str, str] | None = None    # {"3": "defesa"}
+    bossBlocks: dict[str, dict] | None = None
 
 
 def register_towerraid_routes(app: FastAPI, manager: "AccountManager", auth: "Auth") -> None:

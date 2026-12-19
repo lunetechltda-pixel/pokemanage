@@ -55,6 +55,11 @@ INFO_EVERY_S = 30.0
 DEFAULT_CHOICES = {"chefe": ["cura"], "comum": ["dano"]}
 KNOWN_OPTIONS = ("dano", "cura")          # as únicas que o app já enviou ao jogo; as outras só entram se o jogo as oferecer
 FLOOR_KINDS = ("chefe", "comum")
+STRATEGIES = ("dano", "defesa")      # o lado escolhido na aba Torre, por conta e por andar
+# Qual opção do jogo (pelo id) atende cada lado. Nada é inventado: só sai o que o jogo ofereceu ou o app já conhece.
+STRATEGY_OPTION = {"dano": re.compile(r"dano|damage|ataque|atk|for[cç]a", re.I),
+                   "defesa": re.compile(r"def|tank|escudo|shield|armad|resist", re.I)}
+MAX_FLOOR = 100
 OPTION_ID = re.compile(r"^[\w\-]{1,40}$")
 OPTION_KEYS = ("opcoes", "opções", "options", "escolhas")
 MAX_SEEN = 24
@@ -142,7 +147,43 @@ class TowerRaid:
                 "onShortage": raw.get("onShortage") if raw.get("onShortage") in SHORTAGE else "skip",
                 "maxTokenPrice": price if _int_in(price, 0, 10**12) else 0,
                 "choices": self._clean_choices(raw.get("choices")), "smart": bool(raw.get("smart")),
-                "targets": self.targets(), "boss": self._boss(raw.get("boss"))}
+                "targets": self.targets(), **self._floor_config(raw)}
+
+    # ------------------------------------------------------------ andares e blocos de chefe
+    def _floor_config(self, raw: dict) -> dict:
+        """Estratégia, lado de cada andar e um bloco de chefe por dezena até o andar máximo (`target`)."""
+        target = raw.get("target") if raw.get("target") in TARGETS else 10
+        stored = self._stored_blocks(raw)
+        blocks = {str(k): self._block(stored, k) for k in range(10, target + 1, 10)}
+        floors = raw.get("floors") if isinstance(raw.get("floors"), dict) else {}
+        return {"strategy": raw.get("strategy") if raw.get("strategy") in STRATEGIES else None,
+                "floors": {k: v for k, v in floors.items() if str(k).isdigit() and 1 <= int(k) <= MAX_FLOOR and v in STRATEGIES},
+                "bossBlocks": blocks, "boss": blocks["10"]}
+
+    def _stored_blocks(self, raw: dict) -> dict[str, dict]:
+        """Os blocos gravados. O que era salvo antes (um só `boss`) é o bloco do andar 10."""
+        saved = raw.get("bossBlocks") if isinstance(raw.get("bossBlocks"), dict) else {}
+        out = {k: self._boss(v) for k, v in saved.items() if str(k).isdigit() and int(k) % 10 == 0 and 10 <= int(k) <= MAX_FLOOR}
+        if "10" not in out and isinstance(raw.get("boss"), dict):
+            out["10"] = self._boss(raw["boss"])
+        return out
+
+    def _block(self, stored: dict[str, dict], andar: int) -> dict:
+        """O bloco da dezena do andar; sem um próprio, vale o da dezena de baixo mais próxima (ou o padrão)."""
+        for k in range((andar + 9) // 10 * 10, 0, -10):
+            if str(k) in stored:
+                return stored[str(k)]
+        return self._boss(None)
+
+    def _raw(self) -> dict:
+        try:
+            raw = json.loads(self.store.get_setting(self._key) or "{}")
+        except ValueError:
+            return {}
+        return raw if isinstance(raw, dict) else {}
+
+    def block_for(self, andar: int) -> dict:
+        return self._block(self._stored_blocks(self._raw()), andar)
 
     @staticmethod
     def _boss(raw) -> dict:
@@ -240,6 +281,7 @@ class TowerRaid:
             self.store.set_setting(self._seen_key, json.dumps((seen + new)[-MAX_SEEN:]))
 
     def configure(self, **patch) -> None:
+        raw = self._raw()
         cfg = {**self.config(), **patch}
         if cfg["target"] not in TARGETS:
             raise ValueError("O andar-alvo da Torre deve ser 10, 20, 30, 40, 50, 60 ou 100.")
@@ -267,7 +309,24 @@ class TowerRaid:
         if not isinstance(targets, dict) or any(k not in valid or not _int_in(v, 1, 10**12) for k, v in targets.items()):
             raise ValueError("Alvo da Torre inválido: use uma opção da lista e o id de um Pokémon da conta.")
         cfg["smart"] = bool(cfg.get("smart"))
-        cfg["boss"] = tower_boss.clean(cfg.get("boss"))
+        if cfg["strategy"] not in (None, *STRATEGIES):
+            raise ValueError("A estratégia da Torre é Dano ou Defesa.")
+        floors = cfg["floors"]
+        if not isinstance(floors, dict) or any(not str(k).isdigit() or not 1 <= int(k) <= MAX_FLOOR or v not in STRATEGIES
+                                               for k, v in floors.items()):
+            raise ValueError("Cada andar (de 1 a 100) só pode ser Dano ou Defesa.")
+        stored = self._stored_blocks(raw)
+        changed = dict(patch.get("bossBlocks") or {})
+        if "boss" in patch and "10" not in changed:
+            changed["10"] = patch["boss"]
+        for k, v in changed.items():
+            if not str(k).isdigit() or int(k) % 10 or not 10 <= int(k) <= MAX_FLOOR or not isinstance(v, dict):
+                raise ValueError("Bloco de chefe inválido: use os andares 10, 20, 30… até 100.")
+            stored[str(k)] = tower_boss.clean(v)
+        cfg["bossBlocks"] = stored
+        cfg["boss"] = self._block(stored, 10)
+        # marcado quando veio da aba Torre: um perfil de atividades aplicado depois não apaga estes ajustes
+        cfg["custom"] = bool(raw.get("custom") or patch.keys() & {"strategy", "floors", "bossBlocks", "target"})
         self.store.set_setting(self._extra_key, json.dumps({"targets": targets}))
         self.store.set_setting(self._key, json.dumps(cfg))
         self._log("Configuração salva.")
@@ -446,16 +505,36 @@ class TowerRaid:
             return False, f"o Pokémon alvo de {opt} não está mais na conta"
         return True, ""
 
+    def pick_side(self, andar: int, side: str, offered: list[str]) -> str | None:
+        """A opção do lado escolhido (Dano ou Defesa) entre as que o jogo listou (ou as que o app já conhece)."""
+        sendable = [o["id"] for o in self.options()]
+        pool = [o for o in (offered or sendable) if o in sendable and self.target_ready(o)[0]]
+        found = next((o for o in pool if STRATEGY_OPTION[side].search(o)), None)
+        if found is None and side == "defesa" and "cura" in pool:
+            self._log(f"Andar {andar} limpo: o jogo não ofereceu defesa; usei curar a equipe.")
+            return "cura"
+        return found
+
     async def answer_choices(self, delay: bool = True) -> None:
         if not self.config()["tower"]:
             self._pending.clear()                 # Torre desligada: nada pendente vale, nem se ligarem depois
             return
         while self._pending:
             p = self._pending.pop(0)
-            if p["andar"] % 10 == 0 and self.config()["boss"]["on"]:
-                await self._answer_boss(p, delay)
+            if p["andar"] % 10 == 0 and (block := self.block_for(p["andar"]))["on"]:
+                await self._answer_boss(p, block, delay)
                 continue
-            opt = self.pick(p["andar"], p.get("offered") or [])
+            cfg = self.config()
+            # o lado da estratégia vale nos andares comuns; no de chefe, sem bloco ligado, só a escolha do próprio andar
+            side = cfg["floors"].get(str(p["andar"])) or (cfg["strategy"] if p["andar"] % 10 else None)
+            if side:
+                opt = self.pick_side(p["andar"], side, p.get("offered") or [])
+                if opt is None:
+                    seen = ", ".join(p.get("offered") or []) or "nenhuma listada"
+                    self._log(f"Andar {p['andar']} limpo: o jogo não ofereceu {side.title()} ({seen}); deixei o jogo escolher.")
+                    continue
+            else:
+                opt = self.pick(p["andar"], p.get("offered") or [])
             if opt is None:
                 kind = "chefe" if p["andar"] % 10 == 0 else "comum"
                 skipped = [self.target_ready(o)[1] for o in self.config()["choices"][kind] if not self.target_ready(o)[0]]
@@ -491,12 +570,12 @@ class TowerRaid:
                 found[kind] = opt
         return found
 
-    async def _answer_boss(self, p: dict, delay: bool) -> None:
+    async def _answer_boss(self, p: dict, block: dict, delay: bool) -> None:
         from anti_wipe import team_of
 
         offered = p.get("offered") or []
         options = self._boss_options(offered)
-        attempts = tower_boss.plan(self.config()["boss"], team_of(self.conn.estado), options, self._buffed, self._refused)
+        attempts = tower_boss.plan(block, team_of(self.conn.estado), options, self._buffed, self._refused)
         for a in attempts:
             opt, pid = a["option"], a["pokemon"]
             frame = {"t": "torre.escolher", "opcao": opt}

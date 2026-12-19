@@ -326,6 +326,7 @@ export function MapaView() {
       {/* Conta que vai caçar */}
       <AccountBar
         value={selected}
+        className="acc-tabs-top"
         label="Conta que vai caçar"
         onChange={(id) => {
           setPicked(id);

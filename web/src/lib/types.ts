@@ -74,6 +74,9 @@ export interface AccountSnapshot {
   vip?: boolean;
   /** Tipo do proxy desta conta (socks5, http...), ou null quando ela sai pelo IP desta máquina. Host e senha nunca vêm. */
   proxy?: string | null;
+  /** Nome (ou endereço) do proxy em uso agora, e se é o reserva. */
+  proxyName?: string | null;
+  proxyBackup?: boolean;
   session?: SessionInfo;
   pokemon: ActivePokemon | null;
   xpPerHour: number;

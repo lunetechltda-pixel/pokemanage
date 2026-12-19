@@ -1,6 +1,8 @@
-/** Agenda da Prey: linha do tempo do ciclo (18:00 a 18:00), as duas regras de prioridade e o botão redondo de Lançar. */
+/** Agenda da Prey: linha do tempo do ciclo (18:00 a 18:00) e as duas regras de prioridade. O botão redondo de Lançar, o
+ *  único da aba, é desenhado no topo dela (em `ballSlot`). */
 import { Castle, Crosshair, Fish, Plus, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { Timeline24, type TimelineBar } from "@/components/Timeline24";
 import { Notice, errorText } from "@/components/form";
 import { useActivityProfiles } from "@/lib/activities";
@@ -55,7 +57,7 @@ function LaunchBall({ armed, busy, disabled, onClick }: { armed: boolean; busy: 
   );
 }
 
-export function PreySchedule({ acc, data, onData, inTower }: { acc: string; data: PreyData; onData: (d: PreyData) => void; inTower: boolean }) {
+export function PreySchedule({ acc, data, onData, inTower, ballSlot }: { acc: string; data: PreyData; onData: (d: PreyData) => void; inTower: boolean; ballSlot: HTMLElement | null }) {
   const s = data.schedule;
   const { data: info } = useActivityProfiles();
   const saved = useMemo<Draft>(() => ({ windows: s.windows, noTopCatch: s.noTopCatch, noTower: s.noTower }), [s.windows, s.noTopCatch, s.noTower]);
@@ -85,7 +87,7 @@ export function PreySchedule({ acc, data, onData, inTower }: { acc: string; data
       const w = towerWindow(t);
       out.push({ id: "tower", label: "Torre", tone: "tower", icon: Castle, span: { start: toPreyAxis(w.start), len: w.len }, tail: towerMinutes(t.target), lockedBecause: "Torre desta conta (muda na aba Automação)" });
     }
-    if (profile.topCatch.on) {
+    if (profile.topCatch.on && profile.topCatch.scheduleMode !== "always") {
       const w = topCatchWindow(profile.topCatch);
       out.push({ id: "topcatch", label: "Top Catch", tone: "topcatch", icon: Fish, span: { start: toPreyAxis(w.start), len: w.len }, tail: profile.topCatch.durMax, lockedBecause: "Top Catch desta conta (muda na aba Automação)" });
     }
@@ -105,6 +107,11 @@ export function PreySchedule({ acc, data, onData, inTower }: { acc: string; data
     const r = await preyApi.saveSchedule(acc, { windows: cur.windows, noTopCatch: cur.noTopCatch, noTower: cur.noTower, card: s.card });
     onData(r.prey);
     setDraft(null);
+    return r.prey;
+  };
+  const keepBack = async (back: boolean) => {
+    const r = await preyApi.saveSchedule(acc, { windows: s.windows, noTopCatch: s.noTopCatch, noTower: s.noTower, card: s.card, back });
+    onData(r.prey);
     return r.prey;
   };
   const run = async (action: () => Promise<PreyData | null>, done: string) => {
@@ -183,28 +190,31 @@ export function PreySchedule({ acc, data, onData, inTower }: { acc: string; data
         </label>
       </div>
 
-      <div className="flex flex-wrap items-center gap-5 border-t border-line pt-4">
-        <LaunchBall armed={active} busy={busy} disabled={inTower && !active} onClick={() => void toggleBall()} />
-        <div className="min-w-0 flex-1 space-y-2 text-sm">
-          <p className="font-semibold">
-            {active ? (inside ? "Prey ativa: caçando agora" : "Prey lançada, esperando o próximo horário") : "Prey desativada"}
-          </p>
-          <p className="text-xs text-mute">
-            {active ? "Aperte CANCELAR para soltar a conta e voltar à estratégia." : "Aperte para lançar: a conta passa a caçar a Prey (a cartela com Pokémon escolhido e mais estrelas) nos horários marcados, todo dia."}
-          </p>
-          {active && bands.length > 0 && (
-            <p className="text-xs text-poke-yellow">Para mudar horários da Torre ou do Top Catch desta conta sem conflito, cancele a Prey primeiro.</p>
-          )}
-          {inTower && !active && <p className="text-xs text-poke-yellow">Pokémon na Torre: a Prey só lança quando ela acabar.</p>}
-          <div className="flex flex-wrap items-center gap-2">
-            <button type="button" className="btn-primary" disabled={busy || !dirty} onClick={() => void run(save, "Horários e regras salvos.")}>
-              {dirty ? "Salvar horários e regras" : "Horários salvos"}
-            </button>
-            {dirty && <span className="text-xs text-poke-yellow">Alterações não salvas</span>}
-          </div>
-        </div>
+      <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4">
+        <button type="button" className="btn-primary" disabled={busy || !dirty} onClick={() => void run(save, "Horários e regras salvos.")}>
+          {dirty ? "Salvar horários e regras" : "Horários salvos"}
+        </button>
+        {dirty && <span className="text-xs text-poke-yellow">Alterações não salvas</span>}
+        {active && bands.length > 0 && <span className="text-xs text-poke-yellow">Para mudar horários da Torre ou do Top Catch desta conta sem conflito, cancele a Prey primeiro.</span>}
       </div>
-      {msg && <Notice msg={msg} />}
+      {ballSlot &&
+        createPortal(
+          <div className="card flex flex-col items-center gap-2 p-4 text-center text-sm">
+            <LaunchBall armed={active} busy={busy} disabled={inTower && !active} onClick={() => void toggleBall()} />
+            <h2 className="text-base font-extrabold">Caçar Prey (Prioridade Máxima)</h2>
+            <p className="font-semibold">{active ? (inside ? "Prey ativa: caçando agora" : "Prey lançada, esperando o próximo horário") : "Prey desativada"}</p>
+            <p className="max-w-prose text-xs text-mute">
+              {active ? "Aperte CANCELAR para soltar a conta e voltar à estratégia." : "Aperte para lançar: a conta caça a cartela marcada (sem marcar, a de mais estrelas) nos horários da agenda."}
+            </p>
+            {inTower && !active && <p className="text-xs text-poke-yellow">Pokémon na Torre: a Prey só lança quando ela acabar.</p>}
+            <label className="flex items-center gap-2 text-xs text-mute">
+              <input type="checkbox" className="size-4 shrink-0 accent-[#2EEBC8]" checked={s.back !== false} disabled={busy} onChange={(e) => void run(() => keepBack(e.target.checked), "Preferência salva.")} />
+              Ao concluir ou trocar a Prey, voltar ao Perfil de Estratégia padrão
+            </label>
+            {msg && <Notice msg={msg} />}
+          </div>,
+          ballSlot,
+        )}
     </section>
   );
 }

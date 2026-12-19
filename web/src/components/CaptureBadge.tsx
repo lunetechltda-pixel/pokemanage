@@ -1,8 +1,11 @@
 /** Contador de capturas: um quadrado compacto (pokébola e número) na aba Resumo do cartão.
- *  Clicar leva para Automação > Captura e avisos (onde se escolhe o que conta). A cor da pokébola muda na engrenagem. */
-import { useCallback, useRef, useState } from "react";
-import { Settings2 } from "lucide-react";
+ *  Clicar abre as capturas da sessão e, em outra aba da caixinha, os avisos (o que conta) e a cor da pokébola. */
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AlertsMenu } from "@/components/AlertsMenu";
 import { Fit } from "@/components/Fit";
+import { errorText } from "@/components/form";
+import { PokemonSprite } from "@/components/Sprites";
+import { captureApi, type ListedCapture } from "@/lib/captureApi";
 import { Popover } from "@/components/Popover";
 import { BALLS, type BallColor, captureCount } from "@/lib/captureView";
 import { setCaptureChoice, useCaptureChoice } from "@/lib/cardPrefs";
@@ -24,50 +27,73 @@ export function Ball({ color, className = "size-5" }: { color: BallColor; classN
   );
 }
 
-/** Abre Automação > Captura e avisos. */
+/** Abre os perfis de Hunt já com Captura e avisos aberto. */
 export const goToCaptureRules = () => {
   location.hash = "automacao/captura";
 };
 
+/** O mini-inventário: o que foi capturado nesta sessão e bateu nas marcações de aviso. */
+function ListedCaptures({ acc }: { acc: AccountSnapshot }) {
+  const [items, setItems] = useState<ListedCapture[] | null>(null);
+  const [error, setError] = useState("");
+  const count = captureCount(acc.captured, "alerts");
+  useEffect(() => {
+    captureApi.listed(acc.id).then(
+      (r) => setItems(r.items),
+      (e) => setError(errorText(e, "Não consegui ler as capturas.")),
+    );
+  }, [acc.id, count]);
+  if (error) return <p className="text-sm text-poke-red">{error}</p>;
+  if (!items) return <p className="text-sm text-mute">Carregando…</p>;
+  if (!items.length) return <p className="py-3 text-center text-sm text-mute">Nada por aqui ainda. O que for capturado e bater nos avisos aparece neste espaço.</p>;
+  return (
+    <ul className="m-0 grid list-none grid-cols-3 gap-1.5 p-0">
+      {items.map((p, i) => (
+        <li key={`${p.id}:${i}`} className="flex min-w-0 flex-col items-center rounded-xl border border-line bg-tile p-1.5 text-center">
+          <PokemonSprite looktype={p.looktype} species={p.speciesId} size={44} />
+          <span className="w-full truncate text-xs">{p.name}</span>
+          <span className="tnum text-[11px] text-mute">
+            nota {p.grade.toLocaleString("pt-BR")}
+            {p.shiny && <b className="ml-1 text-poke-gold">✨ Shiny</b>}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** `compact`: faixa fina do cartão minimizado. Sem ele: o quadrado do cartão expandido (só na aba Resumo). */
 export function CaptureBadge({ acc, compact = false, wide = false }: { acc: AccountSnapshot; compact?: boolean; /** Quadrado do tamanho dos outros números do cartão (grade 2 colunas). */ wide?: boolean }) {
   const choice = useCaptureChoice(acc.id);
-  const gear = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
-  const close = useCallback(() => setOpen(false), []);
+  const anchor = useRef<HTMLDivElement>(null);
+  const [tab, setTab] = useState<"items" | "alerts" | null>(null);
+  const close = useCallback(() => setTab(null), []);
   const count = captureCount(acc.captured, "alerts");
-  const label = `${count} capturas avisadas nesta sessão, pelas regras de Captura e avisos. Abrir Captura e avisos`;
-  const go = () => {
-    if (!justDragged()) goToCaptureRules();
+  const label = `${count} capturas avisadas nesta sessão. Ver as capturas e os avisos`;
+  const press = {
+    "aria-label": label,
+    title: label,
+    "aria-haspopup": "dialog" as const,
+    "aria-expanded": tab !== null,
+    onPointerDown: (e: React.PointerEvent) => e.stopPropagation(),
+    onClick: () => !justDragged() && setTab(tab ? null : "items"),
   };
 
   return (
     <>
       {compact ? (
-        <button
-          type="button"
-          aria-label={label}
-          title={label}
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={go}
-          className="flex h-7 w-full min-w-0 items-center gap-1 rounded-full border border-line bg-tile px-1.5 text-left transition-colors hover:border-poke-gold"
-        >
-          <Ball color={choice.ball} className="size-5 drop-shadow-[0_0_3px_rgba(244,175,37,.55)]" />
-          <b className="tnum min-w-0 flex-1 text-xs">
-            <Fit align="right">{count.toLocaleString("pt-BR")}</Fit>
-          </b>
-        </button>
+        <div ref={anchor} className="min-w-0">
+          <button type="button" {...press} className="flex h-7 w-full min-w-0 items-center gap-1 rounded-full border border-line bg-tile px-1.5 text-left transition-colors hover:border-poke-gold">
+            <Ball color={choice.ball} className="size-5 drop-shadow-[0_0_3px_rgba(244,175,37,.55)]" />
+            <b className="tnum min-w-0 flex-1 text-xs">
+              <Fit align="right">{count.toLocaleString("pt-BR")}</Fit>
+            </b>
+          </button>
+        </div>
       ) : wide ? (
-        <div className="relative min-w-0">
-          <button
-            type="button"
-            aria-label={label}
-            title={label}
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={go}
-            className="flex size-full flex-col items-stretch rounded-xl border border-line bg-tile px-3 py-2 text-left transition-colors hover:border-poke-gold"
-          >
-            <span className="truncate pr-5 text-[11px] leading-tight text-mute">Capturas</span>
+        <div ref={anchor} className="min-w-0">
+          <button type="button" {...press} className="flex size-full flex-col items-stretch rounded-xl border border-line bg-tile px-3 py-2 text-left transition-colors hover:border-poke-gold">
+            <span className="truncate text-[11px] leading-tight text-mute">Capturas</span>
             <span className="mt-1 flex h-7 items-center gap-2.5">
               <Ball color={choice.ball} className="size-7 drop-shadow-[0_0_4px_rgba(244,175,37,.55)]" />
               <b className="tnum min-w-0 flex-1 text-xl font-semibold leading-7 text-poke-gold">
@@ -75,73 +101,54 @@ export function CaptureBadge({ acc, compact = false, wide = false }: { acc: Acco
               </b>
             </span>
           </button>
-          <button
-            ref={gear}
-            type="button"
-            aria-haspopup="dialog"
-            aria-expanded={open}
-            aria-label="Cor da pokébola"
-            title="Cor da pokébola"
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={() => !justDragged() && setOpen(!open)}
-            className="absolute right-1.5 top-1.5 flex size-4 items-center justify-center rounded-full border border-line bg-surface text-mute hover:text-fg"
-          >
-            <Settings2 className="size-2.5" aria-hidden />
-          </button>
         </div>
       ) : (
-        <div className="relative h-10 w-12 shrink-0">
-          <button
-            type="button"
-            aria-label={label}
-            title={label}
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={go}
-            className="flex size-full flex-col items-center justify-center gap-0.5 rounded-xl border border-line bg-tile px-1 transition-colors hover:border-poke-gold"
-          >
+        <div ref={anchor} className="h-10 w-12 shrink-0">
+          <button type="button" {...press} className="flex size-full flex-col items-center justify-center gap-0.5 rounded-xl border border-line bg-tile px-1 transition-colors hover:border-poke-gold">
             <Ball color={choice.ball} className="size-5" />
             <b className="tnum block h-4 w-full text-sm font-extrabold leading-none text-poke-gold">
               <Fit>{count.toLocaleString("pt-BR")}</Fit>
             </b>
           </button>
-          <button
-            ref={gear}
-            type="button"
-            aria-haspopup="dialog"
-            aria-expanded={open}
-            aria-label="Cor da pokébola"
-            title="Cor da pokébola"
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={() => !justDragged() && setOpen(!open)}
-            className="absolute -right-1 -top-1 flex size-4 items-center justify-center rounded-full border border-line bg-surface text-mute hover:text-fg"
-          >
-            <Settings2 className="size-2.5" aria-hidden />
-          </button>
         </div>
       )}
-      {open && (
-        <Popover anchor={gear} label="Cor da pokébola" onClose={close}>
-          <div className="w-64 p-1">
-            <p className="mb-1 text-sm font-semibold">Cor da pokébola de {acc.nick}</p>
-            <p className="mb-2 text-xs text-mute">
-              O número conta só o que bate com as regras de <b className="text-fg">Captura e avisos</b>. Total de capturas da sessão:{" "}
-              <b className="tnum text-fg">{(acc.captured?.session ?? 0).toLocaleString("pt-BR")}</b>.
-            </p>
-            <div className="flex justify-between gap-1">
-              {BALLS.map((b) => (
-                <button
-                  key={b.id}
-                  type="button"
-                  aria-label={b.label}
-                  aria-pressed={choice.ball === b.id}
-                  title={b.label}
-                  onClick={() => setCaptureChoice(acc.id, { ...choice, ball: b.id })}
-                  className={`flex size-10 items-center justify-center rounded-xl border-2 ${choice.ball === b.id ? "border-poke-gold bg-poke-gold/10" : "border-transparent bg-tile"}`}
-                >
-                  <Ball color={b.id} className="size-6" />
+      {tab && (
+        <Popover anchor={anchor} label={`Capturas e avisos de ${acc.nick}`} onClose={close}>
+          <div className="w-72 space-y-2 p-1">
+            <div role="tablist" aria-label="Capturas e avisos" className="grid grid-cols-2 gap-1">
+              {(
+                [
+                  ["items", "Capturados"],
+                  ["alerts", "Avisos"],
+                ] as const
+              ).map(([id, text]) => (
+                <button key={id} type="button" role="tab" aria-selected={tab === id} data-active={tab === id} className="btn" onClick={() => setTab(id)}>
+                  {text}
                 </button>
               ))}
             </div>
+            {tab === "items" ? (
+              <>
+                <p className="text-xs text-mute">
+                  Total de capturas da sessão: <b className="tnum text-fg">{(acc.captured?.session ?? 0).toLocaleString("pt-BR")}</b>
+                </p>
+                <ListedCaptures acc={acc} />
+              </>
+            ) : (
+              <>
+                <AlertsMenu acc={acc.id} />
+                <div className="flex items-center justify-between gap-1 border-t border-line pt-2">
+                  {BALLS.map((b) => (
+                    <button key={b.id} type="button" aria-label={`Cor da pokébola: ${b.label}`} aria-pressed={choice.ball === b.id} title={b.label} onClick={() => setCaptureChoice(acc.id, { ...choice, ball: b.id })} className={`flex size-9 items-center justify-center rounded-xl border-2 ${choice.ball === b.id ? "border-poke-gold bg-poke-gold/10" : "border-transparent bg-tile"}`}>
+                      <Ball color={b.id} className="size-5" />
+                    </button>
+                  ))}
+                </div>
+                <button type="button" className="text-xs text-poke-gold underline" onClick={goToCaptureRules}>
+                  Escolher também em quais espécies jogar a bola
+                </button>
+              </>
+            )}
           </div>
         </Popover>
       )}

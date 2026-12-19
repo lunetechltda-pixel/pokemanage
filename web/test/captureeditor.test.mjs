@@ -9,7 +9,7 @@ import { build } from "esbuild";
 
 const out = path.join(mkdtempSync(path.join(tmpdir(), "cap-")), "cap.mjs");
 await build({ entryPoints: ["src/lib/captureEditor.ts"], bundle: true, format: "esm", platform: "browser", outfile: out, logLevel: "silent" });
-const { parseGrade, gradeText, addSpecies, removeSpecies, searchSpecies, alertSummary } = await import(pathToFileURL(out).href);
+const { parseGrade, gradeText, addSpecies, removeSpecies, searchSpecies, changeAlerts } = await import(pathToFileURL(out).href);
 
 test("a nota aceita vírgula ou ponto e qualquer valor de 0 a 10", () => {
   assert.deepEqual(parseGrade("3,8"), { ok: true, value: 3.8 });
@@ -46,10 +46,11 @@ test("a busca acha pelo começo ou pelo meio do nome e esconde o que já está n
   assert.equal(searchSpecies(all, "i", [], 2).length, 2);
 });
 
-test("o resumo diz em palavras o que vai avisar", () => {
-  const base = { on: true, species: [], p4: false, shiny: false, minGrade: null };
-  assert.equal(alertSummary({ ...base, on: false, shiny: true }), "Aviso desligado.");
-  assert.equal(alertSummary(base), "Ligado, mas sem nenhum critério marcado.");
-  assert.equal(alertSummary({ ...base, shiny: true, p4: true, minGrade: 4.3, species: ["Mew", "Dratini"] }), "Avisa quando capturar: Shiny, P4+, nota 4,3 ou mais, 2 espécies da lista.");
-  assert.equal(alertSummary({ ...base, species: ["Mew"] }), "Avisa quando capturar: 1 espécie da lista.");
+test("o menu de caixinhas liga no primeiro critério, desliga no último e não reaproveita o que estava desligado", () => {
+  const off = { on: false, species: ["Mew"], p4: true, shiny: false, minGrade: 4 };
+  assert.deepEqual(changeAlerts(off, { shiny: true }), { on: true, species: [], p4: false, p45: false, shiny: true, minGrade: null });
+  const on = { on: true, species: [], p4: false, p45: true, shiny: false, minGrade: null };
+  assert.equal(changeAlerts(on, { p45: false }).on, false);
+  assert.equal(changeAlerts(on, { minGrade: 4.3 }).on, true);
+  assert.equal(changeAlerts(on, { on: false }).on, false);
 });

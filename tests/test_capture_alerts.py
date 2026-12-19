@@ -47,13 +47,13 @@ def test_an_empty_grade_means_no_grade_filter(raw):
 # ---------------------------------------------------------------- configuração
 def test_by_default_nothing_is_announced():
     a = alerts()
-    assert a.config() == {"on": False, "species": [], "p4": False, "shiny": False, "minGrade": None}
+    assert a.config() == {"on": False, "species": [], "p4": False, "p45": False, "shiny": False, "minGrade": None}
     assert a.reasons({"name": "Mew", "shiny": True}, 9.9, 6) == []
 
 
 def test_the_config_is_kept_and_cleaned():
     a = alerts(on=True, species=["Dratini", " dratini ", "", "Mew"], p4=True, shiny=True, min_grade="4,3")
-    assert a.config() == {"on": True, "species": ["Dratini", "Mew"], "p4": True, "shiny": True, "minGrade": 4.3}
+    assert a.config() == {"on": True, "species": ["Dratini", "Mew"], "p4": True, "p45": False, "shiny": True, "minGrade": 4.3}
 
 
 def test_turning_it_on_without_any_criterion_is_refused():
@@ -72,10 +72,10 @@ def test_each_criterion_alone_is_enough():
     a = alerts(on=True, species=["Dratini"], p4=True, shiny=True, min_grade="4,3")
     assert a.reasons({"name": "Dratini"}, 1.0, 0) == ["espécie na lista"]
     assert a.reasons({"name": "Pidgey", "shiny": True}, 1.0, 0) == ["Shiny"]
-    assert a.reasons({"name": "Pidgey"}, 1.0, 4) == ["P4+"]
-    assert a.reasons({"name": "Pidgey"}, 4.3, 0) == ["nota 4,3 ou mais"]
-    assert a.reasons({"name": "Pidgey"}, 4.29, 3) == []
-    assert a.reasons({"name": "dratini", "shiny": True}, 5.0, 5) == ["espécie na lista", "Shiny", "P4+", "nota 4,3 ou mais"]
+    assert a.reasons({"name": "Pidgey"}, 1.0, 4) == ["P4"]
+    assert a.reasons({"name": "Pidgey"}, 4.3, 0) == ["P4", "nota 4,3 ou mais"]
+    assert a.reasons({"name": "Pidgey"}, 3.99, 3) == []
+    assert a.reasons({"name": "dratini", "shiny": True}, 5.0, 5) == ["espécie na lista", "Shiny", "P4", "nota 4,3 ou mais"]
 
 
 def test_only_the_marked_criteria_count():
@@ -138,8 +138,8 @@ def test_a_matching_capture_sends_a_notification(env):  # noqa: F811
     conn.capalerts.configure(on=True, shiny=True, p4=True)
     conn.captures.on_pokemon({"id": 9, "speciesId": 25, "name": "Pikachu", "shiny": True}, 4.3, 4)
     assert len(sent) == 1
-    assert "Pikachu" in sent[0][1] and "Shiny" in sent[0][1] and "P4+" in sent[0][1]
-    conn.captures.on_pokemon({"id": 10, "speciesId": 25, "name": "Pikachu"}, 4.3, 1)
+    assert "Pikachu" in sent[0][1] and "Shiny" in sent[0][1] and "P4" in sent[0][1]
+    conn.captures.on_pokemon({"id": 10, "speciesId": 25, "name": "Pikachu"}, 3.9, 1)
     assert len(sent) == 1                                                 # sem critério batendo: não avisa
 
 
@@ -163,3 +163,27 @@ def test_the_card_counter_follows_the_alert_criteria(env):  # noqa: F811
     conn.captures.caught()
     conn.captures.update({"pokemons": [{"id": i, "speciesId": 25, "shiny": True, "ivs": {"a": 10}} for i in (1, 2, 3)]})
     assert conn.captures.counts()["alert"] == 1                           # aviso desligado: não conta nada novo
+
+
+def test_p45_and_p4_follow_the_grade():
+    a = alerts(on=True, p45=True)
+    assert a.reasons({"name": "X"}, 4.5, 0) == ["P4,5"]
+    assert a.reasons({"name": "X"}, 4.49, 6) == []
+    assert alerts(on=True, p4=True).reasons({"name": "X"}, 4.0, 0) == ["P4"]
+
+
+def test_the_tracker_keeps_the_listed_captures_of_the_session():
+    estado = {"pokemons": []}
+    t = CaptureTracker(clock=lambda: 0.0, grade=lambda pk: pk["nota"])
+    t.on_pokemon = lambda pk, grade, perfect: bool(pk.get("shiny"))
+    t.reset(estado)
+    for i, shiny in ((1, False), (2, True), (3, True)):
+        t.caught()
+        estado["pokemons"] = [*estado["pokemons"], {"id": i, "speciesId": 25, "ivs": WEAK, "nota": 3.0, "shiny": shiny}]
+        t.update(estado)
+    assert [x["id"] for x in t.listed()] == [3, 2] and t.listed()[0]["name"] == "Pikachu" and t.counts()["alert"] == 2
+    other = CaptureTracker()
+    other.load(t.dump())
+    assert [x["id"] for x in other.listed()] == [3, 2] and other.counts()["alert"] == 2
+    other.clear()
+    assert other.listed() == []

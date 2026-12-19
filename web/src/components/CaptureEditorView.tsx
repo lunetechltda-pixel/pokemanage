@@ -1,11 +1,11 @@
 /** Editor de captura e avisos, por conta: a espécie decide a bola; Shiny, P4+ e nota decidem o aviso. */
-import { Plus, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { ChevronDown, Plus, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AccountBar, AccountPanel } from "@/components/AccountBar";
-import { Switch } from "@/components/bossUi";
+import { AlertsMenu } from "@/components/AlertsMenu";
 import { Notice, errorText } from "@/components/form";
 import { captureApi, type FilterConfig, type FilterMode } from "@/lib/captureApi";
-import { addSpecies, alertSummary, gradeText, parseGrade, removeSpecies, searchSpecies, type AlertConfig } from "@/lib/captureEditor";
+import { addSpecies, removeSpecies, searchSpecies } from "@/lib/captureEditor";
 import { useAccountIds } from "@/lib/telemetry";
 
 const MODES: { id: FilterMode; title: string; desc: string }[] = [
@@ -134,104 +134,39 @@ function BallFilter({ acc }: { acc: string }) {
   );
 }
 
-function Alerts({ acc }: { acc: string }) {
-  const [cfg, setCfg] = useState<AlertConfig | null>(null);
-  const [grade, setGrade] = useState("");
-  const [useGrade, setUseGrade] = useState(false);
-  const [names, setNames] = useState<string[]>([]);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const load = (r: AlertConfig) => {
-    setCfg({ on: r.on, species: r.species, p4: r.p4, shiny: r.shiny, minGrade: r.minGrade });
-    setUseGrade(r.minGrade != null);
-    setGrade(gradeText(r.minGrade));
-  };
-  useEffect(() => {
-    setCfg(null);
-    setMsg(null);
-    captureApi.alerts(acc).then(
-      (r) => {
-        load(r);
-        setNames(r.suggestions);
-      },
-      (e) => setMsg({ ok: false, text: errorText(e, "Não consegui ler os avisos.") }),
-    );
-  }, [acc]);
-  if (!cfg) return <section className="card p-5 text-sm text-mute">{msg ? <Notice msg={msg} /> : "Carregando os avisos…"}</section>;
-  const parsed = useGrade ? parseGrade(grade) : { ok: true as const, value: null };
-  const gradeBad = useGrade && (!parsed.ok || parsed.value == null);
-  const set = (patch: Partial<AlertConfig>) => {
-    setCfg({ ...cfg, ...patch });
-    setMsg(null);
-  };
-  const save = async () => {
-    setBusy(true);
-    try {
-      const r = await captureApi.saveAlerts(acc, { ...cfg, minGrade: useGrade ? grade : "" });
-      load(r);
-      setMsg({ ok: true, text: "Aviso de captura salvo." });
-    } catch (e) {
-      setMsg({ ok: false, text: errorText(e) });
-    } finally {
-      setBusy(false);
-    }
-  };
-  const preview: AlertConfig = { ...cfg, minGrade: parsed.ok ? parsed.value : null };
-  return (
-    <Section title="O que avisa no Discord" hint="Depois de cada captura o painel confere o Pokémon que entrou na mochila. Marque o que merece aviso: basta um dos critérios.">
-      <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-tile px-4 py-3">
-        <div>
-          <p className="font-semibold">{cfg.on ? "Aviso ligado" : "Aviso desligado"}</p>
-          <p className="text-xs text-mute">O aviso vai para o webhook do Discord configurado em Configurações.</p>
-        </div>
-        <Switch label="Ligar o aviso de captura" on={cfg.on} onChange={(on) => set({ on })} />
-      </div>
-      <div className="grid gap-3 md:grid-cols-2">
-        <div className="space-y-3">
-          <label className="flex items-start gap-2 text-sm">
-            <input type="checkbox" className="mt-0.5 size-4 accent-[#2EEBC8]" checked={cfg.shiny} onChange={(e) => set({ shiny: e.target.checked })} />
-            <span><b>Shiny</b><span className="block text-xs text-mute">Qualquer Pokémon Shiny capturado.</span></span>
-          </label>
-          <label className="flex items-start gap-2 text-sm">
-            <input type="checkbox" className="mt-0.5 size-4 accent-[#2EEBC8]" checked={cfg.p4} onChange={(e) => set({ p4: e.target.checked })} />
-            <span><b>P4 ou superior (P4+)</b><span className="block text-xs text-mute">Quatro ou mais IVs perfeitos.</span></span>
-          </label>
-          <div className="space-y-1.5">
-            <label className="flex items-start gap-2 text-sm">
-              <input type="checkbox" className="mt-0.5 size-4 accent-[#2EEBC8]" checked={useGrade} onChange={(e) => setUseGrade(e.target.checked)} />
-              <span><b>Nota mínima</b><span className="block text-xs text-mute">Digite a nota que quiser, de 0 a 10: 3,8 · 4,3 · 4,5 (vírgula ou ponto).</span></span>
-            </label>
-            {useGrade && (
-              <div className="pl-6">
-                <input className="field w-32" inputMode="decimal" aria-label="Nota mínima" aria-invalid={gradeBad} placeholder="Ex.: 4,3" value={grade} onChange={(e) => { setGrade(e.target.value); setMsg(null); }} />
-                {gradeBad && grade.trim() !== "" && <p className="mt-1 text-xs text-poke-red">Digite uma nota de 0 a 10, como 3,8 ou 4.3.</p>}
-              </div>
-            )}
-          </div>
-        </div>
-        <SpeciesPicker label="Avisar também destas espécies" all={names} value={cfg.species} onChange={(species) => set({ species })} />
-      </div>
-      <p className="text-sm text-mute" role="status">{alertSummary(preview)}</p>
-      <div className="flex flex-wrap items-center gap-3">
-        <button type="button" className="btn btn-primary" disabled={busy || gradeBad} onClick={() => void save()}>Salvar aviso de captura</button>
-        <Notice msg={msg} />
-      </div>
-    </Section>
-  );
-}
-
-export function CaptureEditorView() {
+/** Captura e avisos de cada conta, dentro da tela dos perfis de Hunt. Abre sozinho quando se chega pela Pokébola. */
+export function CaptureSection() {
   const ids = useAccountIds();
   const [picked, setPicked] = useState("");
+  const [open, setOpen] = useState(() => location.hash.includes("captura"));
+  const box = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (location.hash.includes("captura")) box.current?.scrollIntoView({ block: "start" });
+  }, []);
   const acc = ids.includes(picked) ? picked : (ids[0] ?? "");
-  if (!acc) return <p className="card p-10 text-center text-mute">Aguardando as contas… Para adicionar uma, abra Configurações.</p>;
+  if (!acc) return null;
   return (
-    <div>
-      <AccountBar value={acc} onChange={setPicked} label="Conta do editor de captura" />
-      <AccountPanel account={acc} className="space-y-3">
-        <BallFilter key={`f${acc}`} acc={acc} />
-        <Alerts key={`a${acc}`} acc={acc} />
-      </AccountPanel>
-    </div>
+    <section ref={box} className="card p-4 sm:p-5">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-center justify-between gap-3 text-left">
+        <span>
+          <span className="section-title block">Captura e avisos</span>
+          <span className="mt-0.5 block text-sm text-mute">Em quais espécies jogar a bola e o que merece aviso, conta por conta.</span>
+        </span>
+        <ChevronDown className={`size-5 shrink-0 text-mute transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
+      </button>
+      {open && (
+        <div className="mt-4">
+          <AccountBar value={acc} onChange={setPicked} label="Conta de captura e avisos" />
+          <AccountPanel account={acc} className="space-y-3">
+            <BallFilter key={`f${acc}`} acc={acc} />
+            <section className="card space-y-3 p-4 sm:p-5">
+              <h2 className="text-lg font-semibold">Avisos</h2>
+              <p className="text-sm text-mute">O jogo só mostra Shiny e nota depois da captura: marque o que merece aviso, basta um.</p>
+              <AlertsMenu key={acc} acc={acc} />
+            </section>
+          </AccountPanel>
+        </div>
+      )}
+    </section>
   );
 }

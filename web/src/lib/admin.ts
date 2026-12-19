@@ -38,6 +38,11 @@ export interface AdminAccount {
   deviceHint: string;
   enabled: boolean;
   proxy: ProxyView | null;
+  proxyId?: number | null;
+  backupProxyId?: number | null;
+  proxyLabel?: string;
+  backupLabel?: string;
+  onBackup?: boolean;
   options: AccountOptions;
   tokenStatus: string;
   tokenDetail: string;
@@ -51,6 +56,33 @@ export interface ProxyInput {
   port: number;
   username: string;
   password?: string | null;
+}
+export interface SavedProxyInput {
+  label: string;
+  scheme: string;
+  host: string;
+  port: number;
+  username: string;
+  password: string;
+}
+/** Proxy salvo, como o servidor devolve (a senha nunca vem). */
+export interface SavedProxy {
+  id: number;
+  label: string;
+  scheme: string;
+  host: string;
+  port: number;
+  username: string;
+  hasPassword: boolean;
+  lastCheckAt: number | null;
+  lastCheckOk: boolean | null;
+  lastIp: string | null;
+  lastLatencyMs: number | null;
+  lastProvider: string | null;
+  lastVerdict: string | null;
+  lastError: string | null;
+  primary: string[];
+  backup: string[];
 }
 export interface TestResult {
   ok: boolean;
@@ -220,7 +252,7 @@ export const kamiApi = {
 export const admin = {
   accounts: () => call<{ max: number; accounts: AdminAccount[] }>("GET", "/api/accounts"),
   loginWindowStatus: () => call<{ available: boolean }>("GET", "/api/login-window"),
-  openLoginWindow: (at?: { cx: number; cy: number; dpr: number }) =>
+  openLoginWindow: (at?: { cx: number; cy: number; dpr: number; proxy_id?: number | null; proxy?: ProxyInput | null }) =>
     call<{ ok: boolean; nick: string; loginId: string }>("POST", "/api/login-window", at ?? {}),
   importAccount: (b: {
     login_id?: string;
@@ -229,6 +261,8 @@ export const admin = {
     token?: string;
     device_id?: string;
     proxy?: ProxyInput | null;
+    proxy_id?: number | null;
+    backup_proxy_id?: number | null;
     skip_test?: boolean;
   }) => call<ImportResult>("POST", "/api/accounts/import", b),
   patch: (id: number, b: Record<string, unknown>) => call<{ ok: boolean; account: AdminAccount }>("PATCH", `/api/accounts/${id}`, b),
@@ -237,6 +271,11 @@ export const admin = {
   closeGame: (id: number) => call<{ ok: boolean; closed: boolean }>("POST", `/api/accounts/${id}/close-game`),
   restart: (id: number) => call<{ ok: boolean }>("POST", `/api/accounts/${id}/restart`),
   test: (id: number) => call<TestResult>("POST", `/api/accounts/${id}/test`),
+  proxies: () => call<{ proxies: SavedProxy[]; maxPerProxy: number }>("GET", "/api/proxies"),
+  addProxy: (p: SavedProxyInput) => call<{ ok: boolean; proxy: SavedProxy }>("POST", "/api/proxies", p),
+  editProxy: (id: number, p: SavedProxyInput) => call<{ ok: boolean; proxy: SavedProxy }>("PATCH", `/api/proxies/${id}`, p),
+  removeProxy: (id: number) => call<{ ok: boolean }>("DELETE", `/api/proxies/${id}`),
+  checkProxy: (id: number) => call<{ ok: boolean; proxy: SavedProxy }>("POST", `/api/proxies/${id}/test`, undefined, 45000),
   testProxy: (proxy: ProxyInput, accountId?: number) =>
     call<{ ok: boolean; ip?: string; detail?: string }>("POST", "/api/proxy/test", { proxy, account_id: accountId ?? null }),
   settings: () => call<GlobalSettings>("GET", "/api/settings"),

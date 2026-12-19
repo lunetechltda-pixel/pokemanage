@@ -174,6 +174,11 @@ def equipped_rows(c: "AccountConnection") -> dict:
     return {"potion": potion, "ball": ball, "options": options}
 
 
+def _live_proxy(c):
+    """O proxy que a conta está usando agora (o reserva, se o principal caiu)."""
+    return getattr(c, "proxy", None) or getattr(c.acc, "proxy", None)
+
+
 def _pending_hunt(c: "AccountConnection") -> dict | None:
     slug = c.pending_hunt
     if not slug:
@@ -237,6 +242,8 @@ def account_snapshot(c: "AccountConnection") -> dict:
         "hunt": {"slug": s.slug, "kills": s.kills, "minutes": round(s.elapsed_h * 60, 1)} if s else None,
         "vip": (est.get("loja") or {}).get("vipAte", 0) > (est.get("servidorAgora") or 0),
         "proxy": getattr(getattr(c.acc, "proxy", None), "scheme", None),
+        "proxyName": getattr(_live_proxy(c), "name", "") or getattr(_live_proxy(c), "host", None),
+        "proxyBackup": bool(getattr(c, "on_backup", False)),
         "xpBonus": xp_bonus_of(est, c.market.server_now_ms()),     # a tag do cartão: só o bônus em %, nunca o XP/h
         "huntName": s.nome if s else None,
         "map": _map_info(c, slug),

@@ -78,19 +78,21 @@ def centered_origin(cx: float, cy: float, dpr: float) -> tuple[int, int]:
     return max(0, round((cx - WIN_W / 2) * dpr)), max(0, round((cy - WIN_H / 2) * dpr))
 
 
-async def run(timeout: float = 300.0, center: tuple[float, float, float] | None = None) -> dict:
+async def run(timeout: float = 300.0, center: tuple[float, float, float] | None = None,
+              proxy_port: int | None = None) -> dict:
     """Abre a janela de login e devolve {nick, token, dispositivo}. Levanta LoginError.
     `center` = (cx, cy, dpr): ponto do painel sobre o qual a janela abre centralizada."""
     import asyncio
     import os
     import tempfile
-    if not available():
+    if not available() or (proxy_port and sys.platform != "win32"):   # só o WebView2 aceita o proxy
         raise LoginError("unavailable")
     fd, out_path = tempfile.mkstemp(prefix="pokeidle-login-", suffix=".json")
     os.close(fd)
     proc = await asyncio.create_subprocess_exec(
         *_command(), "--out", out_path,
-        *(["--at", *(f"{v:.2f}" for v in center)] if center else []), stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+        *(["--at", *(f"{v:.2f}" for v in center)] if center else []),
+        *(["--proxy-port", str(int(proxy_port))] if proxy_port else []), stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
     try:
         try:
             await asyncio.wait_for(proc.wait(), timeout)
@@ -134,6 +136,11 @@ def main() -> int:
             pos["x"], pos["y"] = centered_origin(cx, cy, dpr)
         except (ValueError, IndexError):
             pos = {}
+    if "--proxy-port" in argv:            # o relé fica no processo do bot: aqui só o endereço local dele
+        import os
+        import browser_proxy
+        port = int(argv[argv.index("--proxy-port") + 1])
+        os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = " ".join(browser_proxy.chromium_args(port))
     window = webview.create_window("Entrar no PokeIdle", GAME_URL, width=WIN_W, height=WIN_H,
                                    min_size=(360, 560), on_top=True, **pos)   # sempre à frente do navegador
 

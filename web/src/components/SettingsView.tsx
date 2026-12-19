@@ -15,6 +15,8 @@ import { ConfirmDialog, Reveal } from "@/components/ui";
 import { KamiPanel } from "@/components/KamiPanel";
 import { UI_SCALES, setScale, useUiScale } from "@/lib/uiScale";
 import { PROXY_SCHEMES as SCHEMES, parseProxyUrl } from "@/lib/proxyUrl";
+import { AccountProxyFields, ProxiesSection } from "@/components/ProxiesSection";
+import { choiceBody, choiceOf, type ProxyChoice } from "@/lib/proxyChoice";
 import {
   AuthError,
   BOOKMARKLET,
@@ -25,6 +27,7 @@ import {
   type GlobalSettings,
   type ImportResult,
   type ProxyInput,
+  type SavedProxy,
 } from "@/lib/admin";
 import type { AccountStatus } from "@/lib/types";
 import { everyWhileVisible } from "@/lib/visible";
@@ -221,6 +224,21 @@ function proxyInput(f: ProxyForm, keepPassword = false): ProxyInput | null {
 
 const PROXY_SCHEMES = SCHEMES;
 
+/** Os proxies salvos e o limite por IP, para as telas de conta. */
+function useProxies() {
+  const [data, setData] = useState<{ proxies: SavedProxy[]; maxPerProxy: number }>({ proxies: [], maxPerProxy: 4 });
+  const reload = useCallback(async () => {
+    try {
+      const r = await admin.proxies();
+      if (Array.isArray(r.proxies)) setData(r);
+    } catch {
+      /* a lista de contas já mostra o erro de conexão */
+    }
+  }, []);
+  useEffect(() => void reload(), [reload]);
+  return { ...data, reload };
+}
+
 function ProxyFields({ value, onChange, accountId, hasSavedPassword }: { value: ProxyForm; onChange: (v: ProxyForm) => void; accountId?: number; hasSavedPassword?: boolean }) {
   const [res, setRes] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -354,7 +372,20 @@ export function AddAccountDialog({ onClose, onDone, withProxy = false }: { onClo
   const [text, setText] = useState("");
   const [manual, setManual] = useState({ nick: "", token: "", device: "" });
   const [proxy, setProxy] = useState<ProxyForm>(EMPTY_PROXY);
-  const [useProxy, setUseProxy] = useState(withProxy);
+  const [choice, setChoice] = useState<ProxyChoice>({ mode: "none", proxyId: null, backupId: null });
+  const saved = useProxies();
+  // "Conta com proxy": já abre com o primeiro proxy salvo (ou o campo de digitar, se não houver nenhum).
+  useEffect(() => {
+    if (!withProxy) return;
+    const first = saved.proxies[0];
+    setChoice((c) => (c.mode !== "none" && !(c.mode === "manual" && first && !proxy.host) ? c : first ? { mode: "saved", proxyId: first.id, backupId: null } : { mode: "manual", proxyId: null, backupId: null }));
+  }, [withProxy, saved.proxies.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const proxyBody = () => {
+    const p = choice.mode === "manual" ? proxyInput(proxy) : null;
+    if (choice.mode === "manual" && (!p || !p.port)) throw new Error("Preencha o host e a porta do proxy (ou escolha outra opção).");
+    if (withProxy && choice.mode === "none") throw new Error("Escolha o proxy desta conta.");
+    return choiceBody(choice, p);
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -372,7 +403,10 @@ export function AddAccountDialog({ onClose, onDone, withProxy = false }: { onClo
     setFailed(null);
     try {
       // Centro da janela do navegador (px CSS): a janela do jogo abre centralizada sobre o painel.
+      const body = proxyBody(); // o login na janela já sai pelo proxy escolhido
       const r = await admin.openLoginWindow({
+        proxy_id: body.proxy_id ?? null,
+        proxy: body.proxy ?? null,
         cx: window.screenX + window.outerWidth / 2,
         cy: window.screenY + window.outerHeight / 2,
         dpr: window.devicePixelRatio || 1,
@@ -389,10 +423,9 @@ export function AddAccountDialog({ onClose, onDone, withProxy = false }: { onClo
     setError(null);
     setFailed(null);
     try {
-      const p = useProxy || withProxy ? proxyInput(proxy) : null;
-      if ((useProxy || withProxy) && (!p || !p.port)) throw new Error("Preencha o host e a porta do proxy (ou desmarque a opção).");
+      const chosen = proxyBody();
       const base = method === "janela" ? { login_id: login?.id } : method === "manual" ? { nick: manual.nick, token: manual.token, device_id: manual.device } : { text };
-      const r = await admin.importAccount({ ...base, proxy: p, skip_test: skipTest });
+      const r = await admin.importAccount({ ...base, ...chosen, skip_test: skipTest });
       if (!r.ok) {
         setFailed(r.test?.detail || "O teste de conexão falhou.");
         return;
@@ -439,9 +472,13 @@ export function AddAccountDialog({ onClose, onDone, withProxy = false }: { onClo
       </Notice>
       {withProxy && (
         <Notice tone="ok">
-          A conta nova usa o proxy abaixo no bot e na janela do jogo, numa sessão só dela. Ela aparece no Dashboard com o ícone de proxy.
+          A conta nova usa o proxy abaixo no login, no bot e na janela do jogo. Ela aparece no Dashboard com o nome do proxy.
         </Notice>
       )}
+
+      <div className="rounded-lg border border-line p-3">
+        <AccountProxyFields value={choice} onChange={setChoice} proxies={saved.proxies} max={saved.maxPerProxy} manual={<ProxyFields value={proxy} onChange={setProxy} />} />
+      </div>
 
       <div className="flex gap-1.5" role="tablist">
         {(
@@ -501,14 +538,6 @@ export function AddAccountDialog({ onClose, onDone, withProxy = false }: { onClo
       )}
       {method !== "manual" && method !== "janela" && text.trim() && !parsePaste(text) && <Notice tone="error">Não reconheci esse formato. Cole o JSON copiado pelo favorito ou pelo console.</Notice>}
 
-      <div className="space-y-2.5 rounded-lg border border-line p-3">
-        <Check2 checked={useProxy || withProxy} onChange={(v) => setUseProxy(withProxy ? true : v)}>
-          Usar proxy nesta conta
-        </Check2>
-        {!useProxy && <p className="text-xs text-mute">Sem proxy, a conta conecta pelo IP desta máquina.</p>}
-        {(useProxy || withProxy) && <ProxyFields value={proxy} onChange={setProxy} />}
-      </div>
-
       {error && <Notice tone="error">{error}</Notice>}
       {failed && (
         <Notice tone="error">
@@ -538,6 +567,8 @@ function EditAccountDialog({ acc, onClose, onDone }: { acc: AdminAccount; onClos
   const [proxy, setProxy] = useState<ProxyForm>(
     acc.proxy ? { scheme: acc.proxy.scheme, host: acc.proxy.host, port: String(acc.proxy.port), username: acc.proxy.username, password: "" } : EMPTY_PROXY,
   );
+  const [choice, setChoice] = useState<ProxyChoice>(() => choiceOf(acc));
+  const saved = useProxies();
   const [paste, setPaste] = useState("");
   const [guide, setGuide] = useState<"bookmarklet" | "console">("bookmarklet");
   const [busy, setBusy] = useState(false);
@@ -547,8 +578,9 @@ function EditAccountDialog({ acc, onClose, onDone }: { acc: AdminAccount; onClos
     setBusy(true);
     setError(null);
     try {
-      const body: Record<string, unknown> = { proxy: proxyInput(proxy, true) };
-      if (proxy.host.trim() && !Number(proxy.port)) throw new Error("Informe a porta do proxy.");
+      const manual = choice.mode === "manual" ? proxyInput(proxy, true) : null;
+      if (choice.mode === "manual" && (!manual || !manual.port)) throw new Error("Preencha o host e a porta do proxy.");
+      const body: Record<string, unknown> = choiceBody(choice, manual);
       if (paste.trim()) {
         const p = parsePaste(paste);
         if (!p?.token) throw new Error("Não reconheci os dados colados para atualizar o token.");
@@ -569,8 +601,8 @@ function EditAccountDialog({ acc, onClose, onDone }: { acc: AdminAccount; onClos
     <Modal title={`Editar ${acc.nick}`} onClose={onClose} wide>
       <div>
         <h3 className="mb-2 text-sm font-bold uppercase tracking-wide text-mute">Proxy</h3>
-        <ProxyFields value={proxy} onChange={setProxy} accountId={acc.numericId} hasSavedPassword={acc.proxy?.hasPassword} />
-        <p className="mt-1.5 text-xs text-mute">Deixe o host vazio para conectar sem proxy.</p>
+        <AccountProxyFields value={choice} onChange={setChoice} proxies={saved.proxies} max={saved.maxPerProxy}
+          manual={<ProxyFields value={proxy} onChange={setProxy} accountId={acc.numericId} hasSavedPassword={acc.proxy?.hasPassword} />} />
       </div>
       <p className="text-sm text-mute">Poção, Pokébola, captura e onde caçar ficam nos perfis, na aba <a href="#automacao" className="text-poke-gold underline">Automação</a>.</p>
       <details className="rounded-lg border border-line px-3 py-2.5" open={!!acc.blocked || acc.tokenStatus === "invalid"}>
@@ -608,7 +640,7 @@ function EditAccountDialog({ acc, onClose, onDone }: { acc: AdminAccount; onClos
 }
 
 // ------------------------------------------------------------------ linha de conta
-function AccountRow({ acc, onChanged }: { acc: AdminAccount; onChanged: () => void }) {
+function AccountRow({ acc, onChanged, proxies }: { acc: AdminAccount; onChanged: () => void; proxies: SavedProxy[] }) {
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -636,8 +668,9 @@ function AccountRow({ acc, onChanged }: { acc: AdminAccount; onChanged: () => vo
           <div className="flex items-center gap-2.5">
             <StatusPill status={status} />
             <span className="truncate text-base font-extrabold sm:text-lg">{acc.nick}</span>
-            <Chip on={!!acc.proxy} label="Proxy" />
+            <Chip on={!!acc.proxy} label={acc.proxyLabel || (acc.proxy ? "Proxy próprio" : "Sem proxy")} />
           </div>
+          {acc.proxy && <AccountProxyLine acc={acc} proxies={proxies} />}
           {status !== "online" && <p className="mt-1 break-words text-sm text-mute">{text}</p>}
         </div>
         <div className="flex flex-wrap gap-1.5">
@@ -690,6 +723,17 @@ function AccountRow({ acc, onChanged }: { acc: AdminAccount; onChanged: () => vo
         }
       />
     </div>
+  );
+}
+
+/** Qual proxy a conta usa e como foi o último teste dele. */
+function AccountProxyLine({ acc, proxies }: { acc: AdminAccount; proxies: SavedProxy[] }) {
+  const current = proxies.find((p) => p.id === (acc.onBackup ? acc.backupProxyId : acc.proxyId));
+  return (
+    <p className="mt-1 break-words text-xs text-mute">
+      {acc.onBackup ? <b className="text-poke-gold">Usando o reserva ({acc.backupLabel}): o principal falhou. </b> : acc.backupLabel ? `Reserva: ${acc.backupLabel}. ` : ""}
+      {!current ? `${acc.proxy!.scheme}://${acc.proxy!.host}:${acc.proxy!.port}` : current.lastCheckAt == null ? "Proxy ainda não testado." : current.lastCheckOk ? `Último teste: IP ${current.lastIp}.` : `Último teste falhou: ${current.lastError}`}
+    </p>
   );
 }
 
@@ -1094,6 +1138,7 @@ export function SettingsView() {
   const [data, setData] = useState<{ max: number; accounts: AdminAccount[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const saved = useProxies();
 
   const load = useCallback(async () => {
     try {
@@ -1141,7 +1186,7 @@ export function SettingsView() {
             Adicionar conta
           </button>
         </div>
-        {full && <p className="text-sm text-mute">Limite de {data?.max} contas (regra do jogo: 4 por pessoa). Remova uma para adicionar outra.</p>}
+        {full && <p className="text-sm text-mute">Limite de {data?.max} contas. Remova uma para adicionar outra.</p>}
         {error && <Notice tone="error">{error}</Notice>}
         {data && data.accounts.length === 0 && (
           <div className="card p-8 text-center text-mute">Nenhuma conta ainda. Clique em <b>Adicionar conta</b> para começar.</div>
@@ -1149,10 +1194,14 @@ export function SettingsView() {
         <div className="space-y-2.5">
           {data?.accounts.map((a, n) => (
             <Reveal key={a.id} index={n + 2} step={0.06}>
-              <AccountRow acc={a} onChanged={load} />
+              <AccountRow acc={a} onChanged={() => { void load(); void saved.reload(); }} proxies={saved.proxies} />
             </Reveal>
           ))}
         </div>
+      </Reveal>
+
+      <Reveal index={2}>
+        <ProxiesSection proxies={saved.proxies} max={saved.maxPerProxy} onChanged={() => { void saved.reload(); void load(); }} />
       </Reveal>
 
       <Reveal index={3}>

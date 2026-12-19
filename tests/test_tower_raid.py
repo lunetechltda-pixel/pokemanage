@@ -5,6 +5,7 @@ import time
 
 import pytest
 
+import tower_boss
 from tower_raid import TowerRaid
 
 
@@ -90,8 +91,7 @@ def test_defaults_off_and_validation():
     assert tr.config() == {"raid": False, "tower": False, "target": 10, "hour": 18, "minute": 0, "jitter": 20,
                            "keepRaidToken": True, "onShortage": "skip", "maxTokenPrice": 0,
                            "choices": {"chefe": ["cura"], "comum": ["dano"]}, "smart": False, "targets": {},
-                           "boss": {"on": False, "order": ["reviver", "curar", "aoe"], "revive": {"slots": [], "order": [1, 2, 3, 4, 5]},
-                                    "heal": {"slots": [1, 2, 3, 4, 5], "pct": 100}, "aoe": {"slots": [], "order": [1, 2, 3, 4, 5], "limit": 5}}}
+                           "strategy": None, "floors": {}, "bossBlocks": {"10": tower_boss.DEFAULT_BOSS}, "boss": tower_boss.DEFAULT_BOSS}
     with pytest.raises(ValueError):
         tr.configure(target=15)
     with pytest.raises(ValueError):

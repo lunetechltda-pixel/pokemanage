@@ -24,6 +24,7 @@ import browser_choice
 import browser_proxy
 import game_window
 import login_window
+from proxy_api import register_proxy_routes
 from auth import Auth
 from config import ProxyConfig, build_account_config
 from connection import State, probe_account, probe_exit_ip
@@ -75,6 +76,8 @@ class LoginWindowIn(BaseModel):
     cx: float | None = Field(None, ge=-20000, le=20000)
     cy: float | None = Field(None, ge=-20000, le=20000)
     dpr: float | None = Field(None, ge=0.5, le=4)
+    proxy_id: int | None = None        # o login também sai pelo proxy da conta: salvo…
+    proxy: ProxyIn | None = None       # …ou digitado
 
 
 class ImportIn(BaseModel):
@@ -84,6 +87,8 @@ class ImportIn(BaseModel):
     token: str | None = None
     device_id: str | None = None
     proxy: ProxyIn | None = None
+    proxy_id: int | None = None        # proxy salvo (principal)
+    backup_proxy_id: int | None = None
     options: OptionsIn | None = None
     skip_test: bool = False            # salvar sem conectar para testar
 
@@ -94,6 +99,8 @@ class AccountPatch(BaseModel):
     device_id: str | None = None
     enabled: bool | None = None
     proxy: ProxyIn | None = None       # enviar null remove o proxy
+    proxy_id: int | None = None        # proxy salvo; null = sem proxy
+    backup_proxy_id: int | None = None
     options: OptionsIn | None = None
 
 
@@ -199,8 +206,12 @@ def _options_dict(o: OptionsIn | None) -> dict:
 
 # ----------------------------------------------------------------- rotas
 def register_admin_routes(app: FastAPI, manager: "AccountManager", store: Store, auth: Auth) -> None:
+    from manager import LimitReached
+
     def guard(request: Request, tok: str | None) -> JSONResponse | None:
         return auth.guard(request, tok)
+
+    register_proxy_routes(app, manager, store, guard)
 
     def _public(row: dict) -> dict:
         conn = manager.get(row["id"])
@@ -211,6 +222,10 @@ def register_admin_routes(app: FastAPI, manager: "AccountManager", store: Store,
             "enabled": row["enabled"],
             "proxy": {"scheme": p["scheme"], "host": p["host"], "port": p["port"],
                       "username": p["username"], "hasPassword": bool(p["password"])} if p else None,
+            "proxyId": row["proxy_id"], "backupProxyId": row["backup_proxy_id"],
+            "proxyLabel": p["label"] if p else "",
+            "backupLabel": row["backup"]["label"] if row["backup"] else "",
+            "onBackup": bool(conn and getattr(conn, "on_backup", False)),
             "options": {**config.OPTION_DEFAULTS, **row["options"]},
             "tokenStatus": row["token_status"], "tokenDetail": row["token_detail"],
             "state": conn.state.value if conn else ("STOPPED" if not row["enabled"] else "STARTING"),
@@ -218,10 +233,10 @@ def register_admin_routes(app: FastAPI, manager: "AccountManager", store: Store,
             "blocked": conn.block if conn else None,
         }
 
-    def _warnings(creds: dict, proxy: dict | None, ignore_id: int | None = None) -> list[str]:
+    def _warnings(creds: dict, proxy: dict | None, ignore_id: int | None = None, shared: bool = False) -> list[str]:
         out: list[str] = []
         others = [r for r in store.list_accounts() if r["id"] != ignore_id]
-        if proxy and any(r["proxy"] and (r["proxy"]["host"], r["proxy"]["port"]) == (proxy["host"], proxy["port"])
+        if proxy and not shared and any(r["proxy"] and (r["proxy"]["host"], r["proxy"]["port"]) == (proxy["host"], proxy["port"])
                          for r in others):
             out.append("Outra conta usa o mesmo proxy. Confirme que o plano do proxy permite conexões simultâneas.")
         if not proxy:
@@ -250,6 +265,13 @@ def register_admin_routes(app: FastAPI, manager: "AccountManager", store: Store,
             return r
         return {"available": _is_local(request) and login_window.available()}
 
+    def _login_proxy(body: LoginWindowIn | None) -> dict | None:
+        if body is None:
+            return None
+        if body.proxy_id is not None:
+            return store.resolve_proxy({"proxy_id": body.proxy_id})["proxy"]
+        return _proxy_dict(body.proxy)
+
     def _store_login(found: dict) -> str:
         now = time.monotonic()
         for k in [k for k, (_, exp) in pending_logins.items() if exp < now]:
@@ -269,14 +291,25 @@ def register_admin_routes(app: FastAPI, manager: "AccountManager", store: Store,
         if login_lock.locked():
             return JSONResponse({"error": "Já existe uma janela de login aberta."}, status_code=409)
         async with login_lock:
+            relay = None
             try:
                 center = (body.cx, body.cy, body.dpr or 1.0) if body and body.cx is not None and body.cy is not None else None
-                found = await login_window.run(center=center)
+                try:
+                    chosen = _login_proxy(body)
+                except ValueError as e:
+                    return JSONResponse({"error": str(e)}, status_code=400)
+                if chosen:                       # o login já sai pelo proxy: nunca pelo seu IP
+                    relay = browser_proxy.LocalRelay(browser_proxy.proxy_url(chosen))
+                    relay.start()
+                found = await login_window.run(center=center, **({"proxy_port": relay.port} if relay else {}))
             except login_window.LoginError as e:
                 msg = {"closed": "A janela foi fechada antes de entrar na conta.",
                        "timeout": "Tempo esgotado. Abra a janela e entre na conta de novo.",
                        "unavailable": "O navegador embutido não está disponível neste computador."}.get(e.reason, "Falha no login.")
                 return JSONResponse({"error": msg, "reason": e.reason}, status_code=409 if e.reason == "closed" else 400)
+            finally:
+                if relay:
+                    relay.stop()
         return {"ok": True, "nick": found["nick"], "loginId": _store_login(found)}
 
     @app.post("/api/accounts/import")
@@ -303,16 +336,27 @@ def register_admin_routes(app: FastAPI, manager: "AccountManager", store: Store,
         generated_device = not creds["device_id"]
         if generated_device:
             creds["device_id"] = new_device_id()
-        if store.count_accounts() >= config.MAX_ACCOUNTS:
-            return JSONResponse({"error": f"Limite de {config.MAX_ACCOUNTS} contas atingido. "
-                                          "Remova uma conta antes de adicionar outra."}, status_code=409)
         for r in store.list_accounts():
             if r["token"] == creds["token"] or r["nick"].lower() == creds["nick"].lower():
                 return JSONResponse({"error": f"A conta {r['nick']} já está cadastrada."}, status_code=409)
-        data = {**creds, "proxy": proxy, "options": _options_dict(body.options), "enabled": True}
+        try:
+            data = {**creds, "proxy": proxy, "options": _options_dict(body.options), "enabled": True}
+            if body.proxy_id is not None:
+                data["proxy_id"] = body.proxy_id
+            if body.backup_proxy_id is not None:
+                data["backup_proxy_id"] = body.backup_proxy_id
+            if store.count_accounts() >= config.MAX_ACCOUNTS:
+                raise LimitReached(f"Limite de {config.MAX_ACCOUNTS} contas atingido. Remova uma conta antes de "
+                                   "adicionar outra.")
+            manager.check_proxy(data)          # antes do teste: ele já conecta de verdade
+            resolved = store.resolve_proxy(data)
+        except LimitReached as e:
+            return JSONResponse({"error": str(e)}, status_code=409)
+        except ValueError as e:
+            return JSONResponse({"error": str(e)}, status_code=400)
         test = None
         if not body.skip_test:
-            probe_cfg = build_account_config({**data, "id": 0})
+            probe_cfg = build_account_config({**resolved, "id": 0})
             test = await probe_account(probe_cfg, manager.settings().ws_url)
             if not test["ok"]:
                 return {"ok": False, "stage": "test", "test": test}
@@ -321,7 +365,8 @@ def register_admin_routes(app: FastAPI, manager: "AccountManager", store: Store,
         acc_id = manager.add(data)
         pending_logins.pop(body.login_id or "", None)
         return {"ok": True, "account": _public(store.get_account(acc_id)), "test": test,
-                "generatedDevice": generated_device, "warnings": _warnings(creds, proxy, acc_id)}
+                "generatedDevice": generated_device,
+                "warnings": _warnings(creds, resolved.get("proxy"), acc_id, shared=body.proxy_id is not None)}
 
     @app.patch("/api/accounts/{acc_id}")
     async def patch_account(acc_id: int, body: AccountPatch, request: Request,
@@ -349,11 +394,16 @@ def register_admin_routes(app: FastAPI, manager: "AccountManager", store: Store,
             if "proxy" in sent:
                 keep = row["proxy"]["password"] if row["proxy"] else ""
                 changes["proxy"] = _proxy_dict(body.proxy, keep)
+            for key in ("proxy_id", "backup_proxy_id"):
+                if key in sent:
+                    changes[key] = getattr(body, key)
             if "options" in sent:
                 changes["options"] = _options_dict(body.options)
+            await manager.update(acc_id, changes)
+        except LimitReached as e:
+            return JSONResponse({"error": str(e)}, status_code=409)
         except ValueError as e:
             return JSONResponse({"error": str(e)}, status_code=400)
-        await manager.update(acc_id, changes)
         return {"ok": True, "account": _public(store.get_account(acc_id))}
 
     @app.delete("/api/accounts/{acc_id}")
@@ -389,14 +439,16 @@ def register_admin_routes(app: FastAPI, manager: "AccountManager", store: Store,
             conn = manager.get(acc_id)
             extra = (browser,) if browser else ()
             proxy_url = ""
+            live = getattr(conn, "proxy", None)        # o proxy que o bot está usando agora (pode ser o reserva)
             if row["proxy"]:
                 # A janela sai pelo proxy da conta, nunca pelo seu IP: antes de abrir, confere que o proxy responde
                 # e que o formato serve para o navegador. Se não, avisa o porquê e não abre.
+                p = ({"scheme": live.scheme, "host": live.host, "port": live.port, "username": live.username,
+                      "password": live.password} if isinstance(live, ProxyConfig) else row["proxy"])
                 try:
-                    proxy_url = browser_proxy.proxy_url(row["proxy"])
+                    proxy_url = browser_proxy.proxy_url(p)
                 except browser_proxy.ProxyFormatError as e:
                     return JSONResponse({"error": f"{e} A janela não foi aberta para não usar o seu IP."}, status_code=400)
-                p = row["proxy"]
                 try:
                     await asyncio.wait_for(probe_exit_ip(ProxyConfig(p["scheme"], p["host"], p["port"], p["username"],
                                                                      p["password"])), 20)

@@ -19,6 +19,7 @@ from dataclasses import replace
 from urllib.parse import urlparse
 
 import aiohttp
+import browser_proxy
 import holdings
 from aiohttp_socks import ProxyConnector
 from python_socks import ProxyError
@@ -96,6 +97,14 @@ NETWORK_FULL_KEYS = {"login.limiteOnlineIp", "login.limiteOnlineIpLista"}
 NETWORK_FULL_RETRY_S = 30
 
 
+PRIMARY_CHECK_S = 300       # usando a reserva: de quanto em quanto tempo testa o proxy principal
+PROXY_BACKOFF_MAX_S = 300   # teto da espera quando nenhum proxy da conta responde
+
+
+class ProxyDown(OSError):
+    """O túnel pelo proxy da conta não abriu (recusou, credenciais, tempo esgotado)."""
+
+
 def friendly_reason(e: BaseException) -> str:
     """Motivo da queda em linguagem simples (vai para o Discord e o painel; o detalhe técnico fica só no log)."""
     if isinstance(e, ConnectionClosed):
@@ -103,6 +112,8 @@ def friendly_reason(e: BaseException) -> str:
         if code == 1012:
             return "O jogo reiniciou o servidor."
         return "A conexão com o jogo foi interrompida."
+    if isinstance(e, ProxyDown):
+        return f"O proxy da conta não respondeu. {e}"
     if isinstance(e, ProxyError):
         return "O proxy da conta não respondeu."
     if isinstance(e, ValueError) and "scheme" in str(e).lower():
@@ -231,6 +242,8 @@ class AccountConnection:
         self.exit_ip = "?"
         self._last_frame = time.monotonic()
         self._no_proxy = account.proxy is None
+        self.proxy = account.proxy        # o proxy em uso agora: o principal ou, se ele falhar, o reserva
+        self._proxy_failures = 0          # falhas seguidas de proxy (zera ao ficar online)
         self.estado: dict = {}   # snapshot do welcome, mutado pelo HuntManager
         self.hunts: list = []
         self.mercado_cfg: dict = {}               # welcome.mercado (catálogo, preços mínimos...)
@@ -331,7 +344,7 @@ class AccountConnection:
         self.state = state
         self._update_notice(state)
         # Nunca logar token/credenciais de proxy.
-        proxy_label = "DIRETO (sem proxy)" if self._no_proxy else self.acc.proxy.label
+        proxy_label = "DIRETO (sem proxy)" if self._no_proxy else self.proxy.label
         log.info("[%s] %-15s ip=%s proxy=%s %s", self.acc.name, state.value,
                  self.exit_ip, proxy_label, msg)
         self._alert_state(state, reason)
@@ -529,11 +542,54 @@ class AccountConnection:
     # ----------------------------------------------------------- proxy utils
     async def _probe_exit_ip(self) -> str:
         """Descobre o IP de saída real (via proxy, ou direto se não configurado)."""
-        return await probe_exit_ip(None if self._no_proxy else self.acc.proxy)
+        if self._no_proxy:
+            return await probe_exit_ip(None)
+        try:
+            return await probe_exit_ip(self.proxy)
+        except Exception:  # noqa: BLE001 - a consulta de IP não decide nada: quem decide é o túnel até o jogo
+            return "?"
 
     async def _open_tunnel(self):
         """Abre socket TCP até o servidor do jogo via proxy. Só chamada quando há proxy."""
-        return await open_tunnel(self.acc, self.settings.ws_url)
+        try:
+            return await open_tunnel(replace(self.acc, proxy=self.proxy), self.settings.ws_url)
+        except Exception as e:  # noqa: BLE001 - conta com proxy nunca cai para a conexão direta
+            raise ProxyDown(browser_proxy.failure_reason(e)[1]) from e
+
+    # ----------------------------------------------------------- proxy principal e reserva
+    @property
+    def on_backup(self) -> bool:
+        return self.acc.backup_proxy is not None and self.proxy == self.acc.backup_proxy
+
+    def _proxy_failed(self, reason: str) -> None:
+        """Proxy em uso falhou: a próxima reconexão usa o outro proxy da conta (se houver)."""
+        self._proxy_failures += 1
+        spare = self.acc.proxy if self.on_backup else self.acc.backup_proxy
+        if spare is None:
+            log.warning("[%s] proxy com falha (%s); tento de novo no mesmo proxy, a conta não conecta direto",
+                        self.acc.name, reason)
+            return
+        log.warning("[%s] proxy com falha (%s); a próxima reconexão usa o outro proxy da conta (%s)",
+                    self.acc.name, reason, spare.label)
+        self.proxy = spare
+
+    async def check_primary(self) -> bool:
+        """Usando a reserva: testa o principal e volta para ele se responder."""
+        try:
+            sock = await open_tunnel(self.acc, self.settings.ws_url)
+        except Exception:  # noqa: BLE001 - ainda fora
+            return False
+        sock.close()
+        self.proxy = self.acc.proxy
+        log.info("[%s] o proxy principal voltou (%s)", self.acc.name, self.proxy.label)
+        return True
+
+    async def _watch_primary(self, ws) -> None:
+        while self.on_backup:
+            await asyncio.sleep(PRIMARY_CHECK_S)
+            if self.may_hunt() and await self.check_primary():     # no meio da Torre/Centro, espera
+                await ws.close()                                    # reconecta já pelo principal
+                return
 
     # ----------------------------------------------------------- handshake
     def _hello(self) -> str:
@@ -607,6 +663,7 @@ class AccountConnection:
                 self._rare_last = self._rare_counts()
                 self.block = None
                 self.last_reason = ""
+                self._proxy_failures = 0
                 self._online_since = time.monotonic()
                 self._set(State.ONLINE, f"welcome ok level={self.estado.get('level')}")
                 if self.on_auth_status:
@@ -626,6 +683,8 @@ class AccountConnection:
                 # Tarefas de background rodam em paralelo só enquanto a conexão
                 # viver; quando a sessão acaba (com ou sem erro), são canceladas.
                 background = self._background_tasks(ws)
+                if self.on_backup:
+                    background.append(asyncio.create_task(self._watch_primary(ws)))
 
                 recv_task = asyncio.create_task(self._recv_loop(ws))
                 try:
@@ -1268,12 +1327,28 @@ class AccountConnection:
                 continue
             except asyncio.CancelledError:
                 raise
+            except ProxyDown as e:
+                had_spare = self.acc.backup_proxy is not None
+                self._proxy_failed(str(e))
+                delay = self._proxy_delay()
+                motivo = friendly_reason(e) + (" A próxima tentativa usa o outro proxy da conta." if had_spare
+                                               else " Nova tentativa em instantes.")
+                self.last_reason = motivo
+                self._set(State.DISCONNECTED, f"falha de proxy: {e}; nova tentativa em {delay:g}s", motivo)
+                if not self._hold:
+                    await self._nap(delay)
+                continue
             except (ProxyError, OSError, aiohttp.ClientError) as e:
                 self._set(State.DISCONNECTED, f"falha de proxy/rede: {e!r}", friendly_reason(e))
             except Exception as e:  # noqa: BLE001 - supervisor não pode morrer
                 self._set(State.DISCONNECTED, f"erro: {e!r}", friendly_reason(e))
             if not self._hold:
                 await self._nap(self._reconnect_delay())
+
+    def _proxy_delay(self) -> float:
+        """Espera depois de uma falha de proxy: normal enquanto há proxy não tentado, depois dobra até o teto."""
+        tried_all = 2 if self.acc.backup_proxy is not None else 1
+        return min(config.RECONNECT_DELAY * 2 ** max(0, self._proxy_failures - tried_all), PROXY_BACKOFF_MAX_S)
 
     def _reconnect_delay(self) -> float:
         """Caiu uma sessão que estava funcionando (ex.: o jogo reiniciou o servidor): tenta voltar na hora, uma vez.

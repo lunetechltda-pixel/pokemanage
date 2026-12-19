@@ -12,10 +12,14 @@ O relé só atende CONNECT (o jogo é HTTPS e WebSocket seguro); qualquer outro 
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import ssl
 import threading
+import time
 from urllib.parse import quote, unquote, urlsplit
 
+from python_socks import ProxyConnectionError, ProxyError, ProxyTimeoutError
 from python_socks.async_.asyncio import Proxy
 
 log = logging.getLogger("browser_proxy")
@@ -23,6 +27,9 @@ log = logging.getLogger("browser_proxy")
 SUPPORTED = ("http", "socks4", "socks5", "socks5h")
 CONNECT_TIMEOUT_S = 20
 BUF = 64 * 1024
+# Quem diz o IP de saída pelo proxy: (host, porta, caminho, TLS). O primeiro também diz o provedor; o segundo é reserva.
+CHECK_ENDPOINTS = (("ipinfo.io", 443, "/json", True), ("api.ipify.org", 443, "/?format=json", True))
+CHECK_TIMEOUT_S = 15.0
 
 
 class ProxyFormatError(ValueError):
@@ -63,6 +70,64 @@ async def _pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> N
             writer.close()
         except Exception:  # noqa: BLE001
             pass
+
+
+def failure_reason(e: BaseException) -> tuple[str, str]:
+    """(código, frase) de uma falha ao abrir o túnel. Nunca repete a mensagem da biblioteca (pode trazer o proxy)."""
+    if isinstance(e, (ProxyTimeoutError, asyncio.TimeoutError, TimeoutError)):
+        return "tempo", "Tempo esgotado ao falar com o proxy."
+    if isinstance(e, ProxyConnectionError):
+        return "conexao", "Não foi possível conectar ao proxy (confira o host e a porta)."
+    if isinstance(e, ProxyError):
+        if getattr(e, "error_code", None) == 407 or "auth" in str(e).lower():
+            return "credenciais", "O proxy rejeitou o usuário ou a senha."
+        return "recusado", "O proxy recusou a conexão."
+    return "io", "Falha de leitura ou escrita pelo proxy."
+
+
+async def _ask_ip(sock, host: str, path: str, tls: bool) -> dict:
+    """GET simples por dentro do túnel já aberto; devolve o JSON da resposta."""
+    reader, writer = await asyncio.open_connection(sock=sock, ssl=ssl.create_default_context() if tls else None,
+                                                   server_hostname=host if tls else None)
+    try:
+        writer.write(f"GET {path} HTTP/1.1\r\nHost: {host}\r\nAccept: application/json\r\n"
+                     "User-Agent: proxy-check\r\nConnection: close\r\n\r\n".encode())
+        await writer.drain()
+        raw = b""
+        while len(raw) < BUF and (chunk := await reader.read(BUF)):
+            raw += chunk
+    finally:
+        writer.close()
+    head, _, body = raw.partition(b"\r\n\r\n")
+    if b" 200" not in head.split(b"\r\n", 1)[0]:
+        raise OSError("resposta sem sucesso")
+    return json.loads(body[body.index(b"{"):body.rindex(b"}") + 1])
+
+
+async def check(upstream_url: str, timeout: float = CHECK_TIMEOUT_S, endpoints=CHECK_ENDPOINTS) -> dict:
+    """Abre um túnel CONNECT pelo proxy e descobre o IP de saída, a latência e o provedor."""
+    result = {"ok": False, "ip": None, "latencyMs": None, "provider": None, "verdict": "io", "error": ""}
+    for host, port, path, tls in endpoints:
+        started = time.monotonic()
+        try:
+            sock = await Proxy.from_url(upstream_url).connect(dest_host=host, dest_port=port, timeout=timeout)
+        except Exception as e:  # noqa: BLE001 - o túnel não abriu: o outro endereço daria no mesmo
+            result["verdict"], result["error"] = failure_reason(e)
+            return result
+        result["latencyMs"] = round((time.monotonic() - started) * 1000)
+        try:
+            data = await asyncio.wait_for(_ask_ip(sock, host, path, tls), timeout)
+            ip = str(data["ip"])
+        except asyncio.TimeoutError:
+            result["verdict"], result["error"] = "tempo", "Tempo esgotado esperando a resposta pelo proxy."
+            continue
+        except Exception:  # noqa: BLE001 - serviço fora do ar ou resposta estranha: tenta o próximo
+            sock.close()
+            result["verdict"], result["error"] = "io", "O túnel abriu, mas não consegui ler o IP de saída."
+            continue
+        result.update(ok=True, ip=ip, provider=data.get("org") or None, verdict="ok", error="")
+        return result
+    return result
 
 
 class LocalRelay:
@@ -151,5 +216,5 @@ class LocalRelay:
 
 def chromium_args(port: int) -> tuple[str, ...]:
     """Só o relé local, e nada de vazar por outro caminho (WebRTC e DNS do sistema)."""
-    return (f"--proxy-server=http://127.0.0.1:{port}",
+    return (f"--proxy-server=http://127.0.0.1:{port}", "--disable-http2", "--disable-quic",
             "--force-webrtc-ip-handling-policy=disable_non_proxied_udp")

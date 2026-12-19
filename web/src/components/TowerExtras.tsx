@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { PokemonSprite } from "@/components/Sprites";
 import { Switch } from "@/components/bossUi";
 import { Labeled, NumberField, errorText } from "@/components/form";
-import { SLOTS, topCatchApi, type BossBlock, type CapturableSpecies, type TopCatchCfg, type TowerBoss } from "@/lib/activities";
+import { SLOTS, topCatchApi, type TopCatchRate, type BossBlock, type CapturableSpecies, type TopCatchCfg, type TowerBoss } from "@/lib/activities";
 import { towerRaidApi, type TowerRaidData } from "@/lib/towerRaid";
 
 /** Nomes que o jogo mostra no modal do chefe (andar 10, "Escolha uma vantagem"); o id exato só é conhecido quando o jogo o oferece. */
@@ -175,23 +175,32 @@ function BlockCard({ block, index, boss, onChange, names }: { block: BossBlock; 
 }
 
 /** "No andar de chefe, o que fazer primeiro": três blocos que se arrastam, cada um olhando a equipe por slot. */
-export function BossPriority({ boss, onChange, accounts, nickOf }: { boss: TowerBoss; onChange: (b: TowerBoss) => void; accounts: string[]; nickOf: (a: string) => string }) {
+export function BossPriority({ boss, onChange, accounts, nickOf, title = "Andar de chefe (10, 20, 30…): o que fazer primeiro", team: given }: {
+  boss: TowerBoss;
+  onChange: (b: TowerBoss) => void;
+  accounts: string[];
+  nickOf: (a: string) => string;
+  title?: string;
+  /** Equipe já carregada por quem chama (a aba Torre tem vários blocos e busca uma vez só). */
+  team?: TeamSlot[];
+}) {
   const [acc, setAcc] = useState("");
-  const [team, setTeam] = useState<TeamSlot[]>([]);
+  const [loaded, setTeam] = useState<TeamSlot[]>([]);
+  const team = given ?? loaded;
   const current = accounts.includes(acc) ? acc : (accounts[0] ?? "");
   useEffect(() => {
-    if (!current) return;
+    if (!current || given) return;
     let alive = true;
     towerRaidApi.get(current).then((c) => alive && setTeam(c.team ?? []), () => alive && setTeam([]));
     return () => {
       alive = false;
     };
-  }, [current]);
+  }, [current, given]);
   const names = useMemo(() => Object.fromEntries(team.filter((t) => t.slot).map((t) => [t.slot as number, t.name])), [team]);
 
   return (
     <fieldset className="space-y-3 rounded-xl border border-line bg-tile/40 p-3">
-      <legend className="px-1 text-sm font-medium">Andar de chefe (10, 20, 30…): o que fazer primeiro</legend>
+      <legend className="px-1 text-sm font-medium">{title}</legend>
       <div className="flex items-start justify-between gap-3">
         <p className="text-xs text-mute">
           O jogo oferece curar a equipe, reviver um Pokémon ou AoE 3×3 (o padrão do jogo é curar). Com a prioridade ligada, o bot avalia os três blocos na ordem abaixo, olhando a equipe por slot; se nada servir, cura a equipe.
@@ -302,7 +311,7 @@ export function BossTargets({ accounts, nickOf }: { accounts: string[]; nickOf: 
 
 // ---------------------------------------------------------------- Top Catch
 /** As espécies da semana como no jogo: uma grade de ícones, cada uma liga/desliga. Sem digitar nomes. */
-export function SpeciesPicker({ selected, onChange }: { selected: string[]; onChange: (names: string[]) => void }) {
+function SpeciesPicker({ selected, onChange }: { selected: string[]; onChange: (names: string[]) => void }) {
   const [all, setAll] = useState<CapturableSpecies[] | null>(null);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
@@ -347,7 +356,7 @@ export function SpeciesPicker({ selected, onChange }: { selected: string[]; onCh
         </label>
       </div>
       <p className="text-xs text-mute">
-        <b className="tnum text-fg">{selected.length}</b> de {list.length} marcadas. A lista mostra o que dá para capturar nas hunts liberadas das contas online; a run caça na ordem da grade.
+        <b className="tnum text-fg">{selected.length}</b> de {list.length} marcadas. A lista mostra o que dá para capturar nas hunts liberadas das contas online; sem taxa medida, a run segue a ordem da grade.
       </p>
       {error && <p className="text-xs text-poke-red">{error}</p>}
       {!all && !error && <p className="text-sm text-mute">Carregando as espécies…</p>}
@@ -377,31 +386,109 @@ export function SpeciesPicker({ selected, onChange }: { selected: string[]; onCh
   );
 }
 
-export function TopCatchFields({ cfg, onChange }: { cfg: TopCatchCfg; onChange: (patch: Partial<TopCatchCfg>) => void }) {
+/** Quando o Top Catch roda: pergunta logo abaixo do liga/desliga; o horário só aparece quando é "específico". */
+export function TopCatchSchedule({ cfg, onChange }: { cfg: TopCatchCfg; onChange: (patch: Partial<TopCatchCfg>) => void }) {
+  const mode = cfg.scheduleMode ?? "window";
+  const time = (label: string, value: string, set: (v: string) => void) => (
+    <input type="time" aria-label={label} className="field tnum w-28" value={value} onChange={(e) => e.target.value && set(e.target.value)} />
+  );
   return (
-    <div className="space-y-4 border-t border-line pt-3">
+    <div className="space-y-3 border-t border-line pt-3">
+      <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="Quando o Top Catch roda">
+        <span className="text-sm">Quando rodar?</span>
+        {([["always", "Ativar sempre"], ["window", "Horário específico"]] as const).map(([id, label]) => (
+          <button key={id} type="button" role="radio" aria-checked={mode === id} data-active={mode === id} className="btn" onClick={() => onChange({ scheduleMode: id })}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {mode === "window" && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="flex flex-col gap-1.5 text-xs text-mute">
+            Começa em uma hora sorteada entre
+            <span className="flex items-center gap-2">
+              {time("Top Catch: começa a partir de", cfg.start, (start) => onChange({ start }))}
+              <span>e</span>
+              {time("Top Catch: começa até", cfg.end, (end) => onChange({ end }))}
+            </span>
+          </div>
+          <div className="flex flex-col gap-1.5 text-xs text-mute">
+            E roda por (minutos), de X a Y
+            <span className="flex items-center gap-2">
+              <NumberField className="w-20" min={1} value={cfg.durMin} label="Duração mínima (min)" onChange={(durMin) => onChange({ durMin })} />
+              <span>a</span>
+              <NumberField className="w-20" min={1} value={cfg.durMax} label="Duração máxima (min)" onChange={(durMax) => onChange({ durMax })} />
+            </span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** As taxas de abates já medidas de cada conta, para escolher o mínimo sabendo o que ela rende. */
+function MeasuredRates({ accounts, nickOf, unit }: { accounts: string[]; nickOf: (a: string) => string; unit: "min" | "h" }) {
+  const [open, setOpen] = useState(false);
+  const [rows, setRows] = useState<Record<string, TopCatchRate[] | string>>({});
+  const key = accounts.join(",");
+  useEffect(() => {
+    if (!open) return;
+    for (const a of key ? key.split(",") : [])
+      topCatchApi.rates(a).then(
+        (r) => setRows((old) => ({ ...old, [a]: r.rates ?? [] })),
+        (e) => setRows((old) => ({ ...old, [a]: errorText(e, "Conta desligada.") })),
+      );
+  }, [open, key]);
+  return (
+    <details onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className="cursor-pointer text-sm text-mute hover:text-fg">Abates medidos por conta</summary>
+      <div className="mt-2 space-y-2 text-sm">
+        {!accounts.length && <p className="text-mute">Marque uma conta neste perfil.</p>}
+        {accounts.map((a) => {
+          const list = rows[a];
+          if (typeof list === "string") return <p key={a} className="text-mute">{nickOf(a)}: {list}</p>;
+          const known = (list ?? []).filter((r) => r.perMin != null).sort((x, y) => y.perMin! - x.perMin!);
+          return (
+            <p key={a}>
+              <b>{nickOf(a)}</b>:{" "}
+              <span className="text-mute">
+                {!list ? "carregando…" : known.length ? known.map((r) => `${r.name} ${(r.perMin! * (unit === "h" ? 60 : 1)).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}/${unit}`).join(", ") : "nenhuma espécie medida ainda (são precisos 3 minutos caçando na hunt dela)"}
+                {list && known.length > 0 && known.length < list.length ? ` · ${list.length - known.length} sem medição` : ""}
+              </span>
+            </p>
+          );
+        })}
+      </div>
+    </details>
+  );
+}
+
+export function TopCatchFields({ cfg, onChange, accounts, nickOf }: { cfg: TopCatchCfg; onChange: (patch: Partial<TopCatchCfg>) => void; accounts: string[]; nickOf: (a: string) => string }) {
+  const unit = cfg.rateUnit ?? "min";
+  return (
+    <div className="space-y-4">
       <SpeciesPicker selected={cfg.species} onChange={(species) => onChange({ species })} />
       <div className="grid gap-3 sm:grid-cols-2">
-        <Labeled label="Capturar entre (X) > (Y) espécies por run">
-          <span className="flex items-center gap-2">
-            <NumberField className="w-20" min={1} value={cfg.capMin} label="Capturas mínimas (X)" onChange={(capMin) => onChange({ capMin })} />
-            <span className="text-mute" aria-hidden>&gt;</span>
-            <NumberField className="w-20" min={1} value={cfg.capMax} label="Capturas máximas (Y)" onChange={(capMax) => onChange({ capMax })} />
-          </span>
+        <Labeled label="Caçar até N capturas (0 = sem limite)">
+          <NumberField className="w-28" min={0} value={cfg.until ?? cfg.capMax} onChange={(until) => onChange({ until })} />
         </Labeled>
-        <Labeled label="Rodar por (min) entre (X) > (Y)">
-          <span className="flex items-center gap-2">
-            <NumberField className="w-20" min={1} value={cfg.durMin} label="Duração mínima (min)" onChange={(durMin) => onChange({ durMin })} />
-            <span className="text-mute" aria-hidden>&gt;</span>
-            <NumberField className="w-20" min={1} value={cfg.durMax} label="Duração máxima (min)" onChange={(durMax) => onChange({ durMax })} />
+        <div className="flex flex-col gap-1.5 text-xs text-mute">
+          Mínimo de abates da espécie (0 = todas)
+          <span className="flex flex-wrap items-center gap-2">
+            <NumberField className="w-24" min={0} value={cfg.rateMin ?? 0} label="Mínimo de abates" onChange={(rateMin) => onChange({ rateMin })} />
+            <select className="field" aria-label="Unidade dos abates" value={unit} onChange={(e) => onChange({ rateUnit: e.target.value as "min" | "h" })}>
+              <option value="min">abates/minuto</option>
+              <option value="h">abates/hora</option>
+            </select>
           </span>
-        </Labeled>
-        <Labeled label="Mortes sem nenhuma captura para passar à próxima espécie">
+        </div>
+        <Labeled label="Mortes sem captura para passar à próxima">
           <NumberField className="w-24" min={1} value={cfg.maxDeaths} onChange={(maxDeaths) => onChange({ maxDeaths })} />
         </Labeled>
       </div>
+      <MeasuredRates accounts={accounts} nickOf={nickOf} unit={unit} />
       <p className="text-xs text-mute">
-        Todo dia a conta sorteia a hora (dentro da barra do Top Catch na linha do tempo), a duração e quantas capturas faz, dentro destes limites. Ordem de prioridade: Prey (se marcada na aba Prey), depois Top Catch, depois a hunt do perfil.
+        A run caça uma espécie da lista ainda não capturada na semana, da que você abate mais depressa para a mais lenta; capturou, vai para a próxima. A que ainda não tem medição é caçada depois das medidas. Ordem de prioridade: Prey (se marcada na aba Prey), depois Top Catch, depois a hunt do perfil.
       </p>
     </div>
   );

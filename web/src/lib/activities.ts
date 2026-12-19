@@ -22,6 +22,19 @@ export interface TopCatchCfg {
   capMax: number;
   /** Mortes sem nenhuma captura para passar à próxima espécie. */
   maxDeaths: number;
+  /** "always": o dia inteiro, sem sorteio de hora. "window": no horário escolhido. */
+  scheduleMode?: "always" | "window";
+  /** A run para ao bater este tanto de capturas (0 = sem limite). */
+  until?: number | null;
+  rateUnit?: "min" | "h";
+  /** Só caça espécie que rende pelo menos isto de abates na unidade escolhida. */
+  rateMin?: number;
+}
+export interface TopCatchRate {
+  name: string;
+  /** null = ainda sem amostra suficiente. */
+  perMin: number | null;
+  hunt: string | null;
 }
 /** Prioridade do andar de chefe: três blocos avaliados na ordem escolhida, cada um olhando a equipe por slot (1 a 5). */
 export type BossBlock = "reviver" | "curar" | "aoe";
@@ -73,6 +86,7 @@ export interface CapturableSpecies {
 }
 export const topCatchApi = {
   species: () => call<{ species: CapturableSpecies[] }>("GET", "/api/top-catch/species"),
+  rates: (accId: string) => call<{ rates?: TopCatchRate[] }>("GET", `/api/accounts/${numId(accId)}/top-catch`),
 };
 
 export const activitiesApi = {

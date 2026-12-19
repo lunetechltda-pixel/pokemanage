@@ -94,7 +94,7 @@ def test_view_shows_the_card_the_hunt_and_the_reroll_prices(store):
     assert v["day"] == DAY and v["unlocked"] == 1
     card = v["cards"][0]
     assert card["pk"] == 25 and card["bonus"] == "dano" and card["stars"] == 3 and card["value"] == 30
-    assert card["hunt"] == {"slug": "fraca", "name": "Fraca", "level": 20, "allowed": True}
+    assert card["hunt"] == {"slug": "fraca", "name": "Fraca", "level": 20, "allowed": True, "area": "kanto"}
     assert card["rollCost"] == {"pokemon": 1_000_000, "bonus": 4_000_000, "estrelas": 1_000_000}
     assert [o["id"] for o in card["options"]] == [25, 16, 19]
 
@@ -351,3 +351,52 @@ def test_top_catch_may_run_over_the_prey_only_when_the_rule_is_unchecked(store):
     conn.control.topcatch_on = False
     conn.prey.tick()
     assert conn.pending_hunt == "fraca"
+
+
+# ---------------------------------------------------------------- cancelar de verdade e mapa da cartela
+def test_cancel_disarms_so_the_schedule_does_not_bring_the_prey_back(store):
+    conn, _ = make(store, chosen())
+    conn.prey.launch()
+    conn.prey.stop()
+    conn.prey.tick()
+    assert conn.control.prey_on                                    # só parar não bastava: a agenda religava
+    conn.prey.cancel()
+    conn.prey.tick()
+    assert not conn.control.prey_on and not conn.control.prey["scheduled"]
+
+
+def test_stopping_when_the_hunt_from_before_was_the_prey_goes_to_the_profile(store):
+    conn, _ = make(store, chosen(), huntSlug="fraca")
+    store.set_setting("profile_active:1", "7")
+    store.set_setting("profiles_json", json.dumps([{"id": 7, "data": {"hunt": "outra"}}]))
+    conn.prey.start(0)
+    conn.pending_hunt = None
+    conn.prey.stop()
+    assert conn.pending_hunt == "outra"
+
+
+def test_the_chosen_map_picks_the_hunt_and_is_kept_with_the_prey(store):
+    conn, _ = make(store, chosen(), level=300)
+    conn.hunts[0]["regiao"], conn.hunts[1]["regiao"] = "johto", "kanto"
+    conn.prey.set_area(0, "johto")
+    assert conn.prey.view()["cards"][0]["hunt"]["slug"] == "forte" and conn.prey.view()["cards"][0]["area"] == "johto"
+    conn.prey.start(0)
+    assert conn.pending_hunt == "forte" and conn.control.prey["areas"] == {"0": "johto"}
+    conn.pending_hunt = None
+    conn.prey.stop()
+    assert conn.prey.area_of(0) == "johto"
+    conn.prey.set_area(0, "paldea")                                # a espécie não está lá: vale a hunt padrão
+    assert conn.prey.view()["cards"][0]["hunt"]["slug"] == "fraca"
+    conn.prey.set_area(0, None)
+    assert conn.prey.area_of(0) is None
+    with pytest.raises(PreyError, match="Mapa"):
+        conn.prey.set_area(0, "nárnia")
+
+
+def test_the_option_of_going_back_is_kept_for_the_launch(store):
+    conn, _ = make(store, chosen())
+    conn.prey.configure_schedule([], True, False, back=False)
+    conn.prey.launch()
+    assert conn.control.prey["back"] is False and conn.prey.schedule()["back"] is False
+    conn.prey.configure_schedule([], True, False, back=True)
+    assert conn.control.prey["back"] is True                       # a caça em andamento também muda

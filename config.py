@@ -20,7 +20,8 @@ from dataclasses import dataclass
 from urllib.parse import quote
 
 
-MAX_ACCOUNTS = 4
+MAX_PER_IP = 4          # o jogo permite até 4 contas por IP (cada proxy é um IP; sem proxy, o desta máquina)
+MAX_ACCOUNTS = 16
 DEFAULT_WS_URL = "wss://pokeidle.io"
 
 # Parâmetros de protocolo (spec: spec do protocolo + requisitos do usuário)
@@ -63,6 +64,7 @@ class ProxyConfig:
     port: int
     username: str
     password: str
+    name: str = ""                # rótulo do proxy salvo (vazio = digitado na própria conta)
 
     @property
     def url(self) -> str:
@@ -107,6 +109,7 @@ class AccountConfig:
     revive_restock_max: int = DEFAULT_REVIVE_RESTOCK_MAX
     pvp_auto: bool = False           # entra sozinho na fila do PVP ranqueado
     boss_revive: bool = False        # na luta de boss: compra 100 Revives quando zerar e liga o auto-revive
+    backup_proxy: ProxyConfig | None = None  # proxy reserva: entra quando o principal falha
 
     @property
     def name(self) -> str:
@@ -143,23 +146,28 @@ OPTION_DEFAULTS: dict = {
 }
 
 
+def _proxy_config(p: dict | None) -> ProxyConfig | None:
+    if not p or not p.get("host"):
+        return None
+    scheme = (p.get("scheme") or "socks5").strip().lower()
+    if scheme not in VALID_SCHEMES:
+        raise ValueError(f"proxy: esquema inválido {scheme!r} (use {sorted(VALID_SCHEMES)})")
+    return ProxyConfig(scheme=scheme, host=str(p["host"]).strip(), port=int(p["port"]),
+                       username=p.get("username") or "", password=p.get("password") or "",
+                       name=p.get("label") or "")
+
+
 def build_account_config(d: dict) -> AccountConfig:
     """Monta o AccountConfig de runtime a partir de um dict de conta (formato do store)."""
-    proxy: ProxyConfig | None = None
-    p = d.get("proxy") or {}
-    if p.get("host"):
-        scheme = (p.get("scheme") or "socks5").strip().lower()
-        if scheme not in VALID_SCHEMES:
-            raise ValueError(f"proxy: esquema inválido {scheme!r} (use {sorted(VALID_SCHEMES)})")
-        proxy = ProxyConfig(scheme=scheme, host=str(p["host"]).strip(), port=int(p["port"]),
-                            username=p.get("username") or "", password=p.get("password") or "")
+    proxy = _proxy_config(d.get("proxy"))
+    backup = _proxy_config(d.get("backup")) if proxy else None
     o = {**OPTION_DEFAULTS, **(d.get("options") or {})}
     prio = o["ball_priority"]
     if isinstance(prio, str):
         prio = [x for x in prio.split(",") if x.strip()]
     return AccountConfig(
         index=int(d["id"]), nick=d["nick"], token=d["token"], device_id=d["device_id"],
-        proxy=proxy, hunt_slug=(o["hunt_slug"] or None),
+        proxy=proxy, backup_proxy=backup, hunt_slug=(o["hunt_slug"] or None),
         auto_catch=bool(o["auto_catch"]),
         ball_priority=tuple(int(x) for x in prio) or tuple(DEFAULT_BALL_PRIORITY),
         auto_potion=bool(o["auto_potion"]),

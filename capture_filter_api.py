@@ -24,6 +24,7 @@ class AlertsIn(BaseModel):
     on: bool = False
     species: list[str] = []
     p4: bool = False
+    p45: bool = False
     shiny: bool = False
     minGrade: str | float | None = None      # "3,8" ou 4.3: a vírgula é aceita
 
@@ -65,10 +66,20 @@ def register_capture_filter_routes(app: FastAPI, manager: "AccountManager", auth
         if a is None:
             return JSONResponse({"error": "conta não encontrada ou desligada"}, status_code=404)
         try:
-            a.configure(on=body.on, species=body.species, p4=body.p4, shiny=body.shiny, min_grade=body.minGrade)
+            a.configure(on=body.on, species=body.species, p4=body.p4, p45=body.p45, shiny=body.shiny, min_grade=body.minGrade)
         except ValueError as e:
             return JSONResponse({"error": str(e)}, status_code=400)
         return {"ok": True, **a.config()}
+
+    @app.get("/api/accounts/{acc_id}/captured-listed")
+    async def get_listed(acc_id: int, request: Request, tok: str | None = Query(None, alias="token")):
+        """O mini-inventário da Pokébola: o que bateu nos avisos nesta sessão, do mais novo para o mais antigo."""
+        if (r := auth.guard(request, tok)):
+            return r
+        conn = manager.get(acc_id)
+        if conn is None:
+            return JSONResponse({"error": "conta não encontrada ou desligada"}, status_code=404)
+        return {"items": conn.captures.listed()}
 
     @app.put("/api/accounts/{acc_id}/capture-filter")
     async def put_cf(acc_id: int, body: FilterIn, request: Request, tok: str | None = Query(None, alias="token")):

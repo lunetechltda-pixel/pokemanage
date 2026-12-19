@@ -36,6 +36,12 @@ class ScheduleIn(BaseModel):
     noTopCatch: bool = True
     noTower: bool = False
     card: int | None = Field(default=None, ge=0, le=1)
+    back: bool | None = None
+
+
+class AreaIn(BaseModel):
+    card: int = Field(ge=0, le=1)
+    area: str | None = None
 
 
 class HuntPreyIn(BaseModel):
@@ -88,8 +94,14 @@ def register_prey_routes(app: FastAPI, manager: "AccountManager", auth: "Auth") 
     @app.put("/api/accounts/{acc_id}/prey/schedule")
     async def schedule(acc_id: int, body: ScheduleIn, request: Request, tok: str | None = Query(None, alias="token")):
         async def save(p):
-            p.configure_schedule([{"from": w.start, "to": w.to} for w in body.windows], body.noTopCatch, body.noTower, body.card)
+            p.configure_schedule([{"from": w.start, "to": w.to} for w in body.windows], body.noTopCatch, body.noTower, body.card, body.back)
         return await act(acc_id, request, tok, save, changes=False)
+
+    @app.put("/api/accounts/{acc_id}/prey/area")
+    async def area(acc_id: int, body: AreaIn, request: Request, tok: str | None = Query(None, alias="token")):
+        async def save(p):
+            p.set_area(body.card, body.area)
+        return await act(acc_id, request, tok, save)
 
     @app.post("/api/accounts/{acc_id}/prey/launch")
     async def launch(acc_id: int, request: Request, tok: str | None = Query(None, alias="token")):

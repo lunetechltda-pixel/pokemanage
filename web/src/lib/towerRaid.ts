@@ -1,5 +1,7 @@
 import { numId } from "./actions";
 import { call } from "./admin";
+import type { TowerBoss, TowerChoices } from "./activities";
+import type { TowerSide } from "./towerFloors";
 
 export interface TowerRaidCfg {
   raid: boolean;
@@ -34,7 +36,15 @@ export interface TowerRaidData extends TowerRaidCfg {
   targets?: Record<string, number>;
   frames?: Record<string, string>;
   options?: { id: string; seen: boolean }[];
+  /** Lado dos andares sem escolha própria (null = ainda vale a lista antiga de marcação). */
+  strategy?: TowerSide | null;
+  floors?: Record<string, TowerSide>;
+  /** Um bloco de condições do chefe por dezena, até o andar máximo (`target`). */
+  bossBlocks?: Record<string, TowerBoss>;
+  choices?: TowerChoices;
+  smart?: boolean;
 }
+export type TowerFloorsPatch = Partial<{ tower: boolean; target: number; strategy: TowerSide; floors: Record<string, TowerSide>; bossBlocks: Record<string, TowerBoss>; smart: boolean }>;
 export const TOWER_TARGETS = [10, 20, 30, 40, 50, 60, 100] as const;
 export const towerCost = (target: number) => (target === 100 ? 10 : target / 10);
 
@@ -42,5 +52,6 @@ export const towerRaidApi = {
   get: (accId: string) => call<TowerRaidData>("GET", `/api/accounts/${numId(accId)}/tower-raid`),
   /** Grava só o alvo das vantagens do chefe desta conta; o resto da configuração segue como está. */
   saveTargets: (accId: string, targets: Record<string, number>) => call<TowerRaidData>("PUT", `/api/accounts/${numId(accId)}/tower-raid`, { targets }),
+  patch: (accId: string, body: TowerFloorsPatch) => call<TowerRaidData>("PUT", `/api/accounts/${numId(accId)}/tower-raid`, body),
   save: (accId: string, cfg: TowerRaidCfg) => call<TowerRaidData>("PUT", `/api/accounts/${numId(accId)}/tower-raid`, cfg),
 };

@@ -1,15 +1,17 @@
-import { Castle, Fish, Gift, Plus, Swords, TriangleAlert, Users } from "lucide-react";
+import { Castle, Fish, Gift, Plus, TriangleAlert, Users } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Switch } from "@/components/bossUi";
 import { DeleteTrigger } from "@/components/DeleteButton";
 import { Labeled, Notice, NumberField, errorText } from "@/components/form";
 import { ActivityTimeline } from "@/components/ActivityTimeline";
-import { BossPriority, BossTargets, TopCatchFields, optionHint, optionLabel } from "@/components/TowerExtras";
+import { accountStyle } from "@/components/AccountBar";
+import { TopCatchFields, TopCatchSchedule } from "@/components/TowerExtras";
 import { ConfirmDialog } from "@/components/ui";
-import { activitiesApi, useActivityProfiles, type ActivityData, type ActivityProfiles, type TowerChoices } from "@/lib/activities";
+import { activitiesApi, useActivityProfiles, type ActivityData, type ActivityProfiles } from "@/lib/activities";
+import { useCardColor } from "@/lib/cardPrefs";
 import { PASSE_NIVEL_MIN, passState } from "@/lib/pass";
 import { useAccountIds, useAccountsMap } from "@/lib/telemetry";
-import { towerCost, type Shortage } from "@/lib/towerRaid";
+import type { Shortage } from "@/lib/towerRaid";
 
 /** `id` null: perfil novo, ainda não salvo. */
 type Draft = { id: number | null; name: string; data: ActivityData };
@@ -34,8 +36,21 @@ const newDraft = (info: ActivityProfiles): Draft => {
   return { id: null, name, data: info.default };
 };
 
+/** O que fica recolhido: ajustes que se fazem uma vez. `open` abre sozinho quando falta preencher algo. */
+function More({ open, children }: { open?: boolean; children: ReactNode }) {
+  return (
+    <details open={open} className="group">
+      <summary className="cursor-pointer text-sm text-mute hover:text-fg">
+        <span className="group-open:hidden">Mostrar mais</span>
+        <span className="hidden group-open:inline">Mostrar menos</span>
+      </summary>
+      <div className="mt-3 space-y-3">{children}</div>
+    </details>
+  );
+}
+
 /** Um card por atividade, com o liga/desliga no canto de cima. Os ajustes só aparecem com ela ligada. */
-function ActivityCard({ icon: Icon, title, desc, toggle, active, wide, children }: { icon: typeof Gift; title: string; desc: string; toggle?: { label: string; on: boolean; onChange: (v: boolean) => void }; active: boolean; wide?: boolean; children?: ReactNode }) {
+function ActivityCard({ icon: Icon, title, desc, toggle, active, wide, children }: { icon: typeof Gift; title: string; desc: ReactNode; toggle: { label: string; on: boolean; onChange: (v: boolean) => void }; active: boolean; wide?: boolean; children?: ReactNode }) {
   return (
     <section aria-label={title} className={`card flex min-w-0 flex-col gap-3 p-4 transition-colors sm:p-5 ${wide ? "lg:col-span-2" : ""} ${active ? "!border-teal-mid" : ""}`}>
       <header className="flex items-start gap-3">
@@ -46,73 +61,32 @@ function ActivityCard({ icon: Icon, title, desc, toggle, active, wide, children 
           <h2 className="text-base font-semibold">{title}</h2>
           <p className="text-sm text-mute">{desc}</p>
         </div>
-        {toggle && <Switch label={toggle.label} on={toggle.on} onChange={toggle.onChange} />}
+        <Switch label={toggle.label} on={toggle.on} onChange={toggle.onChange} />
       </header>
       {children}
     </section>
   );
 }
 
-/** Linha com o próprio liga/desliga, para um card que tem duas automações. */
-function ToggleRow({ title, desc, on, onChange, children }: { title: string; desc: string; on: boolean; onChange: (v: boolean) => void; children?: ReactNode }) {
+/** O botão de uma conta do perfil, na cor do cartão dela. */
+function AccountPick({ id, nick, on, note, onClick }: { id: string; nick: string; on: boolean; note?: string; onClick: () => void }) {
+  const color = useCardColor(id);
   return (
-    <div className="border-t border-line pt-3">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-sm font-medium">{title}</p>
-          <p className="text-xs text-mute">{desc}</p>
-        </div>
-        <Switch label={title} on={on} onChange={onChange} />
-      </div>
-      {on && children && <div className="mt-3 flex flex-wrap items-end gap-3">{children}</div>}
-    </div>
+    <button type="button" role="checkbox" aria-checked={on} onClick={onClick} style={accountStyle(color, on)} className={`rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors ${on || color ? "" : "border-line text-mute hover:text-fg"}`}>
+      {on ? "✓ " : ""}
+      {nick}
+      {note && <span className="ml-1.5 text-xs opacity-75">{note}</span>}
+    </button>
   );
 }
 
-/** Lista de marcação: o que o bot pode escolher a cada andar com escolha. Nada marcado = o bot não escolhe. */
-function TowerChecklist({ options, choices, onChange, bossByPriority }: { options: string[]; choices: TowerChoices; onChange: (c: TowerChoices) => void; bossByPriority: boolean }) {
-  const all: { kind: keyof TowerChoices; title: string; hint: string }[] = [
-    { kind: "chefe", title: "Andar de chefe (10, 20, 30…)", hint: "a cada 10 andares" },
-    { kind: "comum", title: "Andares comuns", hint: "os demais com escolha" },
-  ];
-  // Com a prioridade por slot ligada, o andar de chefe é decidido pelos blocos arrastáveis, não por esta lista.
-  const rows = bossByPriority ? all.filter((r) => r.kind === "comum") : all;
-  const toggle = (kind: keyof TowerChoices, id: string) => {
-    const has = choices[kind].includes(id);
-    // Guarda na ordem da lista: a primeira marcada que o jogo oferecer é a escolhida.
-    const next = options.filter((o) => (o === id ? !has : choices[kind].includes(o)));
-    onChange({ ...choices, [kind]: next });
-  };
+/** Automação que saiu desta tela (está nas abas próprias) mas este perfil ainda liga: dá para desligar. */
+function Legacy({ text, onOff }: { text: string; onOff: () => void }) {
   return (
-    <fieldset className="space-y-2.5 rounded-xl border border-line bg-tile/40 p-3">
-      <legend className="px-1 text-sm font-medium">O que escolher em cada andar</legend>
-      <p className="text-xs text-mute">Marque o que o bot pode escolher. Com mais de uma marcada, vale a primeira da lista que o jogo oferecer; sem nenhuma, ele não escolhe e o jogo decide. {bossByPriority ? "O andar de chefe segue a prioridade por slot, logo acima." : "No andar de chefe (10, 20…) o jogo pede uma vantagem: curar a equipe (+15% da vida), reviver um Pokémon ou AoE 3×3 (as duas últimas entram na lista quando o jogo as oferecer)."}</p>
-      {rows.map((r) => (
-        <div key={r.kind} className="space-y-1.5">
-          <p className="text-xs text-mute">{r.title}</p>
-          <div className="flex flex-wrap gap-2">
-            {options.map((id) => {
-              const on = choices[r.kind].includes(id);
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  role="checkbox"
-                  aria-checked={on}
-                  onClick={() => toggle(r.kind, id)}
-                  title={optionHint(id)}
-                  className={`rounded-full border px-3 py-1 text-sm font-medium transition-colors ${on ? "border-edge bg-edge/15 text-fg" : "border-line text-mute hover:text-fg"}`}
-                >
-                  {on ? "✓ " : ""}
-                  {optionLabel(id)}
-                </button>
-              );
-            })}
-          </div>
-          {choices[r.kind].length === 0 && <p className="text-xs text-poke-yellow">Nada marcado: o bot não escolhe nos {r.hint}.</p>}
-        </div>
-      ))}
-    </fieldset>
+    <p className="card flex flex-wrap items-center justify-between gap-2 !border-poke-yellow/50 p-3 text-sm lg:col-span-2">
+      <span>{text}</span>
+      <button type="button" className="btn" onClick={onOff}>Desligar neste perfil</button>
+    </p>
   );
 }
 
@@ -206,7 +180,7 @@ function Editor({ draft, info, onOpen, onNew, onSaved, onDeleted, reload }: { dr
   return (
     <div className="space-y-4">
       {/* Barra do perfil: escolher, criar, salvar e excluir. Fica presa no topo da área que rola. */}
-      <div className="card sticky top-0 z-20 flex flex-wrap items-center gap-2 p-3 shadow-lg sm:gap-3 sm:px-4">
+      <div className="card area-top sticky top-0 z-30 flex flex-wrap items-center gap-2 p-3 sm:gap-3 sm:px-4">
         <label className="flex w-full min-w-0 items-center gap-2 text-sm text-mute sm:w-auto">
           Perfil
           <select className="field w-full min-w-0 text-fg sm:w-60" value={draft.id ?? "novo"} onChange={(e) => onOpen(Number(e.target.value))}>
@@ -229,10 +203,7 @@ function Editor({ draft, info, onOpen, onNew, onSaved, onDeleted, reload }: { dr
         {msg && <div className="w-full"><Notice msg={msg} /></div>}
       </div>
 
-      <section aria-label="Nome e contas do perfil" className="card grid gap-4 p-4 sm:p-5 md:grid-cols-[18rem_minmax(0,1fr)]">
-        <Labeled label="Nome do perfil">
-          <input className="field w-full text-fg" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} />
-        </Labeled>
+      <section aria-label="Nome e contas do perfil" className="card space-y-3 p-4 sm:p-5">
         <div className="min-w-0">
           <p className="flex items-center gap-1.5 text-xs text-mute">
             <Users className="size-3.5" aria-hidden /> Contas que usam este perfil
@@ -245,28 +216,28 @@ function Editor({ draft, info, onOpen, onNew, onSaved, onDeleted, reload }: { dr
                 const on = chosen.includes(a);
                 const other = info.profiles.find((p) => p.id === info.active[a] && p.id !== draft.id);
                 return (
-                  <button
+                  <AccountPick
                     key={a}
-                    type="button"
-                    role="checkbox"
-                    aria-checked={on}
+                    id={a}
+                    nick={nickOf(a)}
+                    on={on}
+                    note={other ? `usa ${other.name}` : info.custom.includes(a) && !on ? "ajustes antigos" : undefined}
                     onClick={() => {
                       setMsg(null);
                       setPicked(on ? chosen.filter((x) => x !== a) : [...chosen, a]);
                     }}
-                    className={`rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors ${on ? "border-edge bg-edge/15 text-fg" : "border-line text-mute hover:text-fg"}`}
-                  >
-                    {on ? "✓ " : ""}
-                    {nickOf(a)}
-                    {other && <span className="ml-1.5 text-xs text-mute">usa {other.name}</span>}
-                    {!other && info.custom.includes(a) && !on && <span className="ml-1.5 text-xs text-mute">ajustes antigos</span>}
-                  </button>
+                  />
                 );
               })}
             </div>
           )}
           {ids.length > 0 && chosen.length === 0 && <p className="mt-2 text-sm text-poke-yellow">Marque ao menos uma conta, senão nada deste perfil roda.</p>}
         </div>
+        <More open={draft.id == null}>
+          <Labeled label="Nome do perfil">
+            <input className="field w-full max-w-sm text-fg" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} />
+          </Labeled>
+        </More>
       </section>
 
       <ActivityTimeline
@@ -281,133 +252,98 @@ function Editor({ draft, info, onOpen, onNew, onSaved, onDeleted, reload }: { dr
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <ActivityCard icon={Gift} title="Passe de Batalha" desc="Resgatar Recompensas do Passe Automaticamente" active={d.pass.on} toggle={{ label: "Resgatar Recompensas do Passe Automaticamente", on: d.pass.on, onChange: (on) => set("pass", { on }) }}>
           {d.pass.on && chosen.length > 0 && (
-            <ul className="space-y-1 border-t border-line pt-3 text-sm">
-              {chosen.map((a) => (
-                <li key={a} className="flex justify-between gap-3">
-                  <span className="truncate">{nickOf(a)}</span>
-                  <span className="shrink-0 text-mute">{passLine(a)}</span>
-                </li>
-              ))}
-            </ul>
+            <More>
+              <ul className="space-y-1 text-sm">
+                {chosen.map((a) => (
+                  <li key={a} className="flex justify-between gap-3">
+                    <span className="truncate">{nickOf(a)}</span>
+                    <span className="shrink-0 text-mute">{passLine(a)}</span>
+                  </li>
+                ))}
+              </ul>
+            </More>
           )}
         </ActivityCard>
 
-        <ActivityCard wide icon={Castle} title="Torre Diária" desc="Uma vez por dia, depois do reset das 18h. O horário se arruma na linha do tempo acima." active={d.tower.on} toggle={{ label: "Fazer a Torre Diária sozinho", on: d.tower.on, onChange: (on) => set("tower", { on }) }}>
+        <ActivityCard wide icon={Castle} title="Torre Diária" desc={<>Uma vez por dia, depois do reset das 18h. Andares, lados e chefe se escolhem na <a href="#torre" className="text-poke-gold underline">aba Torre</a>.</>} active={d.tower.on} toggle={{ label: "Fazer a Torre Diária sozinho", on: d.tower.on, onChange: (on) => set("tower", { on }) }}>
           {d.tower.on && (
             <div className="space-y-3 border-t border-line pt-3">
-              <div className="grid grid-cols-2 gap-3">
-                <Labeled label="Andar alvo">
-                  <select className="field w-full" value={d.tower.target} onChange={(e) => set("tower", { target: Number(e.target.value) })}>
-                    {info.targets.map((t) => <option key={t} value={t}>Andar {t} ({towerCost(t)} token)</option>)}
+              <p className="text-sm">
+                Horário de início: <b className="tnum">{asTime(d.tower)} a {asTime({ hour: Math.floor((d.tower.hour * 60 + d.tower.minute + d.tower.jitter) / 60) % 24, minute: (d.tower.minute + d.tower.jitter) % 60 })}</b>
+                <span className="text-mute"> (arraste a barra na linha do tempo)</span>
+              </p>
+              <More open={d.tower.onShortage === "buy" && d.tower.maxTokenPrice < 1}>
+                <Labeled label="Se faltar Boss Token">
+                  <select className="field w-full" value={d.tower.onShortage} onChange={(e) => set("tower", { onShortage: e.target.value as Shortage })}>
+                    {SHORTAGES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
                   </select>
-                </Labeled>
-                <Labeled label="Horário de início">
-                  <p className="field tnum flex w-full items-center text-mute" title="Arraste a barra da Torre na linha do tempo">
-                    {asTime(d.tower)} a {asTime({ hour: Math.floor((d.tower.hour * 60 + d.tower.minute + d.tower.jitter) / 60) % 24, minute: (d.tower.minute + d.tower.jitter) % 60 })}
-                  </p>
                 </Labeled>
                 {d.tower.onShortage === "buy" && (
                   <Labeled label="Máximo em ouro por token">
                     <NumberField className="w-full" value={d.tower.maxTokenPrice} step={1000} onChange={(maxTokenPrice) => set("tower", { maxTokenPrice })} />
                   </Labeled>
                 )}
-              </div>
-              <Labeled label="Se faltar Boss Token">
-                <select className="field w-full" value={d.tower.onShortage} onChange={(e) => set("tower", { onShortage: e.target.value as Shortage })}>
-                  {SHORTAGES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-                </select>
-              </Labeled>
-              <BossPriority boss={d.tower.boss} onChange={(boss) => set("tower", { boss })} accounts={chosen} nickOf={nickOf} />
-              <TowerChecklist
-                options={info.towerOptions}
-                choices={d.tower.choices}
-                bossByPriority={d.tower.boss.on}
-                onChange={(choices) => set("tower", { choices })}
-              />
-              {!d.tower.boss.on && <BossTargets accounts={chosen} nickOf={nickOf} />}
-              <div className="rounded-xl border border-line bg-tile/40 p-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium">Escolher o Pokémon pelo tipo do andar</p>
-                    <p className="text-xs text-mute">
-                      Lê os tipos dos inimigos do andar e põe em campo o Pokémon da equipe sem fraqueza contra eles. Se mais de um não tiver fraqueza, vai o de maior vantagem (x2 sobre os inimigos). Ao fim da Torre, devolve o líder de antes. Só age quando o jogo informa os tipos do andar.
-                    </p>
+                {using.length > 0 && (
+                  <div>
+                    <p className="text-sm text-mute">Horário diferente em alguma conta</p>
+                    <ul className="mt-2 space-y-2">
+                      {using.map((a) => {
+                        const own = info.times[a];
+                        const next = accounts[a]?.tower;
+                        return (
+                          <li key={a} className="flex flex-wrap items-center gap-2 text-sm">
+                            <span className="w-28 truncate">{nickOf(a)}</span>
+                            <input type="time" aria-label={`Horário da Torre de ${nickOf(a)}`} className={`field tnum w-28 ${own ? "" : "text-mute"}`} value={asTime(own ?? d.tower)} onChange={(e) => { const t = fromTime(e.target.value); if (t) void setTime(a, t.hour, t.minute); }} />
+                            {own && <button type="button" className="btn" onClick={() => void setTime(a, null, null)}>Usar o do perfil</button>}
+                            {next && next.state !== "off" && (
+                              <span className="text-xs text-mute">
+                                {TOWER_STATE[next.state]}
+                                {next.at && next.state !== "andamento" ? ` ${new Date(next.at).toLocaleString("pt-BR", { weekday: "short", hour: "2-digit", minute: "2-digit" })}` : ""}
+                              </span>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
                   </div>
-                  <Switch label="Escolher o Pokémon pelo tipo do andar" on={d.tower.smart} onChange={(smart) => set("tower", { smart })} />
-                </div>
-              </div>
-              {using.length > 0 && (
-                <details>
-                  <summary className="cursor-pointer text-sm text-mute hover:text-fg">Horário diferente em alguma conta</summary>
-                  <ul className="mt-2 space-y-2">
-                    {using.map((a) => {
-                      const own = info.times[a];
-                      const next = accounts[a]?.tower;
-                      return (
-                        <li key={a} className="flex flex-wrap items-center gap-2 text-sm">
-                          <span className="w-28 truncate">{nickOf(a)}</span>
-                          <input type="time" aria-label={`Horário da Torre de ${nickOf(a)}`} className={`field tnum w-28 ${own ? "" : "text-mute"}`} value={asTime(own ?? d.tower)} onChange={(e) => { const t = fromTime(e.target.value); if (t) void setTime(a, t.hour, t.minute); }} />
-                          {own && <button type="button" className="btn" onClick={() => void setTime(a, null, null)}>Usar o do perfil</button>}
-                          {next && next.state !== "off" && (
-                            <span className="text-xs text-mute">
-                              {TOWER_STATE[next.state]}
-                              {next.at && next.state !== "andamento" ? ` ${new Date(next.at).toLocaleString("pt-BR", { weekday: "short", hour: "2-digit", minute: "2-digit" })}` : ""}
-                            </span>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </details>
-              )}
+                )}
+              </More>
             </div>
           )}
         </ActivityCard>
 
-        <ActivityCard wide icon={Fish} title="Top Catch" desc="Uma run por dia, sempre com hora, duração e capturas sorteadas: placar semanal de espécies capturadas." active={d.topCatch.on} toggle={{ label: "Fazer o Top Catch sozinho", on: d.topCatch.on, onChange: (on) => set("topCatch", { on }) }}>
+        <ActivityCard wide icon={Fish} title="Top Catch" desc="Placar semanal de espécies capturadas: a conta caça as da sua lista que ainda faltam." active={d.topCatch.on} toggle={{ label: "Fazer o Top Catch sozinho", on: d.topCatch.on, onChange: (on) => set("topCatch", { on }) }}>
           {d.topCatch.on && (
             <>
-              <TopCatchFields cfg={d.topCatch} onChange={(patch) => set("topCatch", patch)} />
+              <TopCatchSchedule cfg={d.topCatch} onChange={(patch) => set("topCatch", patch)} />
+              <p className="text-sm text-mute">
+                <b className="tnum text-fg">{d.topCatch.species.length}</b> espécies na lista · {(d.topCatch.until ?? d.topCatch.capMax) ? `para ao bater ${d.topCatch.until ?? d.topCatch.capMax} capturas` : "sem limite de capturas"}
+              </p>
               {chosen.flatMap((a) => (accounts[a]?.topCatch?.conflict ? [`${nickOf(a)}: ${accounts[a]!.topCatch!.conflict}`] : [])).map((c) => (
                 <p key={c} role="alert" className="flex items-start gap-1.5 text-xs text-poke-yellow">
                   <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden /> {c}
                 </p>
               ))}
+              <More open={d.topCatch.species.length === 0}>
+                <TopCatchFields cfg={d.topCatch} onChange={(patch) => set("topCatch", patch)} accounts={chosen} nickOf={nickOf} />
+              </More>
             </>
           )}
         </ActivityCard>
 
         <ActivityCard icon={Users} title="Raid Semanal" desc="Inscreve a conta e garante o bônus de XP da semana. Custa 1 Boss Token." active={d.raid.on} toggle={{ label: "Ativar o buff semanal do Raid automaticamente", on: d.raid.on, onChange: (on) => set("raid", { on }) }}>
           {d.raid.on && (
-            <label className="flex items-center gap-2 border-t border-line pt-3 text-sm">
-              <input type="checkbox" className="size-4 accent-teal" checked={d.raid.keepToken} onChange={(e) => set("raid", { keepToken: e.target.checked })} />
-              Guardar 1 token para o Raid (a Torre e o Boss não gastam esse)
-            </label>
+            <More>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" className="size-4 accent-teal" checked={d.raid.keepToken} onChange={(e) => set("raid", { keepToken: e.target.checked })} />
+                Guardar 1 token para o Raid (a Torre e o Boss não gastam esse)
+              </label>
+            </More>
           )}
         </ActivityCard>
 
-        <ActivityCard icon={Swords} title="Bosses & PvP" desc="Cada um liga e desliga separado." active={d.boss.on || d.pvp.on}>
-          <ToggleRow title="Lutar contra um boss todo dia" desc="Cura o time, luta e volta para a hunt." on={d.boss.on} onChange={(on) => set("boss", { on })}>
-            <Labeled label="Qual boss">
-              <select className="field w-56 max-w-full" value={d.boss.key} onChange={(e) => set("boss", { key: e.target.value })}>
-                <option value="">{info.bosses.length ? "Escolher" : "Conecte uma conta para listar"}</option>
-                {info.bosses.map((b) => <option key={b.key} value={b.key}>{b.name} (nível {b.level})</option>)}
-                {d.boss.key && !info.bosses.some((b) => b.key === d.boss.key) && <option value={d.boss.key}>{d.boss.key}</option>}
-              </select>
-            </Labeled>
-            <Labeled label="Lutas por dia">
-              <NumberField className="w-24" value={d.boss.perDay} min={1} onChange={(perDay) => set("boss", { perDay })} />
-            </Labeled>
-            <Labeled label="Nunca gastar estes tokens">
-              <NumberField className="w-32" value={d.boss.keepTokens} onChange={(keepTokens) => set("boss", { keepTokens })} />
-            </Labeled>
-            <label className="flex items-center gap-2 pb-2.5 text-sm">
-              <input type="checkbox" className="size-4 accent-teal" checked={d.boss.buyRevive} onChange={(e) => set("boss", { buyRevive: e.target.checked })} />
-              Comprar Revive quando acabar
-            </label>
-          </ToggleRow>
-          <ToggleRow title="Jogar PvP ranqueado" desc="Entra na fila sozinho com a equipe de PvP salva no jogo." on={d.pvp.on} onChange={(on) => set("pvp", { on })} />
-        </ActivityCard>
+        {d.boss.on && <Legacy text={`Este perfil ainda luta todo dia contra o boss ${info.bosses.find((b) => b.key === d.boss.key)?.name ?? d.boss.key} (${d.boss.perDay}× por dia).`} onOff={() => set("boss", { on: false })} />}
+        {d.pvp.on && <Legacy text="Este perfil ainda liga a fila de PvP ranqueado. Agora ela se controla na aba PvP." onOff={() => set("pvp", { on: false })} />}
       </div>
 
       <ConfirmDialog

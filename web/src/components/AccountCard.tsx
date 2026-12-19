@@ -33,6 +33,21 @@ export type CardMode = "resumo" | "sessao";
 const EASE = [0.22, 1, 0.36, 1] as const;
 
 /** Cronômetro HH:MM:SS desde o início da sessão (relógio do servidor). */
+/** Por qual proxy a conta está saindo agora; em dourado cheio quando é o reserva (o principal falhou). */
+function ProxyBadge({ acc }: { acc: AccountSnapshot }) {
+  const name = acc.proxyName || acc.proxy;
+  return (
+    <span
+      className={`ml-1.5 inline-flex max-w-32 shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 align-middle font-sans text-[10px] font-semibold leading-none ${acc.proxyBackup ? "border-poke-gold bg-poke-gold/20 text-poke-gold" : "border-edge/60 text-mute"}`}
+      title={acc.proxyBackup ? `O proxy principal falhou: a conta está no reserva (${name})` : `Sessão isolada: esta conta sai pelo proxy ${name}`}
+    >
+      <Network className="size-3 shrink-0" aria-hidden />
+      <span className="truncate">{name}</span>
+      {acc.proxyBackup && <span>(reserva)</span>}
+    </span>
+  );
+}
+
 function SessionClock({ startedAt }: { startedAt: number | null | undefined }) {
   useClockTick();
   if (!startedAt) return <span>—</span>;
@@ -136,7 +151,7 @@ function CompactBody({ acc }: { acc: AccountSnapshot }) {
       </div>
       <div className="flex min-w-0 items-center gap-1.5 sm:gap-2 sm:self-center">
         <h3 className="truncate text-sm font-semibold leading-tight sm:text-base">{acc.nick}</h3>
-        {acc.proxy && <Network className="size-3.5 shrink-0 text-poke-gold" aria-label={`Conta com proxy ${acc.proxy}`} />}
+        {acc.proxy && <ProxyBadge acc={acc} />}
         <StatusPill status={acc.status} />
       </div>
       <div className="order-last col-span-3">
@@ -497,11 +512,7 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
         <div className="flex items-center justify-between gap-2">
           <h3 className="min-w-0 truncate text-base font-medium leading-tight">
             {acc.nick}
-            {acc.proxy && (
-              <span className="ml-1.5 inline-flex align-middle text-poke-gold" title={`Sessão isolada: esta conta sai por um proxy ${acc.proxy}`}>
-                <Network className="size-3.5" aria-label={`Conta com proxy ${acc.proxy}`} />
-              </span>
-            )}
+            {acc.proxy && <ProxyBadge acc={acc} />}
             {acc.vip && (
               <span className="ml-2 rounded-full border border-edge/60 px-2 py-0.5 align-middle font-sans text-[10px] font-semibold leading-none text-poke-gold">VIP</span>
             )}
@@ -563,7 +574,14 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
       </div>
 
       <div key={mode} className="screen-in">
-        {mode === "resumo" ? <ResumoBody id={id} variant={cardStyle} /> : <SessaoBody id={id} />}
+        {mode === "resumo" ? (
+          <div className="space-y-2.5">
+            <ResumoBody id={id} variant={cardStyle} />
+            <DropGrid drops={acc.session?.drops ?? []} />
+          </div>
+        ) : (
+          <SessaoBody id={id} />
+        )}
       </div>
 
       {/* Embaixo: os perfis e, logo abaixo deles, a hunt que está rodando. */}

@@ -39,7 +39,9 @@ export function ActivityTimeline({ d, set, accounts, times, nickOf, preyActive }
   preyActive: string[];
 }) {
   const groups = useMemo(() => (accounts.length ? groupAccounts(accounts, times) : [{ key: "perfil", accounts: [], own: null } as Group]), [accounts, times]);
-  const anyOn = d.tower.on || d.topCatch.on;
+  // "sempre" não tem horário: nada a desenhar nem a chocar com a Torre
+  const topTimed = d.topCatch.on && d.topCatch.scheduleMode !== "always";
+  const anyOn = d.tower.on || topTimed;
   const topW = topCatchWindow(d.topCatch);
 
   if (!anyOn) {
@@ -66,7 +68,7 @@ export function ActivityTimeline({ d, set, accounts, times, nickOf, preyActive }
         if (d.tower.on) {
           bars.push({
             id: "tower",
-            label: `Torre até o ${d.tower.target}`,
+            label: "Torre",
             tone: "tower",
             icon: Castle,
             span: towerWindow(tower),
@@ -79,7 +81,7 @@ export function ActivityTimeline({ d, set, accounts, times, nickOf, preyActive }
             onChange: (s: Span) => set("tower", towerFromWindow(s.start, s.len)),
           });
         }
-        if (d.topCatch.on) {
+        if (topTimed) {
           bars.push({
             id: "topcatch",
             label: "Top Catch",
@@ -92,7 +94,7 @@ export function ActivityTimeline({ d, set, accounts, times, nickOf, preyActive }
             onChange: (s: Span) => set("topCatch", topCatchFromWindow(s.start, s.len)),
           });
         }
-        const clash = d.tower.on && d.topCatch.on ? overlapPieces(towerSpan(tower), topCatchSpan(d.topCatch)) : [];
+        const clash = d.tower.on && topTimed ? overlapPieces(towerSpan(tower), topCatchSpan(d.topCatch)) : [];
         const towerEnd = towerSpan(tower);
         return (
           <div key={g.key} className="space-y-1.5">
@@ -105,7 +107,7 @@ export function ActivityTimeline({ d, set, accounts, times, nickOf, preyActive }
                   Torre: começa entre <b className="tnum text-fg">{clock(towerWindow(tower).start)}</b> e <b className="tnum text-fg">{clock(towerWindow(tower).start + towerWindow(tower).len)}</b>, sobe até o andar {d.tower.target} (cerca de {lengthText(towerMinutes(d.tower.target))}) e ocupa a conta até {clock(towerEnd.start + towerEnd.len)}.
                 </li>
               )}
-              {d.topCatch.on && (
+              {topTimed && (
                 <li className="flex items-center gap-1.5">
                   <Fish className="size-3.5 text-poke-yellow" aria-hidden />
                   Top Catch: começa entre <b className="tnum text-fg">{clock(topW.start)}</b> e <b className="tnum text-fg">{clock(topW.start + topW.len)}</b> (janela de {lengthText(topW.len)}), roda de {lengthText(d.topCatch.durMin)} a {lengthText(d.topCatch.durMax)}.

@@ -29,7 +29,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from game_data import POKEMON_NAMES
-from maps import REGION_LABELS, region_of_species
+from maps import REGION_LABELS, region_of_hunt, region_of_species
 
 if TYPE_CHECKING:
     from connection import AccountConnection
@@ -122,11 +122,40 @@ class PreyManager:
     def card(self, index: int) -> dict | None:
         return self.cards()[index] if 0 <= index < CARDS else None
 
-    def hunt_for(self, pk: int) -> dict | None:
-        """A hunt de menor nível em que a espécie aparece (a mesma que o jogo indica)."""
-        found = [h for h in self.conn.hunts if isinstance(h, dict) and h.get("slug")
-                 and any(_id(e.get("pokeId")) == pk for e in h.get("especies") or [] if isinstance(e, dict))]
+    def _hunts_of(self, pk: int) -> list[dict]:
+        return [h for h in self.conn.hunts if isinstance(h, dict) and h.get("slug")
+                and any(_id(e.get("pokeId")) == pk for e in h.get("especies") or [] if isinstance(e, dict))]
+
+    def hunt_for(self, pk: int, area: str | None = None) -> dict | None:
+        """A hunt de menor nível em que a espécie aparece (a mesma que o jogo indica); com `area`, a do mapa escolhido,
+        se a espécie aparecer nele."""
+        found = self._hunts_of(pk)
+        if area:
+            found = [h for h in found if region_of_hunt(h) == area] or found
         return min(found, key=lambda h: int(h.get("nivel") or 0), default=None)
+
+    def area_of(self, index: int) -> str | None:
+        """O mapa escolhido para a cartela (None = qualquer um)."""
+        control = getattr(self.conn, "control", None)
+        areas = control.prey.get("areas") if control is not None else None
+        area = areas.get(str(index)) if isinstance(areas, dict) else None
+        return area if area in REGION_LABELS else None
+
+    def set_area(self, index: int, area: str | None) -> None:
+        self._check_card(index)
+        if area is not None and area not in REGION_LABELS:
+            raise PreyError("Mapa desconhecido.", 400)
+        control = self.conn.control
+        if control is None:
+            raise PreyError("A conta está desligada.", 409)
+        cfg = control.prey
+        areas = {**(cfg.get("areas") or {})}
+        if area:
+            areas[str(index)] = area
+        else:
+            areas.pop(str(index), None)
+        control.set_prey({**cfg, "areas": areas})
+        log.info("[%s] prey: cartela %s, mapa %s", self.conn.acc.name, index + 1, REGION_LABELS.get(area, "qualquer"))
 
     def _name(self, pk: int | None) -> str | None:
         if pk is None:
@@ -137,25 +166,29 @@ class PreyManager:
                 return e["nome"]
         return POKEMON_NAMES.get(pk) or f"#{pk}"
 
-    def _hunt_view(self, pk: int | None) -> dict | None:
-        hunt = self.hunt_for(pk) if pk else None
+    def _hunt_view(self, pk: int | None, area: str | None = None) -> dict | None:
+        hunt = self.hunt_for(pk, area) if pk else None
         if hunt is None:
             return None
         level = int(hunt.get("nivel") or 0)
         return {"slug": hunt["slug"], "name": hunt.get("nome") or hunt["slug"], "level": level,
-                "allowed": level <= int(self.conn.estado.get("level") or 0)}
+                "allowed": level <= int(self.conn.estado.get("level") or 0), "area": region_of_hunt(hunt)}
 
-    def _card_view(self, c: dict | None) -> dict | None:
+    def _card_view(self, c: dict | None, index: int = 0) -> dict | None:
         if c is None:
             return None
         value = BONUSES[c["bonus"]][c["est"] - 1] if c["bonus"] else None
         found = {region_of_species(i) for i in c["lista"]}
         regions = [label for key, label in REGION_LABELS.items() if key in found]       # na ordem das gerações: Hoenn + Sinnoh
+        area = self.area_of(index)
         return {"pk": c["pk"], "name": self._name(c["pk"]), "bonus": c["bonus"], "stars": c["est"], "value": value,
+                "area": area,
                 "regions": regions,
-                "options": [{"id": i, "name": self._name(i), "hunt": self._hunt_view(i)} for i in c["lista"]],
+                "options": [{"id": i, "name": self._name(i), "hunt": self._hunt_view(i, area),
+                             "areas": sorted({r for h in self._hunts_of(i) if (r := region_of_hunt(h))})}
+                            for i in c["lista"]],
                 "rollCost": {cat: roll_cost(c["n"][i]) for i, cat in enumerate(CATEGORIES)},
-                "hunt": self._hunt_view(c["pk"])}
+                "hunt": self._hunt_view(c["pk"], area)}
 
     # ------------------------------------------------------------ agenda
     @property
@@ -175,7 +208,7 @@ class PreyManager:
         card = raw.get("card")
         return {"armed": bool(raw.get("armed")), "windows": windows,
                 "noTopCatch": raw.get("noTopCatch", True) is not False, "noTower": bool(raw.get("noTower")),
-                "card": card if card in range(CARDS) else None}
+                "card": card if card in range(CARDS) else None, "back": raw.get("back", True) is not False}
 
     @staticmethod
     def _clean_windows(raw) -> list[dict]:
@@ -193,11 +226,15 @@ class PreyManager:
                 raise PreyError("Os horários da Prey não podem se sobrepor.", 400)
         return out
 
-    def configure_schedule(self, windows, no_top_catch: bool, no_tower: bool, card=None) -> None:
+    def configure_schedule(self, windows, no_top_catch: bool, no_tower: bool, card=None, back: bool | None = None) -> None:
         if card is not None and card not in range(CARDS):
             raise PreyError("Pedido inválido.", 400)
         self.store.set_setting(self._sched_key, json.dumps({**self.schedule(), "windows": self._clean_windows(windows),
-                                                            "noTopCatch": bool(no_top_catch), "noTower": bool(no_tower), "card": card}))
+                                                            "noTopCatch": bool(no_top_catch), "noTower": bool(no_tower), "card": card,
+                                                            **({} if back is None else {"back": bool(back)})}))
+        control = self.conn.control
+        if back is not None and control is not None and control.prey.get("on"):
+            control.set_prey({**control.prey, "back": bool(back)})       # vale também para a caça em andamento
         self._apply_prefs()
 
     def _set_armed(self, armed: bool) -> None:
@@ -222,7 +259,7 @@ class PreyManager:
         """A cartela a caçar: a escolhida na agenda ou, sem escolha, a de mais estrelas com Pokémon já escolhido e hunt liberada."""
         s = sched or self.schedule()
         ready = [i for i, c in enumerate(self.cards()) if i < self.unlocked() and c and c["pk"] is not None
-                 and (self._hunt_view(c["pk"]) or {}).get("allowed")]
+                 and (self._hunt_view(c["pk"], self.area_of(i)) or {}).get("allowed")]
         if s["card"] in ready:
             return s["card"]
         return max(ready, key=lambda i: (self.cards()[i]["est"] or 0, -i), default=None)
@@ -236,12 +273,13 @@ class PreyManager:
             index = self.pick_card(sched)
             if index is None:
                 raise PreyError("Escolha o Pokémon de uma cartela da Prey (e tenha a hunt dele liberada) antes de lançar.")
-            self.start(index, scheduled=True)
+            self.start(index, back=sched["back"], scheduled=True)
         self._set_armed(True)
         self._apply_prefs()
         log.info("[%s] prey: lançada%s", self.conn.acc.name, " (nos horários marcados)" if sched["windows"] else "")
 
     def cancel(self) -> None:
+        log.info("[%s] prey: cancelamento pedido pelo painel (agenda desarmada)", self.conn.acc.name)
         self._set_armed(False)
         self.stop("cancelada pelo painel")
 
@@ -268,7 +306,7 @@ class PreyManager:
                 log.info("[%s] prey: agendada, mas nenhuma cartela de hoje tem Pokémon escolhido com hunt liberada", self.conn.acc.name)
             return
         try:
-            self.start(index, scheduled=True)
+            self.start(index, back=sched["back"], scheduled=True)
         except PreyError as e:
             log.info("[%s] prey agendada não começou: %s", self.conn.acc.name, e)
 
@@ -277,7 +315,8 @@ class PreyManager:
         cfg = control.prey if control is not None else {}
         return {"day": day_key(self._now_ms()), "resetsAt": next_reset_ms(self._now_ms()), "unlocked": self.unlocked(), "gold": int(self.conn.estado.get("gold") or 0),
                 "bonusTable": {k: list(v) for k, v in BONUSES.items()},       # o valor de cada bônus em 1 a 5 estrelas
-                "cards": [self._card_view(c) for c in self.cards()],
+                "cards": [self._card_view(c, i) for i, c in enumerate(self.cards())],
+                "maps": [{"id": k, "label": v} for k, v in REGION_LABELS.items()],
                 "hunting": {"on": bool(cfg.get("on")), "card": cfg.get("card", 0), "back": cfg.get("back", True)},
                 "schedule": {**self.schedule(), "inWindow": self.in_window(), "cycleMinute": round(self.cycle_minute(), 1),
                              "cycleStart": next_reset_ms(self._now_ms()) - DAY_MIN * 60_000},
@@ -394,7 +433,7 @@ class PreyManager:
         if control is None or not control.prey_on:
             return None
         pk = _id(control.prey.get("pk"))
-        hunt = self._hunt_view(pk) if pk is not None else None
+        hunt = self._hunt_view(pk, self.area_of(int(control.prey.get("card") or 0))) if pk is not None else None
         return hunt["slug"] if hunt and hunt["allowed"] else None
 
     def start(self, index: int, *, back: bool = True, scheduled: bool = False) -> None:
@@ -402,7 +441,7 @@ class PreyManager:
         c = self.card(index)
         if not c or c["pk"] is None:
             raise PreyError("Escolha o Pokémon da Prey antes de caçar.")
-        hunt = self._hunt_view(c["pk"])
+        hunt = self._hunt_view(c["pk"], self.area_of(index))
         if hunt is None:
             raise PreyError(f"Nenhuma hunt desta conta tem {self._name(c['pk'])}.")
         if not hunt["allowed"]:
@@ -414,7 +453,8 @@ class PreyManager:
         current = self._current_slug()
         previous = control.prey.get("before") if control.prey_on else current
         control.set_prey({"on": True, "card": index, "pk": c["pk"], "day": day_key(self._now_ms()),
-                          "back": bool(back), "before": previous, "scheduled": scheduled})
+                          "back": bool(back), "before": previous, "scheduled": scheduled,
+                          "areas": control.prey.get("areas") or {}})
         if current != hunt["slug"]:
             self.conn.queue_hunt(hunt["slug"], source="prey")
         log.info("[%s] prey: caçando %s em %s", self.conn.acc.name, self._name(c["pk"]), hunt["name"])
@@ -425,7 +465,8 @@ class PreyManager:
         if control is None or not control.prey_on:
             return
         cfg = control.prey
-        control.set_prey({**cfg, "on": False})
+        prey_slug = self.target_slug()
+        control.set_prey({**cfg, "on": False, "scheduled": False})
         pending_prey = self.conn.pending_hunt is not None and self.conn.pending_source == "prey"
         if pending_prey:
             self.conn.queue_hunt(None)
@@ -436,7 +477,9 @@ class PreyManager:
         log.info("[%s] prey: %s; voltando à estratégia", self.conn.acc.name, reason)
         if self.conn.huntmode is not None and self.conn.huntmode.config()["mode"] != "off":
             self.conn.huntmode.reevaluate()          # o modo automático escolhe de novo já
-        before = cfg.get("before") or self._strategy_slug()
+        before = cfg.get("before")
+        if not before or before == prey_slug:           # já estava na hunt da Prey quando começou: volta ao perfil
+            before = self._strategy_slug() or before
         if before and before != self._current_slug():
             self.conn.queue_hunt(before)
 
@@ -472,7 +515,7 @@ class PreyManager:
                 return                                # trocando: espera a nova escolha
             cfg = {**cfg, "pk": c["pk"]}
             control.set_prey(cfg)
-        hunt = self._hunt_view(c["pk"])
+        hunt = self._hunt_view(c["pk"], self.area_of(index))
         if hunt is None or not hunt["allowed"]:
             return self.stop("a hunt da Prey não está liberada")
         if control.blocker("prey") or self.conn.tower_busy or self.conn.boss.busy or self.conn.boss.active():

@@ -4,7 +4,8 @@ O jogo só revela Shiny, IVs e nota DEPOIS da captura (o selvagem só mostra a e
 avisam, mas não decidem a bola: quem decide o arremesso é o filtro de espécies (capture_filter). Critérios (basta um):
   species   espécie da lista
   shiny     Pokémon Shiny
-  p4        P4+ (4 ou mais IVs perfeitos)
+  p45       P4,5: nota 4,5 ou mais
+  p4        P4: nota 4,0 ou mais (ou 4+ IVs perfeitos, como era antes)
   minGrade  nota mínima (0 a 10), digitada livremente: aceita vírgula ou ponto (3,8 / 4.3 / 4,5)
 Config em `settings`: `capalert:{n}`. Nasce desligado e sem critérios.
 """
@@ -18,6 +19,7 @@ from notify import GOLD
 
 MAX_SPECIES = 200
 P4 = 4
+P4_GRADE, P45_GRADE = 4.0, 4.5
 
 
 def parse_grade(raw) -> float | None:
@@ -54,9 +56,11 @@ class CaptureAlerts:
         except ValueError:
             grade = None
         return {"on": bool(raw.get("on")), "species": [s for s in raw.get("species") or [] if isinstance(s, str)],
-                "p4": bool(raw.get("p4")), "shiny": bool(raw.get("shiny")), "minGrade": grade}
+                "p4": bool(raw.get("p4")), "p45": bool(raw.get("p45")), "shiny": bool(raw.get("shiny")),
+                "minGrade": grade}
 
-    def configure(self, *, on: bool, species=(), p4: bool = False, shiny: bool = False, min_grade=None) -> None:
+    def configure(self, *, on: bool, species=(), p4: bool = False, shiny: bool = False, min_grade=None,
+                  p45: bool = False) -> None:
         grade = parse_grade(min_grade)
         clean, seen = [], set()
         for s in species or []:
@@ -66,9 +70,9 @@ class CaptureAlerts:
                 clean.append(n)
         if len(clean) > MAX_SPECIES:
             raise ValueError(f"No máximo {MAX_SPECIES} espécies.")
-        if on and not (clean or p4 or shiny or grade is not None):
-            raise ValueError("Marque ao menos um critério (espécie, Shiny, P4+ ou nota) para ligar o aviso.")
-        self.store.set_setting(self._key, json.dumps({"on": bool(on), "species": clean, "p4": bool(p4),
+        if on and not (clean or p4 or p45 or shiny or grade is not None):
+            raise ValueError("Marque ao menos um critério (espécie, Shiny, P4, P4,5 ou nota) para ligar o aviso.")
+        self.store.set_setting(self._key, json.dumps({"on": bool(on), "species": clean, "p4": bool(p4), "p45": bool(p45),
                                                        "shiny": bool(shiny), "minGrade": grade}, ensure_ascii=False))
 
     def reasons(self, pk: dict, grade: float | None, perfect: int) -> list[str]:
@@ -82,8 +86,10 @@ class CaptureAlerts:
             out.append("espécie na lista")
         if cfg["shiny"] and pk.get("shiny"):
             out.append("Shiny")
-        if cfg["p4"] and perfect >= P4:
-            out.append("P4+")
+        if cfg["p45"] and grade is not None and grade >= P45_GRADE:
+            out.append("P4,5")
+        if cfg["p4"] and (perfect >= P4 or (grade is not None and grade >= P4_GRADE)):
+            out.append("P4")
         if cfg["minGrade"] is not None and grade is not None and grade >= cfg["minGrade"]:
             out.append(f"nota {_shown(cfg['minGrade'])} ou mais")
         return out

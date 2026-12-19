@@ -108,7 +108,7 @@ def test_the_day_plan_is_drawn_inside_the_ranges_once_and_kept():
     t.tick()
     plan = json.loads(t.store.d["topcatch_state:1"])["plan"]
     hour = time.localtime(plan["start"]).tm_hour
-    assert 10 <= hour <= 12 and 30 * 60 <= plan["dur"] <= 90 * 60 and 2 <= plan["caps"] <= 4
+    assert 10 <= hour <= 12 and 30 * 60 <= plan["dur"] <= 90 * 60 and plan["caps"] == 10
     t.tick()
     assert json.loads(t.store.d["topcatch_state:1"])["plan"] == plan
 
@@ -159,7 +159,7 @@ def test_three_deaths_without_a_capture_move_to_the_next_species_and_a_capture_r
 
 
 def test_the_run_ends_with_the_drawn_captures_and_does_not_repeat_the_same_day():
-    t, conn, clock = make(capMin=2, capMax=2)
+    t, conn, clock = make(until=2)
     t.tick()
     clock["t"] = json.loads(t.store.d["topcatch_state:1"])["plan"]["start"] + 1
     t.tick()
@@ -260,3 +260,80 @@ def test_capturable_lists_the_species_of_the_unlocked_hunts_of_all_accounts_with
     assert names == ["Rattata", "Pidgey", "Zubat"]
     assert tc.capturable([other])[-1]["name"] == "Pidgey"                  # o nível 2 não chega na hunt do Zubat
     assert len(tc.capturable([])) > 100                                    # nenhuma conta com hunts: a Pokédex inteira
+
+
+# ---------------------------------------------------------------- sempre ligado, "caçar até N" e taxa de abates
+def plan_of(t):
+    return json.loads(t.store.d["topcatch_state:1"])["plan"]
+
+
+def hunting(t, conn, clock, slug, kills, seconds):
+    """A conta caça `seconds` segundos em `slug` e abate `kills` = {nome: quantos} (um quadro de batalha por segundo)."""
+    conn.estado["huntSlug"] = slug
+    left = [name for name, n in kills.items() for _ in range(n)]
+    t.handle_frame({"t": "batalha", "ev": []})
+    for i in range(seconds):
+        clock["t"] += 1
+        ev = [{"k": "morte", "quem": "selvagem", "nome": left.pop()}] if left else []
+        t.handle_frame({"t": "batalha", "ev": ev})
+
+
+def test_always_mode_starts_at_once_and_ignores_the_tower_schedule():
+    t, conn, clock = make(now=at(3), scheduleMode="always", tower={"tower": True, "hour": 3, "minute": 0, "jitter": 0})
+    assert t.conflict() is None
+    assert t.tick() == "rattata-route" and t.active()
+    assert plan_of(t)["dur"] == 0 and t.badge()["leftMin"] is None
+    run_until(t, clock, clock["t"] + 4 * 3600, step=5.0)
+    assert t.active()                                             # sem limite de tempo
+
+
+def test_until_n_captures_ends_the_run_and_goes_back_to_the_previous_hunt():
+    t, conn, clock = make(scheduleMode="always", until=2, species=["Rattata", "Pidgey", "Zubat"])
+    conn.estado["huntSlug"] = "dragon-den"
+    assert t.tick() == "rattata-route"
+    conn.estado["huntSlug"] = "rattata-route"
+    t.on_caught("Rattata")
+    clock["t"] += 1
+    assert t.tick() == "pidgey-route"                             # capturou o alvo: próximo
+    conn.estado["huntSlug"], conn.pending_hunt = "pidgey-route", None
+    t.on_caught("Pidgey")
+    clock["t"] += 30
+    assert t.tick() == "dragon-den" and not t.active() and not conn.control.topcatch_on
+    assert any("bateu o limite de 2" in e["text"] for e in t.events)
+
+
+def test_the_run_ends_when_every_species_was_already_caught_this_week():
+    t, conn, clock = make(scheduleMode="always", until=0)
+    t.on_caught("Rattata")
+    t.on_caught("Pidgey")
+    assert t.tick() is None and not t.active()
+    assert any("já foram capturadas" in e["text"] for e in t.events)
+
+
+def test_kill_rates_are_measured_per_species_and_order_the_targets():
+    t, conn, clock = make(scheduleMode="always", species=["Rattata", "Pidgey", "Zubat"])
+    hunting(t, conn, clock, "rattata-route", {"Rattata": 20}, 200)
+    hunting(t, conn, clock, "zubat-cave", {"Zubat": 100}, 200)
+    rates = {r["name"]: r["perMin"] for r in t.rates(["Rattata", "Pidgey", "Zubat"])}
+    assert rates == {"Rattata": 6.0, "Pidgey": None, "Zubat": 30.0}
+    assert json.loads(t.store.d["killrates:1"])["hunts"]["zubat-cave"]["kills"]["zubat"] > 0
+    assert t.tick() is None and t._target == "Zubat"              # a maior taxa primeiro (a conta já está lá)
+    t.on_caught("Zubat")
+    clock["t"] += 20
+    assert t.tick() == "rattata-route"                            # medida antes da sem medição
+
+
+def test_the_minimum_kill_rate_drops_slow_species_in_the_chosen_unit():
+    t, conn, clock = make(scheduleMode="always", species=["Rattata", "Zubat"], rateMin=600, rateUnit="h")
+    hunting(t, conn, clock, "rattata-route", {"Rattata": 20}, 200)          # 6/min = 360/h
+    assert t.tick() == "zubat-cave"                               # sem medição: caça uma vez para medir
+    hunting(t, conn, clock, "zubat-cave", {"Zubat": 10}, 200)               # 3/min: também abaixo
+    assert t.tick() == "rattata-route" and not t.active()         # volta para a hunt de antes
+    assert any("mínimo de 600 abates/h" in e["text"] for e in t.events)
+
+
+def test_old_configs_keep_their_capture_ceiling_and_the_window_schedule():
+    cfg = tc.clean({"on": True, "species": ["Rattata"], "start": "10:00", "end": "11:00", "capMin": 3, "capMax": 7})
+    assert cfg["until"] == 7 and cfg["scheduleMode"] == "window" and cfg["rateMin"] == 0
+    with pytest.raises(ValueError, match="sempre ligado"):
+        tc.clean({"scheduleMode": "talvez"})

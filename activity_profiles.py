@@ -120,7 +120,8 @@ def summary(data: dict) -> str:
     if tower["on"]:
         parts.append(f"Torre até o {tower['target']} às {tower['hour']:02d}:{tower['minute']:02d}")
     if d["topCatch"]["on"]:
-        parts.append(f"Top Catch {d['topCatch']['start']}–{d['topCatch']['end']}")
+        top = d["topCatch"]
+        parts.append("Top Catch sempre" if top.get("scheduleMode") == "always" else f"Top Catch {top['start']}–{top['end']}")
     if d["raid"]["on"]:
         parts.append("Raid semanal")
     if boss["on"]:
@@ -211,21 +212,37 @@ def times(store: "Store") -> dict[str, dict]:
 def _write(store: "Store", acc_id: int, data: dict, conn: "AccountConnection | None") -> None:
     tower, raid, boss = data["tower"], data["raid"], data["boss"]
     own = _json(store, f"towertime:{acc_id}")
+    saved = _json(store, f"towerraid:{acc_id}")
+    before = _json(store, f"activities:{acc_id}")
+    # O que foi ajustado na aba Torre da conta (andar máximo, lados e blocos do chefe) manda sobre o perfil.
+    kept = {k: saved[k] for k in ("custom", "target", "choices", "boss", "strategy", "floors", "bossBlocks")
+            if k in saved} if saved.get("custom") else {}
     store.set_setting(f"towerraid:{acc_id}", json.dumps({
         "tower": tower["on"], "raid": raid["on"], "target": tower["target"],
         "hour": own.get("hour", tower["hour"]), "minute": own.get("minute", tower["minute"]),
         "jitter": tower["jitter"], "keepRaidToken": raid["keepToken"], "onShortage": tower["onShortage"],
-        "maxTokenPrice": tower["maxTokenPrice"], "choices": tower["choices"], "smart": tower["smart"],
-        "boss": tower["boss"]}))
+        "maxTokenPrice": tower["maxTokenPrice"], "choices": tower["choices"],
+        "smart": saved.get("smart", tower["smart"]),          # agora é um ajuste da aba Torre da conta
+        "boss": tower["boss"], **kept}))
     store.set_setting(f"topcatch:{acc_id}", json.dumps(data["topCatch"], ensure_ascii=False))
-    store.set_setting(f"activities:{acc_id}", json.dumps(
-        {"pass": data["pass"]["on"], "boss": {k: boss[k] for k in ("on", "key", "perDay", "keepTokens")}}))
     pvp, revive = data["pvp"]["on"], boss["on"] and boss["buyRevive"]
-    store.update_account(acc_id, {"options": {"pvp_auto": pvp, "boss_revive": revive}})   # sem reiniciar
+    store.set_setting(f"activities:{acc_id}", json.dumps(
+        {"pass": data["pass"]["on"], "boss": {k: boss[k] for k in ("on", "key", "perDay", "keepTokens")},
+         "pvp": pvp, "revive": revive}))
+    # A fila de PvP e o auto-revive têm as próprias abas: o perfil liga o que pede e só desliga o que um perfil ligou.
+    options = {}
+    for option, key, wanted in (("pvp_auto", "pvp", pvp), ("boss_revive", "revive", revive)):
+        if wanted or (before and before.get(key, True)):
+            options[option] = wanted
+    if not options:
+        return
+    store.update_account(acc_id, {"options": options})   # sem reiniciar
     if conn is not None:
-        conn.pvp.auto = pvp
-        conn.boss.buy_revive = revive
-        conn.acc = replace(conn.acc, pvp_auto=pvp, boss_revive=revive)
+        if "pvp_auto" in options:
+            conn.pvp.auto = pvp
+        if "boss_revive" in options:
+            conn.boss.buy_revive = revive
+        conn.acc = replace(conn.acc, **options)
 
 
 def apply(store: "Store", acc_id: int, profile_id: int, conn: "AccountConnection | None" = None) -> None:

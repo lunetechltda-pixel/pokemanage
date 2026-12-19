@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from dataclasses import replace
 
 import browser_tap
 import config
@@ -45,7 +46,14 @@ log = logging.getLogger("manager")
 
 
 class LimitReached(Exception):
-    """Já existem MAX_ACCOUNTS contas."""
+    """Não há vaga: total de contas ou contas por IP."""
+
+
+def _ips(proxy: dict | None, backup: dict | None) -> set[str]:
+    """Os IPs em que a conta ocupa vaga: o do proxy, o do reserva (mesmo parado) ou "" para o desta máquina."""
+    if not proxy:
+        return {""}
+    return {p["host"].lower() for p in (proxy, backup) if p}
 
 
 class AccountManager:
@@ -199,9 +207,54 @@ class AccountManager:
                 log.exception("falha ao conferir as janelas do navegador")
 
     # ------------------------------------------------------------ operações do painel
+    def _taken(self, ignore: tuple = ()) -> dict[str, int]:
+        taken: dict[str, int] = {}
+        for row in self.store.list_accounts():
+            if row["id"] not in ignore:
+                for ip in _ips(row["proxy"], row["backup"]):
+                    taken[ip] = taken.get(ip, 0) + 1
+        return taken
+
+    def host_is_full(self, host: str, moving: list[int]) -> bool:
+        return self._taken(tuple(moving)).get(host.lower(), 0) + len(moving) > config.MAX_PER_IP
+
+    def check_proxy(self, changes: dict, current: dict | None = None) -> None:
+        """Confere a escolha de proxy de uma conta nova ou editada (ValueError = escolha inválida; LimitReached = IP cheio)."""
+        resolved = self.store.resolve_proxy(changes)
+        proxy = resolved["proxy"] if "proxy" in resolved else (current or {}).get("proxy")
+        backup_id = resolved.get("backup_proxy_id", (current or {}).get("backup_proxy_id"))
+        backup = None
+        if backup_id is not None:
+            backup = self.store.get_proxy(backup_id)
+            if backup is None:
+                raise ValueError("Esse proxy reserva não existe mais. Escolha outro.")
+            if not proxy:
+                raise ValueError("O proxy reserva precisa de um principal. Escolha o principal ou tire o reserva.")
+            if (backup["host"].lower(), backup["port"], backup["username"]) == \
+                    (proxy["host"].lower(), int(proxy["port"]), proxy.get("username") or ""):
+                raise ValueError("O proxy reserva precisa ser diferente do principal.")
+        held = _ips(current["proxy"], current["backup"]) if current else set()
+        taken = self._taken((current["id"],) if current else ())
+        for ip in _ips(proxy, backup) - held:
+            if taken.get(ip, 0) >= config.MAX_PER_IP:
+                raise LimitReached("Limite de contas neste proxy atingido. Escolha outro proxy ou cadastre um novo." if ip
+                                   else f"Limite de {config.MAX_PER_IP} contas sem proxy atingido (mesmo IP). "
+                                        "Escolha um proxy para esta conta.")
+
+    def rename_proxies(self, acc_ids: list[int]) -> None:
+        """Só o nome do proxy mudou: atualiza o rótulo sem derrubar a sessão."""
+        for acc_id in acc_ids:
+            conn, row = self._conns.get(acc_id), self.store.get_account(acc_id)
+            if conn is None or row is None:
+                continue
+            fresh, on_backup = build_account_config(row), conn.on_backup
+            conn.acc = replace(conn.acc, proxy=fresh.proxy, backup_proxy=fresh.backup_proxy)
+            conn.proxy = fresh.backup_proxy if on_backup else fresh.proxy
+
     def add(self, data: dict) -> int:
         if self.store.count_accounts() >= config.MAX_ACCOUNTS:
-            raise LimitReached(f"limite de {config.MAX_ACCOUNTS} contas")
+            raise LimitReached(f"Limite de {config.MAX_ACCOUNTS} contas atingido. Remova uma conta antes de adicionar outra.")
+        self.check_proxy(data)
         acc_id = self.store.add_account(data)
         row = self.store.get_account(acc_id)
         if row and row["enabled"]:
@@ -209,8 +262,11 @@ class AccountManager:
         return acc_id
 
     async def update(self, acc_id: int, changes: dict) -> bool:
-        if self.store.get_account(acc_id) is None:
+        row = self.store.get_account(acc_id)
+        if row is None:
             return False
+        if changes.keys() & {"proxy", "proxy_id", "backup_proxy_id"}:
+            self.check_proxy(changes, row)
         self.store.update_account(acc_id, changes)
         await self.restart(acc_id)
         return True

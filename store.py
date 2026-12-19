@@ -142,7 +142,28 @@ CREATE TABLE IF NOT EXISTS route_steps (
     done INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_route_steps_account ON route_steps(account_id, position);
+CREATE TABLE IF NOT EXISTS proxies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    label TEXT NOT NULL,
+    scheme TEXT NOT NULL DEFAULT 'http',
+    host TEXT NOT NULL,
+    port INTEGER NOT NULL,
+    username TEXT NOT NULL DEFAULT '',
+    password TEXT NOT NULL DEFAULT '',
+    created_at REAL NOT NULL,
+    last_check_at REAL,
+    last_check_ok INTEGER,
+    last_ip TEXT,
+    last_latency_ms INTEGER,
+    last_provider TEXT,
+    last_verdict TEXT,
+    last_error TEXT
+);
 """
+
+# Colunas acrescentadas depois da primeira versão: (tabela, coluna, tipo). Só soma, nunca apaga.
+_NEW_COLUMNS = (("accounts", "proxy_id", "INTEGER"), ("accounts", "backup_proxy_id", "INTEGER"))
+_PROXY_FIELDS = ("label", "scheme", "host", "port", "username", "password")
 
 
 def data_dir() -> str:
@@ -172,6 +193,9 @@ class Store:
         self._lock = threading.Lock()
         with self._lock:
             self._db.executescript(_SCHEMA)
+            for table, column, kind in _NEW_COLUMNS:
+                if column not in [r[1] for r in self._db.execute(f"PRAGMA table_info({table})")]:
+                    self._db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
             self._db.commit()
         if new:
             try:
@@ -180,53 +204,73 @@ class Store:
                 pass
 
     # ----------------------------------------------------------- contas
-    @staticmethod
-    def _row(r: sqlite3.Row) -> dict:
+    def _row(self, r: sqlite3.Row, saved: dict[int, dict]) -> dict:
         proxy = None
         if r["proxy_host"]:
             proxy = {"scheme": r["proxy_scheme"] or "socks5", "host": r["proxy_host"],
                      "port": r["proxy_port"], "username": r["proxy_user"] or "",
-                     "password": r["proxy_pass"] or ""}
+                     "password": r["proxy_pass"] or "",
+                     "label": (saved.get(r["proxy_id"]) or {}).get("label", "")}
+        spare = saved.get(r["backup_proxy_id"])
         try:
             options = json.loads(r["opts"] or "{}")
         except ValueError:
             options = {}
         return {"id": r["id"], "nick": r["nick"], "token": r["token"], "device_id": r["device_id"],
                 "enabled": bool(r["enabled"]), "proxy": proxy, "options": options,
+                "proxy_id": r["proxy_id"] if proxy else None, "backup_proxy_id": r["backup_proxy_id"],
+                "backup": {k: spare[k] for k in _PROXY_FIELDS} if spare else None,
                 "token_status": r["token_status"], "token_detail": r["token_detail"],
                 "created_at": r["created_at"]}
 
     def list_accounts(self) -> list[dict]:
+        saved = {p["id"]: p for p in self.list_proxies()}
         with self._lock:
             rows = self._db.execute("SELECT * FROM accounts ORDER BY id").fetchall()
-        return [self._row(r) for r in rows]
+        return [self._row(r, saved) for r in rows]
 
     def get_account(self, acc_id: int) -> dict | None:
+        saved = {p["id"]: p for p in self.list_proxies()}
         with self._lock:
             r = self._db.execute("SELECT * FROM accounts WHERE id=?", (acc_id,)).fetchone()
-        return self._row(r) if r else None
+        return self._row(r, saved) if r else None
 
     def count_accounts(self) -> int:
         with self._lock:
             return self._db.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]
 
+    def resolve_proxy(self, changes: dict) -> dict:
+        """Escolher um proxy salvo (`proxy_id`) copia os dados dele para a conta, que continua guardando o proxy que
+        usa nas colunas de sempre. Proxy digitado à mão (`proxy`) solta o vínculo com o salvo."""
+        if changes.get("proxy_id") is not None:
+            saved = self.get_proxy(changes["proxy_id"])
+            if saved is None:
+                raise ValueError("Esse proxy não existe mais. Escolha outro.")
+            return {**changes, "proxy": {k: saved[k] for k in _PROXY_FIELDS}}
+        if "proxy_id" in changes:                      # "sem proxy"
+            return {**changes, "proxy": changes.get("proxy")}
+        return {**changes, "proxy_id": None} if "proxy" in changes else changes
+
     def add_account(self, d: dict, acc_id: int | None = None) -> int:
+        d = self.resolve_proxy(d)
         p = d.get("proxy") or {}
         with self._lock:
             cur = self._db.execute(
                 "INSERT INTO accounts (id, nick, token, device_id, enabled, proxy_scheme, proxy_host,"
-                " proxy_port, proxy_user, proxy_pass, opts, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                " proxy_port, proxy_user, proxy_pass, opts, created_at, proxy_id, backup_proxy_id)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (acc_id, d["nick"], d["token"], d["device_id"], 1 if d.get("enabled", True) else 0,
                  p.get("scheme"), p.get("host"), p.get("port"), p.get("username"), p.get("password"),
-                 json.dumps(d.get("options") or {}), time.time()))
+                 json.dumps(d.get("options") or {}), time.time(), d.get("proxy_id"), d.get("backup_proxy_id")))
             self._db.commit()
             return int(cur.lastrowid)
 
     def update_account(self, acc_id: int, changes: dict) -> None:
         """Atualiza só as chaves presentes: nick, token, device_id, enabled, proxy (None limpa), options (mescla)."""
+        changes = self.resolve_proxy(changes)
         cols: list[str] = []
         vals: list = []
-        for k in ("nick", "token", "device_id"):
+        for k in ("nick", "token", "device_id", "proxy_id", "backup_proxy_id"):
             if k in changes:
                 cols.append(f"{k}=?")
                 vals.append(changes[k])
@@ -272,6 +316,83 @@ class Store:
             self._db.execute("DELETE FROM settings WHERE key IN (?, ?)",
                              (f"route_enabled:{acc_id}", f"return_to_hunt:{acc_id}"))
             self._db.commit()
+
+    # ----------------------------------------------------------- proxies salvos
+    def list_proxies(self) -> list[dict]:
+        with self._lock:
+            return [dict(r) for r in self._db.execute("SELECT * FROM proxies ORDER BY id").fetchall()]
+
+    def get_proxy(self, proxy_id: int) -> dict | None:
+        with self._lock:
+            r = self._db.execute("SELECT * FROM proxies WHERE id=?", (proxy_id,)).fetchone()
+        return dict(r) if r else None
+
+    def add_proxy(self, d: dict) -> int:
+        with self._lock:
+            cur = self._db.execute(
+                "INSERT INTO proxies (label, scheme, host, port, username, password, created_at) VALUES (?,?,?,?,?,?,?)",
+                (*(d.get(k, "") for k in _PROXY_FIELDS), time.time()))
+            self._db.commit()
+            return int(cur.lastrowid)
+
+    def update_proxy(self, proxy_id: int, d: dict) -> list[int]:
+        """Grava o proxy e leva os dados novos para quem o usa. Devolve as contas que precisam reconectar."""
+        keys = [k for k in _PROXY_FIELDS if k in d]
+        with self._lock:
+            self._db.execute(f"UPDATE proxies SET {', '.join(k + '=?' for k in keys)} WHERE id=?",
+                             (*(d[k] for k in keys), proxy_id))
+            r = self._db.execute("SELECT scheme, host, port, username, password FROM proxies WHERE id=?",
+                                 (proxy_id,)).fetchone()
+            self._db.execute("UPDATE accounts SET proxy_scheme=?, proxy_host=?, proxy_port=?, proxy_user=?,"
+                             " proxy_pass=? WHERE proxy_id=?", (*tuple(r), proxy_id))
+            self._db.commit()
+        return self.proxy_users(proxy_id)
+
+    def proxy_users(self, proxy_id: int) -> list[int]:
+        """Contas que usam o proxy, como principal ou reserva."""
+        with self._lock:
+            return [r[0] for r in self._db.execute(
+                "SELECT id FROM accounts WHERE proxy_id=? OR backup_proxy_id=? ORDER BY id", (proxy_id, proxy_id))]
+
+    def delete_proxy(self, proxy_id: int) -> None:
+        with self._lock:
+            self._db.execute("DELETE FROM proxies WHERE id=?", (proxy_id,))
+            self._db.commit()
+
+    def save_proxy_check(self, proxy_id: int, r: dict) -> None:
+        with self._lock:
+            self._db.execute(
+                "UPDATE proxies SET last_check_at=?, last_check_ok=?, last_ip=?, last_latency_ms=?, last_provider=?,"
+                " last_verdict=?, last_error=? WHERE id=?",
+                (time.time(), 1 if r.get("ok") else 0, r.get("ip"), r.get("latencyMs"), r.get("provider"),
+                 r.get("verdict"), r.get("error"), proxy_id))
+            self._db.commit()
+
+    def import_proxy_seed(self, path: str) -> int:
+        """Cadastra uma vez os proxies de um arquivo local (fora do repositório). Nunca importa senha: quem digita é
+        o usuário, na tela. O que já foi oferecido não volta, mesmo que o usuário apague."""
+        try:
+            with open(path, encoding="utf-8") as f:
+                items = json.load(f)
+        except (OSError, ValueError):
+            return 0
+        done = set(json.loads(self.get_setting("proxy_seed_done") or "[]"))
+        known = {(p["host"].lower(), p["port"], p["username"]) for p in self.list_proxies()}
+        added = 0
+        for it in items if isinstance(items, list) else []:
+            try:
+                d = {"label": str(it["label"])[:40], "scheme": str(it.get("scheme") or "http"),
+                     "host": str(it["host"]).strip(), "port": int(it["port"]),
+                     "username": str(it.get("username") or ""), "password": ""}
+            except (TypeError, KeyError, ValueError):
+                continue
+            key = f"{d['host'].lower()}:{d['port']}:{d['username']}"
+            if key not in done and (d["host"].lower(), d["port"], d["username"]) not in known:
+                self.add_proxy(d)
+                added += 1
+            done.add(key)
+        self.set_setting("proxy_seed_done", json.dumps(sorted(done)))
+        return added
 
     # ----------------------------------------------------------- rota de evolução
     def list_route(self, account_id: int) -> list[dict]:

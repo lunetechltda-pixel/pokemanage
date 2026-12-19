@@ -19,7 +19,7 @@ from auth import Auth
 from core_api import Core
 from manager import AccountManager
 from notify import DailyStats, Notifier
-from store import Store
+from store import Store, data_dir
 from telemetry import create_app
 from cloud_users import CloudUsers
 from updater import Updater
@@ -38,6 +38,8 @@ async def amain() -> None:
     store = Store()
     if not desktop:
         store.import_env_once()
+    if added := store.import_proxy_seed(os.path.join(data_dir(), "proxies_iniciais.json")):
+        log.info("%d proxy(s) cadastrado(s) a partir de proxies_iniciais.json (falta a senha, na tela Proxies)", added)
 
     host = os.getenv("TELEMETRY_HOST", "127.0.0.1")
     port = int(os.getenv("TELEMETRY_PORT", "8080"))

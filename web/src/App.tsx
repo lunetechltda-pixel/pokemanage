@@ -1,10 +1,11 @@
 import { AnimatePresence, MotionConfig } from "framer-motion";
-import { ArrowLeftRight, Crosshair, LayoutDashboard, Map as MapIcon, Maximize2, MessagesSquare, Minimize2, Network, Package, RotateCcw, Settings, SlidersHorizontal } from "lucide-react";
+import { ArrowLeftRight, Castle, Crosshair, LayoutDashboard, Map as MapIcon, Maximize2, MessagesSquare, Minimize2, Network, Package, RotateCcw, Settings, SlidersHorizontal } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AccountCard, type CardDrag, type CardMode } from "@/components/AccountCard";
 import { ArbitrageView } from "@/components/ArbitrageView";
 import { GlobalLossAlert } from "@/components/GlobalLossAlert";
 import { PreyView } from "@/components/PreyView";
+import { TowerView } from "@/components/TowerView";
 import { ConnectionIndicator } from "@/components/ConnectionIndicator";
 import { GlassNav } from "@/components/GlassNav";
 import { ReconnectToasts } from "@/components/ReconnectToasts";
@@ -31,12 +32,13 @@ import { setAllCompact, useAllCompact } from "@/lib/cardPrefs";
 import { useAccountIds, useAccountsSelect } from "@/lib/telemetry";
 import { useCardOrder } from "@/lib/useCardOrder";
 
-type Tab = "dashboard" | "automacao" | "prey" | "arbitragem" | "mapa" | "inventario" | "config" | "chat";
+type Tab = "dashboard" | "automacao" | "torre" | "prey" | "arbitragem" | "mapa" | "inventario" | "config" | "chat";
 type TabDef = { id: Tab; label: string; Icon: typeof Package };
 /** As abas principais, sempre no topo. */
 const TABS: TabDef[] = [
   { id: "dashboard", label: "Dashboard", Icon: LayoutDashboard },
   { id: "automacao", label: "Automação", Icon: SlidersHorizontal },
+  { id: "torre", label: "Torre", Icon: Castle },
   { id: "prey", label: "Prey", Icon: Crosshair },
   { id: "arbitragem", label: "Arbitragem", Icon: ArrowLeftRight },
   { id: "mapa", label: "Mapa", Icon: MapIcon },
@@ -48,7 +50,7 @@ const MODES: { id: CardMode; label: string }[] = [
   { id: "sessao", label: "Sessão" },
 ];
 
-const TITLES: Record<Tab, string> = { dashboard: "Dashboard", automacao: "Automação", prey: "Prey", arbitragem: "Arbitragem (Ouro → Ouro)", mapa: "Mapa", inventario: "Inventário", config: "Configurações", chat: "Chat" };
+const TITLES: Record<Tab, string> = { dashboard: "Dashboard", automacao: "Automação", torre: "Torre", prey: "Prey", arbitragem: "Arbitragem (Ouro → Ouro)", mapa: "Mapa", inventario: "Inventário", config: "Configurações", chat: "Chat" };
 /** Endereços das abas que mudaram de lugar. */
 const OLD_LINKS: Record<string, string> = { perfis: "automacao", vendas: "automacao", rotas: "automacao", mercado: "automacao", passe: "automacao", pvp: "automacao", boss: "automacao" };
 const readTab = (): Tab => {
@@ -292,7 +294,7 @@ export default function App() {
               <UpdateBanner />
               {/* Troca imediata: a chave desmonta a aba anterior na hora (nada de esperar animação de saída). */}
               <div key={tab} className="screen-in">
-                <TabBoundary>{tab === "dashboard" ? <Dashboard mode={mode} /> : tab === "automacao" ? <AutomationView page={autoPage} /> : tab === "prey" ? <PreyView /> : tab === "arbitragem" ? <ArbitrageView /> : tab === "inventario" ? <InventoryView account={account} onAccount={setAccount} /> : tab === "mapa" ? <MapaView /> : tab === "chat" ? <ChatView /> : <SettingsView />}</TabBoundary>
+                <TabBoundary>{tab === "dashboard" ? <Dashboard mode={mode} /> : tab === "automacao" ? <AutomationView page={autoPage} /> : tab === "torre" ? <TowerView /> : tab === "prey" ? <PreyView /> : tab === "arbitragem" ? <ArbitrageView /> : tab === "inventario" ? <InventoryView account={account} onAccount={setAccount} /> : tab === "mapa" ? <MapaView /> : tab === "chat" ? <ChatView /> : <SettingsView />}</TabBoundary>
               </div>
               {dock !== "wide" && tab === "dashboard" && <CommunityStrip className="mt-4" />}
             </main>
@@ -303,7 +305,7 @@ export default function App() {
         <ReconnectToasts />
         <GlobalLossAlert />
 
-        <nav aria-label="Navegação" className="z-40 grid shrink-0 grid-cols-8 border-t border-line bg-void pb-[env(safe-area-inset-bottom)] sm:hidden">
+        <nav aria-label="Navegação" className="z-40 grid shrink-0 grid-cols-9 border-t border-line bg-void pb-[env(safe-area-inset-bottom)] sm:hidden">
           {TABS.map((d) => (
             <MobileTabButton key={d.id} {...d} label={d.id === "config" ? "Ajustes" : d.label} active={tab === d.id} onGo={go} flag={d.id === "config" && pendingUpdate ? `Atualização pendente: v${pendingUpdate}` : undefined} />
           ))}
