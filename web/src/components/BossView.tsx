@@ -225,6 +225,7 @@ function Ficha({ boss, a, data, onChanged }: { boss: Boss; a: BossAccount | unde
   const pen = a && boss.playable ? teamPenalty(a.team, boss) : null;
   const canEnter = !!a?.online && boss.playable && levelOk && !inArena && tokens >= (boss.entry?.qty ?? 1) && a.team.length > 0;
   const autoOnThis = !!a?.auto && a.autoKey === boss.key;
+  const eligible = data.accounts.filter((x) => x.online && x.level >= boss.minTrainerLevel);
 
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true);
@@ -345,6 +346,20 @@ function Ficha({ boss, a, data, onChanged }: { boss: Boss; a: BossAccount | unde
               disabled={!a.online || busy || !levelOk}
               onChange={(v) => void run(() => bossApi.auto(a.id, boss.key, v))}
             />
+            {data.accounts.length > 1 && (
+              <OptionTile
+                on={eligible.length > 0 && eligible.every((x) => x.auto && x.autoKey === boss.key)}
+                icon={<Repeat className="size-4" aria-hidden />}
+                title="Repetir em todas as contas"
+                desc={`Liga a repetição deste boss nas ${eligible.length} conta(s) online com nível para ele.`}
+                disabled={busy || eligible.length === 0}
+                onChange={(v) => void run(async () => {
+                  const failed: string[] = [];
+                  for (const x of eligible) await bossApi.auto(x.id, boss.key, v).catch(() => failed.push(x.nick));
+                  if (failed.length) throw new Error(`Não consegui em: ${failed.join(", ")}.`);
+                })}
+              />
+            )}
             <OptionTile
               on={a.buyRevive}
               icon={<HeartPulse className="size-4" aria-hidden />}

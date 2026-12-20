@@ -1,10 +1,13 @@
 """Escolha do navegador que o botão "Abrir Navegador" usa (Brave por padrão)."""
+import asyncio
+import json
 import ntpath
 
 import pytest
 
 import browser_choice
 import browser_session
+import login_window
 
 ENV = {"ProgramFiles": r"C:\Program Files", "ProgramFiles(x86)": r"C:\Program Files (x86)",
        "LOCALAPPDATA": r"C:\Users\ash\AppData\Local"}
@@ -78,18 +81,19 @@ def test_unknown_choice_is_refused():
 
 def test_status_lists_every_option_with_what_was_found():
     options = {o["id"]: o for o in browser_choice.status(FakeStore(), ENV, installed(BRAVE))["options"]}
-    assert list(options) == ["brave", "chrome", "edge", "custom", "embedded"]
+    assert list(options) == ["brave", "chromium", "chrome", "edge", "custom", "embedded"]
     assert options["brave"]["found"] and options["brave"]["path"] == BRAVE
     assert not options["chrome"]["found"]
     assert options["embedded"]["found"]
 
 
-def test_browser_starts_with_its_own_temporary_profile():
+def test_browser_starts_as_a_normal_window_with_an_isolated_profile():
     args = browser_session.launch_args(BRAVE, r"C:\tmp\perfil")
     assert args[0] == BRAVE
     assert r"--user-data-dir=C:\tmp\perfil" in args
     assert "--remote-debugging-port=0" in args
-    assert any(a.startswith("--app=") for a in args)
+    assert not any(a.startswith("--app=") for a in args)      # com abas e barra de endereço, para conferir o IP
+    assert args[-1] == "about:blank"
 
 
 def test_session_is_only_written_on_the_game_site():
@@ -133,3 +137,62 @@ def test_waits_for_the_game_page_even_if_the_startup_tab_gets_in_the_way(monkeyp
 
     asyncio.run(scenario())
     assert tab["url"] == "https://pokeidle.io/app"
+
+
+CHROMIUM = r"C:\Users\ash\AppData\Local\Chromium\Application\chrome.exe"
+
+
+def test_without_brave_it_falls_back_to_chromium_then_chrome():
+    store = FakeStore()
+    assert browser_choice.executable(store, ENV, installed(CHROMIUM, CHROME)) == CHROMIUM
+    assert browser_choice.executable(store, ENV, installed(CHROME)) == CHROME
+    assert browser_choice.status(store, ENV, installed(CHROME))["using"] == "chrome"
+
+
+def test_each_account_has_its_own_profile_folder(tmp_path):
+    a, b = browser_session.profile_dir("Ash", str(tmp_path)), browser_session.profile_dir("Gary", str(tmp_path))
+    assert a != b and a.startswith(str(tmp_path)) and a == browser_session.profile_dir("ash", str(tmp_path))
+    assert ".." not in browser_session.profile_dir("../../x", str(tmp_path))[len(str(tmp_path)):]
+
+
+def _fake_browser(monkeypatch, pages, alive=lambda: None):
+    class Proc:
+        def poll(self):
+            return alive()
+
+    seen = {}
+
+    def popen(args, **kw):
+        seen["args"] = args
+        return Proc()
+
+    monkeypatch.setattr(login_window, "POLL_S", 0.01)
+    monkeypatch.setattr(browser_session.subprocess, "Popen", popen)
+    monkeypatch.setattr(browser_session, "_wait_for_page", lambda profile, browser: (1, "ws://x"))
+    monkeypatch.setattr(browser_session, "_get_json", lambda port, path: pages)
+    monkeypatch.setattr(browser_session, "_shut", lambda browser, port: seen.update(shut=True))
+    return seen
+
+
+def test_login_in_the_browser_reads_the_session_only_from_the_game_tab(monkeypatch):
+    pages = [{"type": "page", "url": "https://api.ipify.org/", "webSocketDebuggerUrl": "ws://ip"},
+             {"type": "page", "url": "https://pokeidle.io/app", "webSocketDebuggerUrl": "ws://jogo"}]
+    seen = _fake_browser(monkeypatch, pages)
+    asked = []
+
+    async def evaluate(ws_url, expression):
+        asked.append(ws_url)
+        return json.dumps({"s": json.dumps({"nick": "Ash", "token": "tok-1"}), "d": "dev"})
+
+    monkeypatch.setattr(browser_session, "evaluate", evaluate)
+    found = asyncio.run(login_window.run(browser=BRAVE, proxy_port=5555, timeout=5))
+    assert found == {"nick": "Ash", "token": "tok-1", "dispositivo": "dev"} and asked == ["ws://jogo"]
+    assert "--proxy-server=http://127.0.0.1:5555" in seen["args"] and "https://pokeidle.io/app" in seen["args"]
+    assert seen["shut"] and not any("u:p@" in a for a in seen["args"])
+
+
+def test_closing_the_browser_before_logging_in_is_reported(monkeypatch):
+    _fake_browser(monkeypatch, [], alive=lambda: 0)
+    with pytest.raises(login_window.LoginError) as e:
+        asyncio.run(login_window.run(browser=BRAVE, timeout=5))
+    assert e.value.reason == "closed"

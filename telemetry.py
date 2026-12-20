@@ -314,7 +314,7 @@ def _tower_public(tower) -> dict | None:
         return None
     floor = tower._floor["andar"] if getattr(tower, "_floor", None) else None
     return {**tower.schedule(), "target": tower.config()["target"], "busy": bool(getattr(tower.conn, "tower_busy", False)),
-            "floor": floor or None}
+            "floor": floor or None, "done": tower.done_today()}
 
 
 def _automation_public(auto) -> dict:

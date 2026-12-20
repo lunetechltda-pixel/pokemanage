@@ -1,7 +1,7 @@
-"""Qual navegador o botão "Abrir Navegador" usa. O padrão é o Brave.
+"""Qual navegador o botão "Abrir Navegador" e o login usam. O padrão é o Brave.
 
-Se o escolhido não estiver instalado, a conta abre na janela do próprio app (WebView2), para o botão
-nunca ficar sem efeito.
+Se o escolhido não estiver instalado, vale o próximo que existir (Brave, Chromium, Chrome, Edge) e, sem nenhum,
+a janela do próprio app (WebView2), para o botão nunca ficar sem efeito.
 """
 from __future__ import annotations
 
@@ -11,10 +11,11 @@ import os
 
 SETTING = "browser_json"
 DEFAULT = "brave"
-NAMES = {"brave": "Brave", "chrome": "Google Chrome", "edge": "Microsoft Edge",
+NAMES = {"brave": "Brave", "chromium": "Chromium", "chrome": "Google Chrome", "edge": "Microsoft Edge",
          "custom": "Outro navegador (escolher o .exe)", "embedded": "Janela do próprio app"}
 
 _RELATIVE = {"brave": ("BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
+             "chromium": ("Chromium", "Application", "chrome.exe"),
              "chrome": ("Google", "Chrome", "Application", "chrome.exe"),
              "edge": ("Microsoft", "Edge", "Application", "msedge.exe")}
 _ROOTS = ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA")
@@ -55,12 +56,27 @@ def save(store, kind: str, custom: str = "", exists=os.path.isfile) -> dict:
     return data
 
 
+def resolve(store, env=None, exists=os.path.isfile) -> tuple[str, str | None]:
+    """(qual vai abrir, caminho do programa). Sem programa, é a janela do próprio app."""
+    choice = load(store)
+    kind = choice["kind"]
+    if kind == "embedded":
+        return "embedded", None
+    if kind == "custom":
+        wanted = choice["custom"] if choice["custom"] and exists(choice["custom"]) else None
+    else:
+        wanted = find(kind, env, exists)
+    if wanted:
+        return kind, wanted
+    for other in _RELATIVE:                              # na ordem: Brave, Chromium, Chrome, Edge
+        if path := find(other, env, exists):
+            return other, path
+    return "embedded", None
+
+
 def executable(store, env=None, exists=os.path.isfile) -> str | None:
     """Programa a abrir, ou None para usar a janela do próprio app."""
-    choice = load(store)
-    if choice["kind"] == "custom":
-        return choice["custom"] if choice["custom"] and exists(choice["custom"]) else None
-    return find(choice["kind"], env, exists)
+    return resolve(store, env, exists)[1]
 
 
 def status(store, env=None, exists=os.path.isfile) -> dict:
@@ -76,5 +92,4 @@ def status(store, env=None, exists=os.path.isfile) -> dict:
             path = find(kind, env, exists)
             found = path is not None
         options.append({"id": kind, "name": name, "path": path, "found": found})
-    using = choice["kind"] if executable(store, env, exists) else "embedded"
-    return {**choice, "using": using, "options": options}
+    return {**choice, "using": resolve(store, env, exists)[0], "options": options}

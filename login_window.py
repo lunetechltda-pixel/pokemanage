@@ -78,13 +78,66 @@ def centered_origin(cx: float, cy: float, dpr: float) -> tuple[int, int]:
     return max(0, round((cx - WIN_W / 2) * dpr)), max(0, round((cy - WIN_H / 2) * dpr))
 
 
+async def run_in_browser(exe: str, timeout: float, extra_args: tuple = ()) -> dict:
+    """Login no navegador (Brave etc.): janela normal, com perfil novo que é apagado no fim. Lê a sessão da aba
+    do jogo; as outras abas (conferir o IP, por exemplo) não são tocadas."""
+    import asyncio
+    import subprocess
+    import tempfile
+    from urllib.parse import urlparse
+
+    import browser_session
+
+    host = urlparse(GAME_URL).netloc
+    profile = tempfile.mkdtemp(prefix="pokeidle-login-")
+    browser, port = None, None
+    try:
+        try:
+            browser = subprocess.Popen([*browser_session.launch_args(exe, profile, GAME_URL), *extra_args],
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            port, _ = await asyncio.to_thread(browser_session._wait_for_page, profile, browser)
+        except (OSError, RuntimeError):
+            raise LoginError("unavailable") from None
+        clock = asyncio.get_running_loop()
+        end, gone = clock.time() + timeout, 0
+        while clock.time() < end:
+            if browser.poll() is not None:
+                raise LoginError("closed")
+            try:
+                targets = await asyncio.to_thread(browser_session._get_json, port, "/json/list")
+            except (OSError, ValueError):
+                targets = []
+            pages = [t for t in targets if t.get("type") == "page"]
+            gone = 0 if pages else gone + 1
+            if gone >= 4:
+                raise LoginError("closed")
+            for tab in pages:
+                if urlparse(str(tab.get("url") or "")).netloc != host:
+                    continue
+                try:
+                    found = parse_session(await browser_session.evaluate(tab["webSocketDebuggerUrl"], READ_JS))
+                except Exception:  # noqa: BLE001 - a página ainda está carregando
+                    continue
+                if found:
+                    return found
+            await asyncio.sleep(POLL_S)
+        raise LoginError("timeout")
+    finally:
+        if browser is not None:
+            await asyncio.to_thread(browser_session._shut, browser, port)
+        await asyncio.to_thread(browser_session._remove, profile)
+
+
 async def run(timeout: float = 300.0, center: tuple[float, float, float] | None = None,
-              proxy_port: int | None = None) -> dict:
+              proxy_port: int | None = None, browser: str | None = None) -> dict:
     """Abre a janela de login e devolve {nick, token, dispositivo}. Levanta LoginError.
     `center` = (cx, cy, dpr): ponto do painel sobre o qual a janela abre centralizada."""
     import asyncio
     import os
     import tempfile
+    if browser:
+        import browser_proxy
+        return await run_in_browser(browser, timeout, browser_proxy.chromium_args(proxy_port) if proxy_port else ())
     if not available() or (proxy_port and sys.platform != "win32"):   # só o WebView2 aceita o proxy
         raise LoginError("unavailable")
     fd, out_path = tempfile.mkstemp(prefix="pokeidle-login-", suffix=".json")

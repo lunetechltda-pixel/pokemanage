@@ -1,8 +1,8 @@
-"""Perfis de Atividades: Torre diária, Raid semanal, Boss, Passe de Batalha e PvP num conjunto com nome.
+"""Perfis de Eventos: Raid semanal, Passe de Batalha, Boss e PvP num conjunto com nome.
 
-Cada conta usa um perfil (ou nenhum). Escolher o perfil grava a configuração na conta; "nenhum" desliga as
-atividades. Editar o perfil atualiza as contas que o usam. O horário da Torre pode ser trocado por conta
-(`towertime:{n}`) sem criar um perfil para cada uma.
+Cada conta usa um perfil (ou nenhum). Escolher o perfil grava a configuração na conta; "nenhum" desliga os
+eventos. Editar o perfil atualiza as contas que o usam. A Torre diária e o Top Catch são de cada conta (aba
+Atividades): o perfil não mexe neles. Os campos `tower` e `topCatch` de perfis antigos ficam guardados.
 
 Guardado em `settings`: `activityprofiles_json`, `activityprofile_active:{n}`. O que cada conta executa fica
 onde já ficava: `towerraid:{n}` (Torre e Raid), as opções `pvp_auto`/`boss_revive` da conta, e `activities:{n}`
@@ -115,13 +115,8 @@ def clean(data: dict) -> dict:
 
 def summary(data: dict) -> str:
     d = {**default_data(), **(data or {})}
-    tower, boss = d["tower"], d["boss"]
+    boss = d["boss"]
     parts = []
-    if tower["on"]:
-        parts.append(f"Torre até o {tower['target']} às {tower['hour']:02d}:{tower['minute']:02d}")
-    if d["topCatch"]["on"]:
-        top = d["topCatch"]
-        parts.append("Top Catch sempre" if top.get("scheduleMode") == "always" else f"Top Catch {top['start']}–{top['end']}")
     if d["raid"]["on"]:
         parts.append("Raid semanal")
     if boss["on"]:
@@ -149,18 +144,18 @@ def _save(store: "Store", profiles: list[dict]) -> None:
 def _name(name: str, profiles: list[dict], ignore_id: int | None = None) -> str:
     n = (name or "").strip()
     if not n:
-        raise ActivityError("Dê um nome ao perfil de atividades.")
+        raise ActivityError("Dê um nome ao perfil de eventos.")
     if len(n) > 40:
         raise ActivityError("O nome pode ter até 40 caracteres.")
     if any(p["name"].lower() == n.lower() and p["id"] != ignore_id for p in profiles):
-        raise ActivityError("Já existe um perfil de atividades com esse nome.", 409)
+        raise ActivityError("Já existe um perfil de eventos com esse nome.", 409)
     return n
 
 
 def _find(profiles: list[dict], profile_id: int) -> dict:
     p = next((x for x in profiles if x["id"] == profile_id), None)
     if p is None:
-        raise ActivityError("perfil de atividades não encontrado", 404)
+        raise ActivityError("perfil de eventos não encontrado", 404)
     return p
 
 
@@ -193,38 +188,18 @@ def custom_accounts(store: "Store") -> list[str]:
     out = []
     for row in store.list_accounts():
         tower = _json(store, f"towerraid:{row['id']}")
-        if f"acc{row['id']}" not in active and (tower.get("tower") or tower.get("raid") or row["options"].get("pvp_auto")):
+        if f"acc{row['id']}" not in active and (tower.get("raid") or row["options"].get("pvp_auto")):
             out.append(f"acc{row['id']}")
-    return out
-
-
-def times(store: "Store") -> dict[str, dict]:
-    """Horários da Torre trocados por conta."""
-    out = {}
-    for row in store.list_accounts():
-        t = _json(store, f"towertime:{row['id']}")
-        if t:
-            out[f"acc{row['id']}"] = t
     return out
 
 
 # ------------------------------------------------------------------ gravar na conta
 def _write(store: "Store", acc_id: int, data: dict, conn: "AccountConnection | None") -> None:
-    tower, raid, boss = data["tower"], data["raid"], data["boss"]
-    own = _json(store, f"towertime:{acc_id}")
+    raid, boss = data["raid"], data["boss"]
     saved = _json(store, f"towerraid:{acc_id}")
     before = _json(store, f"activities:{acc_id}")
-    # O que foi ajustado na aba Torre da conta (andar máximo, lados e blocos do chefe) manda sobre o perfil.
-    kept = {k: saved[k] for k in ("custom", "target", "choices", "boss", "strategy", "floors", "bossBlocks")
-            if k in saved} if saved.get("custom") else {}
-    store.set_setting(f"towerraid:{acc_id}", json.dumps({
-        "tower": tower["on"], "raid": raid["on"], "target": tower["target"],
-        "hour": own.get("hour", tower["hour"]), "minute": own.get("minute", tower["minute"]),
-        "jitter": tower["jitter"], "keepRaidToken": raid["keepToken"], "onShortage": tower["onShortage"],
-        "maxTokenPrice": tower["maxTokenPrice"], "choices": tower["choices"],
-        "smart": saved.get("smart", tower["smart"]),          # agora é um ajuste da aba Torre da conta
-        "boss": tower["boss"], **kept}))
-    store.set_setting(f"topcatch:{acc_id}", json.dumps(data["topCatch"], ensure_ascii=False))
+    # `towerraid` guarda a Torre da conta (aba Atividades): daqui só mudam os campos do Raid.
+    store.set_setting(f"towerraid:{acc_id}", json.dumps({**saved, "raid": raid["on"], "keepRaidToken": raid["keepToken"]}))
     pvp, revive = data["pvp"]["on"], boss["on"] and boss["buyRevive"]
     store.set_setting(f"activities:{acc_id}", json.dumps(
         {"pass": data["pass"]["on"], "boss": {k: boss[k] for k in ("on", "key", "perDay", "keepTokens")},
@@ -258,28 +233,10 @@ def apply(store: "Store", acc_id: int, profile_id: int, conn: "AccountConnection
     store.set_setting(f"activityprofile_active:{acc_id}", str(profile_id))
 
 
-def set_time(store: "Store", acc_id: int, hour: int | None, minute: int | None,
-             conn: "AccountConnection | None" = None) -> None:
-    """Horário da Torre só desta conta; None volta ao do perfil."""
-    if store.get_account(acc_id) is None:
-        raise ActivityError("conta não encontrada", 404)
-    if hour is None:
-        store.set_setting(f"towertime:{acc_id}", "")
-    else:
-        own = {"hour": _int(hour, "Hora da Torre", 0, 23), "minute": _int(minute or 0, "Minuto da Torre", 0, 59)}
-        store.set_setting(f"towertime:{acc_id}", json.dumps(own))
-    active = active_map(store).get(f"acc{acc_id}")
-    if active:
-        _write(store, acc_id, clean(_find(load(store), active)["data"]), conn)
-    elif hour is not None:
-        cfg = _json(store, f"towerraid:{acc_id}")
-        store.set_setting(f"towerraid:{acc_id}", json.dumps({**cfg, "hour": int(hour), "minute": int(minute or 0)}))
-
-
 def add(store: "Store", name: str, data: dict) -> dict:
     profiles = load(store)
     if len(profiles) >= MAX_PROFILES:
-        raise ActivityError(f"Limite de {MAX_PROFILES} perfis de atividades atingido.", 409)
+        raise ActivityError(f"Limite de {MAX_PROFILES} perfis de eventos atingido.", 409)
     p = {"id": max((x["id"] for x in profiles), default=0) + 1, "name": _name(name, profiles), "data": clean(data)}
     _save(store, [*profiles, p])
     return p

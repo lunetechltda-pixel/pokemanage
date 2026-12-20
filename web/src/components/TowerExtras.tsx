@@ -361,7 +361,7 @@ function SpeciesPicker({ selected, onChange }: { selected: string[]; onChange: (
       {error && <p className="text-xs text-poke-red">{error}</p>}
       {!all && !error && <p className="text-sm text-mute">Carregando as espécies…</p>}
       <ul className="m-0 grid max-h-96 list-none grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-1.5 overflow-y-auto p-0.5">
-        {shown.slice(0, 600).map((s) => {
+        {shown.map((s) => {
           const checked = on.has(s.name.toLowerCase());
           return (
             <li key={`${s.id}:${s.name}`}>
@@ -467,7 +467,14 @@ export function TopCatchFields({ cfg, onChange, accounts, nickOf }: { cfg: TopCa
   const unit = cfg.rateUnit ?? "min";
   return (
     <div className="space-y-4">
-      <SpeciesPicker selected={cfg.species} onChange={(species) => onChange({ species })} />
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-medium">Capturar espécies que faltam</p>
+          <p className="text-xs text-mute">Varre do primeiro mapa até o mais alto que a conta alcança, pegando o que ainda não foi capturado nesta semana. Sem marcar nada.</p>
+        </div>
+        <Switch label="Capturar espécies que faltam" on={!!cfg.missing} onChange={(missing) => onChange({ missing })} />
+      </div>
+      {!cfg.missing && <SpeciesPicker selected={cfg.species} onChange={(species) => onChange({ species })} />}
       <div className="grid gap-3 sm:grid-cols-2">
         <Labeled label="Caçar até N capturas (0 = sem limite)">
           <NumberField className="w-28" min={0} value={cfg.until ?? cfg.capMax} onChange={(until) => onChange({ until })} />
@@ -481,6 +488,16 @@ export function TopCatchFields({ cfg, onChange, accounts, nickOf }: { cfg: TopCa
               <option value="h">abates/hora</option>
             </select>
           </span>
+          <span className="flex flex-wrap gap-1.5" role="group" aria-label="Atalhos do mínimo de abates">
+            {[0, 60, 120].map((n) => {
+              const on = (cfg.rateMin ?? 0) === n && (n === 0 || unit === "min");
+              return (
+                <button key={n} type="button" className="btn" aria-pressed={on} data-active={on} onClick={() => onChange({ rateMin: n, rateUnit: "min" })}>
+                  {n ? `${n}/min` : "Sem mínimo"}
+                </button>
+              );
+            })}
+          </span>
         </div>
         <Labeled label="Mortes sem captura para passar à próxima">
           <NumberField className="w-24" min={1} value={cfg.maxDeaths} onChange={(maxDeaths) => onChange({ maxDeaths })} />
@@ -488,7 +505,9 @@ export function TopCatchFields({ cfg, onChange, accounts, nickOf }: { cfg: TopCa
       </div>
       <MeasuredRates accounts={accounts} nickOf={nickOf} unit={unit} />
       <p className="text-xs text-mute">
-        A run caça uma espécie da lista ainda não capturada na semana, da que você abate mais depressa para a mais lenta; capturou, vai para a próxima. A que ainda não tem medição é caçada depois das medidas. Ordem de prioridade: Prey (se marcada na aba Prey), depois Top Catch, depois a hunt do perfil.
+        {cfg.missing
+          ? "A run segue a ordem do mapa; capturou, vai para a próxima. A espécie que, depois de medida, render menos que o mínimo é pulada."
+          : "A run caça uma espécie da lista ainda não capturada na semana, da que você abate mais depressa para a mais lenta; capturou, vai para a próxima. A que ainda não tem medição é caçada depois das medidas."} Ordem de prioridade: Prey (se marcada na aba Prey), depois Top Catch, depois a hunt do perfil.
       </p>
     </div>
   );

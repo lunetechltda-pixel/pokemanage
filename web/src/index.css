@@ -393,13 +393,32 @@
 #area-rolagem { --area-pad: 0.5rem; --area-bg: color-mix(in srgb, #1d2224 30%, #161a1c); }
 @media (min-width: 640px) { #area-rolagem { --area-pad: 1rem; } }
 html[data-ui="dense"] #area-rolagem { --area-pad: 0.625rem; }
-.acc-tabs.acc-tabs-top {
+.acc-tabs-top {
   position: sticky;
   top: 0;
   z-index: 30;
   background: var(--area-bg);
   box-shadow: 0 calc(-1 * var(--area-pad)) 0 0 var(--area-bg);
 }
+.acc-base {
+  position: relative;
+  height: 8px;
+  background: var(--tab-top);
+  border-right: 1px solid var(--tab-line);
+  border-left: 1px solid var(--tab-line);
+  border-radius: 0 12px 0 0;
+}
+.acc-base::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  height: 12px;
+  background: linear-gradient(180deg, var(--tab-top), transparent);
+  pointer-events: none;
+}
+.acc-tabs-top + .acc-panel { border-top: 0; border-radius: 0 0 18px 18px; }
 .card.area-top { box-shadow: 0 calc(-1 * var(--area-pad)) 0 0 var(--area-bg), 0 10px 15px -3px rgb(0 0 0 / 0.35); }
 .acc-tab {
   position: relative;
@@ -472,7 +491,7 @@ html[data-zoom-css] .app-h { height: calc(100dvh / var(--ui-zoom, 1)); }
 
 /* Densidade: com a interface reduzida, tudo fica mais junto e o texto ganha um pouco de corpo para continuar legível. */
 html[data-ui="dense"] { font-size: calc(16px * var(--dense-rem, 1)); }
-/* Dashboard e Automação: a moldura tem sempre a largura de projeto (1100px), em qualquer tamanho de janela. Antes ela ia
+/* Em todas as telas a moldura tem a largura de projeto (1100px), em qualquer tamanho de janela. Antes ela ia
    de 1052px a 1280px conforme a janela e os blocos mudavam de proporção; agora a janela maior só deixa margem dos lados
    e a menor encolhe tudo junto (uiScale.fitFactor). No modo denso (escala 80% ou menos) vale a largura maior de antes. */
 html[data-fit]:not([data-ui="dense"]) .frame-w { max-width: 1100px; }

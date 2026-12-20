@@ -156,6 +156,7 @@ def test_alert_settings_roundtrip(client):
 def local(monkeypatch):
     monkeypatch.setattr(admin_api, "LOOPBACK_CLIENTS", ("testclient",))
     monkeypatch.setattr(admin_api.login_window, "available", lambda: True)
+    monkeypatch.setattr(admin_api.browser_choice, "executable", lambda store: None)     # nunca abre um navegador de verdade
 
 
 def test_login_window_only_for_local_clients(client):
@@ -346,3 +347,26 @@ def test_close_game_refuses_remote_clients(client, monkeypatch):
     closed, _ = _game_window_spies(monkeypatch, was_open=True)
     assert client.post(f"/api/accounts/{i}/close-game", headers=H).status_code == 400
     assert closed == []
+
+
+def test_login_opens_in_the_chosen_browser_when_there_is_one(client, local, monkeypatch):
+    seen = {}
+
+    async def fake_run(timeout=300.0, center=None, browser=None):
+        seen["browser"] = browser
+        return {"nick": "Ash", "token": TOKEN, "dispositivo": "dev-12345678"}
+
+    monkeypatch.setattr(admin_api.login_window, "run", fake_run)
+    monkeypatch.setattr(admin_api.login_window, "available", lambda: False)
+    monkeypatch.setattr(admin_api.browser_choice, "executable", lambda store: r"C:\Brave\brave.exe")
+    assert client.get("/api/login-window", headers=H).json() == {"available": True}
+    assert client.post("/api/login-window", headers=H).status_code == 200
+    assert seen["browser"] == r"C:\Brave\brave.exe"
+
+
+def test_the_dashboard_layout_is_kept_in_the_database(client):
+    assert client.get("/api/dashboard/layout", headers=H).json() == {"order": [], "breaks": []}
+    body = {"order": ["acc2", "acc1", "acc1", 5], "breaks": ["acc1"], "lixo": 1}
+    assert client.put("/api/dashboard/layout", json=body, headers=H).status_code == 200
+    assert client.get("/api/dashboard/layout", headers=H).json() == {"order": ["acc2", "acc1"], "breaks": ["acc1"]}
+    assert client.put("/api/dashboard/layout", json=body).status_code == 401

@@ -52,8 +52,15 @@ def register_towerraid_routes(app: FastAPI, manager: "AccountManager", auth: "Au
         tr = tr_of(acc_id)
         if tr is None:
             return JSONResponse({"error": "conta não encontrada ou desligada"}, status_code=404)
+        changes = body.model_dump(exclude_unset=True)
+        topcatch = getattr(manager.get(acc_id), "topcatch", None)
+        if topcatch is not None and changes.keys() & {"tower", "target", "hour", "minute", "jitter"}:
+            from top_catch import conflict
+
+            if (text := conflict(topcatch.config(), {**tr.config(), **changes})):
+                return JSONResponse({"error": text}, status_code=400)
         try:
-            tr.configure(**body.model_dump(exclude_unset=True))      # o que não veio fica como estava
+            tr.configure(**changes)      # o que não veio fica como estava
         except ValueError as e:
             return JSONResponse({"error": str(e)}, status_code=400)
         return {"ok": True, **tr.card()}
@@ -66,6 +73,22 @@ def register_towerraid_routes(app: FastAPI, manager: "AccountManager", auth: "Au
         from top_catch import capturable
 
         return {"species": capturable(manager.connections())}
+
+    @app.put("/api/accounts/{acc_id}/top-catch")
+    async def put_top_catch(acc_id: int, body: dict, request: Request, tok: str | None = Query(None, alias="token")):
+        """O Top Catch desta conta (aba Atividades). O que não vem fica como estava."""
+        if (r := auth.guard(request, tok)):
+            return r
+        from top_catch import DEFAULTS
+
+        tc = getattr(manager.get(acc_id), "topcatch", None)
+        if tc is None:
+            return JSONResponse({"error": "conta não encontrada ou desligada"}, status_code=404)
+        try:
+            tc.configure(**{k: v for k, v in body.items() if k in DEFAULTS})
+        except (ValueError, TypeError) as e:
+            return JSONResponse({"error": str(e) or "Valor inválido no Top Catch."}, status_code=400)
+        return tc.card()
 
     @app.get("/api/accounts/{acc_id}/top-catch")
     async def get_top_catch(acc_id: int, request: Request, tok: str | None = Query(None, alias="token")):

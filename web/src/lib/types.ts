@@ -129,7 +129,7 @@ export interface AccountSnapshot {
   /** O que a conta faz no modo automático (já em texto) e se está trocando de alvo. */
   huntStatus?: { text: string; transition: boolean; mode: import("./huntMode").HuntModeId; target: string | null } | null;
   /** Próxima Torre diária da conta (null = servidor antigo). */
-  tower?: (import("./towerRaid").TowerNext & { target: number }) | null;
+  tower?: (import("./towerRaid").TowerNext & { target: number; busy?: boolean; floor?: number | null; done?: number }) | null;
   /** Top Catch: run em andamento (active) e/ou choque de horário com a Torre (conflict). */
   topCatch?: { active: boolean; species: string | null; got: number; caps: number; leftMin: number | null; conflict: string | null; week?: { done: number; total: number } } | null;
   /** Compra automática de poção e de ball (liga, mínimo e quantidade por compra). */

@@ -67,46 +67,38 @@ def test_a_new_profile_turns_nothing_on():
     assert not any(data[k]["on"] for k in ("tower", "raid", "boss", "pass", "pvp"))
 
 
-def test_applying_configures_tower_raid_and_pvp(act):
-    apply(act, form(tower={"on": True, "target": 30, "hour": 19, "onShortage": "max"},
-                    raid={"on": True}, pvp={"on": True}))
+def test_applying_a_profile_leaves_the_accounts_tower_and_top_catch_alone(act):
+    act.conn.towerraid.configure(tower=True, target=30, hour=19)
+    act.store.set_setting(f"topcatch:{act.acc_id}", json.dumps({"on": True, "species": ["Rattata"]}))
+    apply(act, form(raid={"on": True}, pvp={"on": True}))
     tower = act.conn.towerraid.config()
-    assert (tower["tower"], tower["target"], tower["hour"], tower["onShortage"]) == (True, 30, 19, "max")
-    assert tower["raid"] is True
+    assert (tower["tower"], tower["target"], tower["hour"], tower["raid"]) == (True, 30, 19, True)
+    assert setting(act.store, f"topcatch:{act.acc_id}") == {"on": True, "species": ["Rattata"]}
     assert act.conn.pvp.auto is True
     assert act.store.get_account(act.acc_id)["options"]["pvp_auto"] is True
 
 
-def test_each_account_can_have_its_own_tower_time(act):
-    p = apply(act, form(tower={"on": True, "hour": 19, "minute": 0}))
-    ap.set_time(act.store, act.acc_id, 21, 30)
-    assert (act.conn.towerraid.config()["hour"], act.conn.towerraid.config()["minute"]) == (21, 30)
-    ap.update(act.store, p["id"], "Diárias", form(tower={"on": True, "hour": 20}))   # editar o perfil não apaga
-    assert act.conn.towerraid.config()["hour"] == 21
-    ap.set_time(act.store, act.acc_id, None, None)                                  # volta ao horário do perfil
-    assert act.conn.towerraid.config()["hour"] == 20
-
-
 def test_editing_a_profile_updates_the_accounts_using_it(act):
-    p = apply(act, form(tower={"on": True, "target": 10}))
-    ap.update(act.store, p["id"], "Diárias", form(tower={"on": True, "target": 40}))
-    assert act.conn.towerraid.config()["target"] == 40
+    p = apply(act, form())
+    ap.update(act.store, p["id"], "Diárias", form(raid={"on": True}))
+    assert act.conn.towerraid.config()["raid"] is True
 
 
-def test_choosing_none_turns_the_activities_off(act):
-    apply(act, form(tower={"on": True}, raid={"on": True}, pvp={"on": True}, **{"pass": {"on": True}}))
+def test_choosing_none_turns_the_events_off(act):
+    act.conn.towerraid.configure(tower=True)
+    apply(act, form(raid={"on": True}, pvp={"on": True}, **{"pass": {"on": True}}))
     ap.apply(act.store, act.acc_id, 0, act.conn)
     tower = act.conn.towerraid.config()
-    assert not tower["tower"] and not tower["raid"] and not act.conn.pvp.auto
+    assert tower["tower"] and not tower["raid"] and not act.conn.pvp.auto       # a Torre é da aba Atividades
     assert ap.active_map(act.store) == {}
     tick(act)
     assert claims(act) == [] and act.fights == []
 
 
 def test_deleting_a_profile_turns_it_off_in_the_accounts(act):
-    p = apply(act, form(tower={"on": True}))
+    p = apply(act, form(raid={"on": True}))
     ap.delete(act.store, p["id"])
-    assert setting(act.store, f"towerraid:{act.acc_id}")["tower"] is False
+    assert setting(act.store, f"towerraid:{act.acc_id}")["raid"] is False
 
 
 @pytest.mark.parametrize("bad", [
@@ -120,8 +112,9 @@ def test_bad_values_are_refused(act, bad):
         ap.add(act.store, "Ruim", form(**bad))
 
 
-def test_a_hunt_profile_does_not_override_the_activity_profile(act):
-    apply(act, form(tower={"on": True, "target": 30}))
+def test_a_hunt_profile_does_not_override_the_tower_of_the_account(act):
+    apply(act, form())
+    act.conn.towerraid.configure(tower=True, target=30)
     old = {"id": 9, "name": "Hunt", "data": {"towerRaid": {"tower": False, "target": 10}}}
     manager = type("M", (), {"get": lambda self, _id: act.conn})()
     asyncio.run(profiles.apply(manager, act.store, act.acc_id, old))
@@ -208,12 +201,6 @@ def test_the_card_says_what_is_on(act):
     assert card["pass"] is True and card["boss"] == {"key": "zapdos", "done": 1, "perDay": 3}
 
 
-def test_profile_carries_the_tower_choices_to_the_account(act):
-    apply(act, form(tower={"on": True, "choices": {"chefe": ["dano"], "comum": []}}))
-    assert setting(act.store, f"towerraid:{act.acc_id}")["choices"] == {"chefe": ["dano"], "comum": []}
-    assert act.conn.towerraid.config()["choices"] == {"chefe": ["dano"], "comum": []}
-
-
 def test_old_profile_without_choices_keeps_the_classic_answers():
     assert ap.clean({"tower": {"on": True}})["tower"]["choices"] == {"chefe": ["cura"], "comum": ["dano"]}
 
@@ -223,22 +210,6 @@ def test_bad_tower_choices_are_refused():
         ap.clean({"tower": {"choices": {"chefe": "dano", "comum": []}}})
     with pytest.raises(ap.ActivityError):
         ap.clean({"tower": {"choices": {"chefe": ["dano; drop"], "comum": []}}})
-
-
-def test_profile_carries_the_smart_lead_option_to_the_account_and_defaults_to_off(act):
-    assert ap.clean({"tower": {"on": True}})["tower"]["smart"] is False
-    apply(act, form(tower={"on": True, "smart": True}))
-    assert setting(act.store, f"towerraid:{act.acc_id}")["smart"] is True
-    assert act.conn.towerraid.config()["smart"] is True
-
-
-def test_profile_carries_the_top_catch_to_the_account_and_summarizes_it(act):
-    top = {"on": True, "species": ["rattata", "Pidgey"], "start": "10:00", "end": "12:00", "durMin": 30, "durMax": 90,
-           "capMin": 5, "capMax": 10}
-    p = apply(act, form(topCatch=top, tower={"on": True, "hour": 18, "minute": 0}))
-    saved = setting(act.store, f"topcatch:{act.acc_id}")
-    assert saved["on"] and saved["species"] == ["Rattata", "Pidgey"] and saved["maxDeaths"] == 3
-    assert "Top Catch 10:00–12:00" in ap.summary(ap.clean(p["data"]))
 
 
 def test_profile_refuses_a_top_catch_that_overlaps_the_tower_or_has_bad_data(act):

@@ -12,7 +12,7 @@ const NONE = 0; // "Nenhum": desliga o módulo para a conta
 
 type Msg = { ok: boolean; text: string } | null;
 
-const ICONS: [string, typeof Crosshair][] = [["Hunt", Crosshair], ["Mercado", Store], ["Atividades", CalendarCheck]];
+const ICONS: [string, typeof Crosshair][] = [["Hunt", Crosshair], ["Mercado", Store], ["Eventos", CalendarCheck]];
 
 function Select({ label, value, disabled, onPick, children, dense = false }: { label: string; value: number; disabled: boolean; onPick: (id: number) => void; children: React.ReactNode; dense?: boolean }) {
   const Icon = ICONS.find(([k]) => label.includes(k))?.[1];
@@ -36,7 +36,7 @@ function Select({ label, value, disabled, onPick, children, dense = false }: { l
   );
 }
 
-/** Os três seletores de um conjunto de contas: Hunt, Mercado e Atividades. */
+/** Os três seletores de um conjunto de contas: Hunt, Mercado e Eventos. */
 function Selectors({ accIds, dense = false }: { accIds: string[]; dense?: boolean }) {
   const auto = useProfiles();
   const sale = useSaleProfiles();
@@ -101,7 +101,7 @@ function Selectors({ accIds, dense = false }: { accIds: string[]; dense?: boolea
         void run(async (acc) => {
           await activitiesApi.apply(acc, id);
           return undefined;
-        }, id ? "Atividades ligadas." : "Atividades desligadas.");
+        }, id ? "Eventos ligados." : "Eventos desligados.");
 
   /** "Nenhum" sempre primeiro; depois os perfis. */
   const options = (value: number, profiles: { id: number; name: string; enabled?: boolean }[], customLabel: string) => (
@@ -126,7 +126,7 @@ function Selectors({ accIds, dense = false }: { accIds: string[]; dense?: boolea
           {options(saleValue, sale.data.profiles, "Regras antigas da conta")}
         </Select>
         <div className={dense ? "grid" : "col-span-2 grid sm:col-span-1"}>
-          <Select dense={dense} label="Perfil de Atividades" value={activityValue} disabled={busy} onPick={pickActivity}>
+          <Select dense={dense} label="Perfil de Eventos" value={activityValue} disabled={busy} onPick={pickActivity}>
             {options(activityValue, activity.data.profiles, "Ajustes antigos da conta")}
           </Select>
         </div>

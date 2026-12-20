@@ -346,3 +346,53 @@ def test_the_account_goes_back_to_the_primary_when_it_answers_again(monkeypatch)
     assert asyncio.run(conn.check_primary()) is False and conn.proxy == P2
     monkeypatch.setattr(connection, "open_tunnel", up)
     assert asyncio.run(conn.check_primary()) is True and conn.proxy == P1 and not conn.on_backup
+
+
+# ------------------------------------------------------------------ importar em 1 clique
+def _fake_check(seen):
+    async def check(url):
+        seen.append(url)
+        return {"ok": True, "verdict": "ok", "ip": "203.0.113.7", "latencyMs": 90, "provider": None, "error": ""}
+    return check
+
+
+def test_import_reads_one_line_formats_saves_and_tests_them(client, monkeypatch):
+    seen = []
+    monkeypatch.setattr(browser_proxy, "check", _fake_check(seen))
+    text = ("p1.exemplo.net:1337:usuario-um:SEGREDO:UM\n"
+            "\n"
+            "socks5://dois:SEGREDO-DOIS@p2.exemplo.net:1080\n"
+            "isso nao e um proxy SEGREDO-TRES")
+    r = client.post("/api/proxies/import", json={"text": text}, headers=H)
+    assert r.status_code == 200, r.text
+    assert "SEGREDO" not in r.text                                        # a senha nunca volta
+    one, two, bad = r.json()["results"]
+    assert (one["ok"], two["ok"], bad["ok"]) == (True, True, False) and bad["line"] == 4 and bad["error"]
+    assert (one["proxy"]["scheme"], one["proxy"]["host"], one["proxy"]["port"]) == ("http", "p1.exemplo.net", 1337)
+    assert (two["proxy"]["scheme"], two["proxy"]["username"]) == ("socks5", "dois")
+    assert one["proxy"]["lastIp"] == "203.0.113.7" and len(seen) == 2       # já saem testados
+    assert client.store.get_proxy(one["proxy"]["id"])["password"] == "SEGREDO:UM"
+
+
+def test_importing_the_same_proxy_again_updates_it_instead_of_duplicating(client, monkeypatch):
+    monkeypatch.setattr(browser_proxy, "check", _fake_check([]))
+    for password in ("SEGREDO-A", "SEGREDO-B"):
+        client.post("/api/proxies/import", json={"text": f"p1.exemplo.net:1337:u:{password}"}, headers=H)
+    saved = client.store.list_proxies()
+    assert len(saved) == 1 and saved[0]["password"] == "SEGREDO-B"
+
+
+@pytest.mark.parametrize("line", ["", "https://a:b@p1.exemplo.net:443", "socks4://p1.exemplo.net:1080",
+                                  "p1.exemplo.net:99999:u:s", "p1.exemplo.net"])
+def test_import_refuses_what_the_game_cannot_use(client, line):
+    r = client.post("/api/proxies/import", json={"text": line}, headers=H)
+    assert r.status_code == 400 or r.json()["results"][0]["ok"] is False
+    assert client.store.list_proxies() == []
+
+
+def test_the_list_tells_the_seats_of_each_ip_and_who_is_direct(client):
+    pid = new_proxy(client)
+    assert new_account(client, "Direto").json()["ok"]
+    assert new_account(client, "Ash", proxy_id=pid).json()["ok"]
+    j = client.get("/api/proxies", headers=H).json()
+    assert j["direct"] == ["Direto"] and j["proxies"][0]["seats"] == 1

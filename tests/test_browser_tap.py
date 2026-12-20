@@ -394,3 +394,13 @@ def test_only_the_users_surrender_counts_not_the_bots_own(store):
 
     asyncio.run(go())
     assert paused == [False, True]
+
+
+def test_the_bot_follows_the_game_tab_even_with_other_tabs_open(monkeypatch):
+    pages = [{"type": "page", "url": "https://api.ipify.org/?x=pokeidle.io", "webSocketDebuggerUrl": "ws://ip"},
+             {"type": "page", "url": "https://pokeidle.io/app", "webSocketDebuggerUrl": "ws://jogo"}]
+    monkeypatch.setattr(browser_tap.browser_session, "_get_json", lambda port, path: pages)
+    assert asyncio.run(browser_tap.discover_page(1)) == "ws://jogo"
+    monkeypatch.setattr(browser_tap.browser_session, "_get_json", lambda port, path: pages[:1])
+    with pytest.raises(OSError):
+        asyncio.run(browser_tap.discover_page(1))

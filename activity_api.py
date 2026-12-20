@@ -1,4 +1,4 @@
-"""Aba Automação › Atividades e eventos: perfis de atividades e o horário da Torre de cada conta."""
+"""Aba Automação › Eventos: os perfis de Raid, Passe, Boss e PvP."""
 from __future__ import annotations
 
 import logging
@@ -27,11 +27,6 @@ class ActivityProfileIn(BaseModel):
 
 class ActivityApplyIn(BaseModel):
     profileId: int
-
-
-class TowerTimeIn(BaseModel):
-    hour: int | None = None
-    minute: int | None = None
 
 
 def _tower_options(conns) -> list[str]:
@@ -72,7 +67,7 @@ def register_activity_routes(app: FastAPI, manager: "AccountManager", store: "St
         if (r := auth.guard(request, tok)):
             return r
         return {"profiles": [view(p) for p in ap.load(store)], "active": ap.active_map(store),
-                "custom": ap.custom_accounts(store), "times": ap.times(store), "default": ap.default_data(),
+                "custom": ap.custom_accounts(store), "default": ap.default_data(),
                 "targets": list(TARGETS), "bosses": _bosses(manager.connections()),
                 "towerOptions": _tower_options(manager.connections())}
 
@@ -122,15 +117,4 @@ def register_activity_routes(app: FastAPI, manager: "AccountManager", store: "St
                 await conn.boss.stop()
             except Exception as e:  # noqa: BLE001 - o perfil já está desligado; só a parada imediata falhou
                 log.warning("[acc%s] não consegui parar o boss (%s)", conn.acc.index, type(e).__name__)
-        return {"ok": True}
-
-    @app.put("/api/accounts/{acc_id}/tower-time")
-    async def tower_time(acc_id: int, body: TowerTimeIn, request: Request,
-                         tok: str | None = Query(None, alias="token")):
-        if (r := auth.guard(request, tok)):
-            return r
-        try:
-            ap.set_time(store, acc_id, body.hour, body.minute, manager.get(acc_id))
-        except ap.ActivityError as e:
-            return err(e)
         return {"ok": True}

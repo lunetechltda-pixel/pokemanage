@@ -1,11 +1,10 @@
-import { Shield, Swords } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { AccountBar, AccountPanel } from "@/components/AccountBar";
+import { RotateCcw, Shield, Swords } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { BossPriority, BossTargets, optionLabel } from "@/components/TowerExtras";
 import { Switch } from "@/components/bossUi";
-import { Labeled, Notice, errorText } from "@/components/form";
+import { Labeled, errorText } from "@/components/form";
 import { SLOTS, type TowerBoss } from "@/lib/activities";
-import { useAccountIds, useAccountsMap } from "@/lib/telemetry";
+import { useAccountsMap } from "@/lib/telemetry";
 import { defaultSide, floorGroups, setFloor, sideOf, type TowerSide } from "@/lib/towerFloors";
 import { TOWER_TARGETS, towerCost, towerRaidApi, type TowerFloorsPatch, type TowerRaidData } from "@/lib/towerRaid";
 import { everyWhileVisible } from "@/lib/visible";
@@ -18,7 +17,7 @@ const SAVE_DELAY_MS = 600;
 const NEW_BLOCK: TowerBoss = { on: false, order: ["reviver", "curar", "aoe"], revive: { slots: [], order: [...SLOTS] }, heal: { slots: [...SLOTS], pct: 100 }, aoe: { slots: [], order: [...SLOTS], limit: 5 } };
 
 /** A configuração da Torre de uma conta: lê, deixa editar na hora e grava logo depois (cada conta é independente). */
-function useTower(acc: string) {
+export function useTower(acc: string) {
   const [state, setState] = useState<{ acc: string; data: TowerRaidData } | null>(null);
   const [error, setError] = useState("");
   const pending = useRef<{ acc: string; patch: TowerFloorsPatch; timer: number } | null>(null);
@@ -97,7 +96,7 @@ function BossSection({ floor, block, fallback, acc, team, onChange }: { floor: n
   );
 }
 
-function TowerAccount({ acc, data, save }: { acc: string; data: TowerRaidData; save: (p: TowerFloorsPatch) => void }) {
+export function TowerAccount({ acc, data, save, children }: { acc: string; data: TowerRaidData; save: (p: TowerFloorsPatch) => void; /** Os horários, logo abaixo do liga/desliga. */ children?: ReactNode }) {
   const nick = useAccountsMap()[acc]?.nick ?? acc;
   const base = defaultSide(data.strategy, data.choices?.comum);
   const floors = data.floors ?? {};
@@ -114,7 +113,7 @@ function TowerAccount({ acc, data, save }: { acc: string; data: TowerRaidData; s
           <div className="min-w-0">
             <p className="text-sm font-semibold">Fazer a Torre Diária sozinho</p>
             <p className="text-xs text-mute">
-              {data.busy ? "Na Torre agora." : data.tower ? "Ligada." : "Desligada: o bot não escolhe nada."} <span className="tnum">{data.tokens} Boss Token</span>. Horário e falta de token ficam em <a href="#automacao/atividades" className="text-poke-gold underline">Automação → Atividades</a>.
+              {data.busy ? "Na Torre agora." : data.tower ? "Ligada." : "Desligada: o bot não escolhe nada."} <span className="tnum">{data.tokens} Boss Token</span>.
             </p>
           </div>
           <Switch label={`Torre de ${nick}`} on={data.tower} onChange={(tower) => save({ tower })} />
@@ -142,12 +141,14 @@ function TowerAccount({ acc, data, save }: { acc: string; data: TowerRaidData; s
         </div>
       </div>
 
+      {children}
+
       <div className="card p-3 sm:p-4">
         <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-base font-extrabold">Andar a andar</h2>
           {own > 0 && (
-            <button type="button" className="text-xs text-poke-gold underline" onClick={() => save({ floors: {} })}>
-              Voltar os {own} andares marcados para a estratégia
+            <button type="button" className="btn" onClick={() => save({ floors: {} })}>
+              <RotateCcw className="size-4" aria-hidden /> Voltar os {own} andares marcados para a estratégia
             </button>
           )}
         </div>
@@ -198,23 +199,5 @@ function TowerAccount({ acc, data, save }: { acc: string; data: TowerRaidData; s
         </details>
       )}
     </>
-  );
-}
-
-export function TowerView() {
-  const ids = useAccountIds();
-  const [picked, setPicked] = useState("");
-  const acc = ids.includes(picked) ? picked : (ids[0] ?? "");
-  const { data, error, save } = useTower(acc);
-
-  if (!acc) return <p className="card p-10 text-center text-mute">Aguardando as contas… Para adicionar uma, abra Configurações.</p>;
-  return (
-    <div>
-      <AccountBar value={acc} onChange={setPicked} label="Conta da Torre" className="acc-tabs-top" />
-      <AccountPanel account={acc} className="space-y-3">
-        <Notice msg={error ? { ok: false, text: error } : null} />
-        {data ? <TowerAccount key={acc} acc={acc} data={data} save={save} /> : <p className="p-6 text-center text-sm text-mute">{error ? "A conta precisa estar ligada para mostrar a Torre." : "Carregando…"}</p>}
-      </AccountPanel>
-    </div>
   );
 }

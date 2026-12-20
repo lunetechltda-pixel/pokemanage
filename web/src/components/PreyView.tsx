@@ -1,5 +1,5 @@
-/** Aba Prey: o botão de lançar no topo e uma cartela por slot, como na janela do jogo (Pokémon, Bônus e Estrelas lado a
- *  lado), cada bloco com o seu "Atualizar". Tocar no nome da cartela escolhe o mapa onde caçar. */
+/** Aba Prey: uma cartela por slot, o botão de lançar logo abaixo, como na janela do jogo (Pokémon, Bônus e Estrelas lado a
+ *  lado), cada bloco com o seu "Atualizar". Tocar no nome da cartela escolhe os mapas onde caçar. */
 import { Castle, ChevronUp, Crosshair, Dices, Lock, RefreshCw, Shield, Sparkles, Star, Swords, Target } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AccountBar, AccountPanel } from "@/components/AccountBar";
@@ -57,62 +57,66 @@ function Block({ title, children, action }: { title: string; children: React.Rea
   );
 }
 
-/** O nome da cartela e os mapas dela viram um botão: abre para cima a lista de mapas, com filtro por texto. */
-function MapPicker({ title, card, maps, onPick }: { title: string; card: PreyCard | null; maps: { id: string; label: string }[]; onPick: (area: string | null) => void }) {
+/** O nome da cartela e os mapas dela viram um botão: abre para cima a lista de mapas, para marcar pelo menos 2 ou todos. */
+function MapPicker({ title, card, maps, onPick }: { title: string; card: PreyCard | null; maps: { id: string; label: string }[]; onPick: (areas: string[]) => void }) {
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
+  const [marked, setMarked] = useState<string[]>([]);
   const [room, setRoom] = useState(240);
+  const chosen = card?.areas ?? [];
   const toggle = () => {
     // a lista encolhe para o menu caber acima do botão
     const top = anchor.current?.getBoundingClientRect().top ?? 0;
-    setRoom(Math.min(240, Math.max(110, top - 100)));
-    setQuery("");
+    setRoom(Math.min(260, Math.max(110, top - 140)));
+    setMarked(chosen);
     setOpen(!open);
   };
   const close = useCallback(() => setOpen(false), []);
-  const chosen = maps.find((m) => m.id === card?.area);
-  const fold = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-  const rows = [{ id: "", label: "Todos os mapas" }, ...maps].filter((m) => fold(m.label).includes(fold(query.trim())));
-  const count = (id: string) => (id ? (card?.options ?? []).filter((o) => o.areas?.includes(id)).length : (card?.options.length ?? 0));
+  const count = (id: string) => (card?.options ?? []).filter((o) => o.areas?.includes(id)).length;
+  const labels = maps.filter((m) => chosen.includes(m.id)).map((m) => m.label);
+  const all = marked.length === maps.length;
   return (
     <>
-      <button ref={anchor} type="button" aria-haspopup="dialog" aria-expanded={open} title="Escolher o mapa da Prey" onClick={toggle} className="min-w-0 rounded-xl border border-line bg-tile px-3 py-1.5 text-left transition-colors hover:border-edge">
+      <button ref={anchor} type="button" aria-haspopup="dialog" aria-expanded={open} title="Escolher os mapas da Prey" onClick={toggle} className="min-w-0 rounded-xl border border-line bg-tile px-3 py-1.5 text-left transition-colors hover:border-edge">
         <span className="flex items-center gap-1.5">
           <span className="text-lg font-semibold leading-6">{title}</span>
           <ChevronUp className="size-4 shrink-0 text-mute" aria-hidden />
         </span>
         <span className="block truncate text-xs text-mute">
           {regionText(card?.regions)}
-          {chosen && <b className="text-poke-gold"> · caçar em {chosen.label}</b>}
+          {labels.length > 0 && <b className="text-poke-gold"> · caçar em {labels.length > 3 ? `${labels.length} mapas` : labels.join(", ")}</b>}
         </span>
       </button>
       {open && (
-        <Popover anchor={anchor} label={`Mapa da ${title}`} up onClose={close}>
+        <Popover anchor={anchor} label={`Mapas da ${title}`} up onClose={close}>
           <div className="w-64 space-y-2 p-1">
-            <input autoFocus className="field w-full" aria-label="Filtrar mapas" placeholder="Filtrar mapas" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <label className="flex items-center gap-2 rounded-lg border border-line bg-tile px-2.5 py-1.5 text-sm font-semibold">
+              <input type="checkbox" className="size-4 accent-[#e8883a]" checked={all} onChange={(e) => setMarked(e.target.checked ? maps.map((m) => m.id) : [])} />
+              Marcar todas
+            </label>
             <ul className="m-0 list-none space-y-1 overflow-y-auto p-0" style={{ maxHeight: room }}>
-              {rows.map((m) => {
-                const on = (card?.area ?? "") === m.id;
-                return (
-                  <li key={m.id || "todos"}>
-                    <button
-                      type="button"
-                      aria-pressed={on}
-                      onClick={() => {
-                        onPick(m.id || null);
-                        setOpen(false);
-                      }}
-                      className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-sm ${on ? "border-poke-gold bg-poke-gold/15" : "border-line bg-tile hover:border-edge"}`}
-                    >
-                      <span>{m.label}</span>
-                      {card && card.options.length > 0 && <span className="tnum text-xs text-mute">{count(m.id)} Pokémon</span>}
-                    </button>
-                  </li>
-                );
-              })}
-              {rows.length === 0 && <li className="p-2 text-sm text-mute">Nenhum mapa com esse nome.</li>}
+              {maps.map((m) => (
+                <li key={m.id}>
+                  <label className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-sm ${marked.includes(m.id) ? "border-poke-gold bg-poke-gold/15" : "border-line bg-tile"}`}>
+                    <input type="checkbox" className="size-4 accent-[#e8883a]" checked={marked.includes(m.id)} onChange={(e) => setMarked((l) => (e.target.checked ? [...l, m.id] : l.filter((x) => x !== m.id)))} />
+                    <span className="min-w-0 flex-1">{m.label}</span>
+                    {card && card.options.length > 0 && <span className="tnum text-xs text-mute">{count(m.id)} Pokémon</span>}
+                  </label>
+                </li>
+              ))}
             </ul>
+            <p className="text-xs text-mute">{marked.length === 1 ? "Marque pelo menos 2 mapas." : marked.length === 0 ? "Nenhum marcado: valem todos." : `${marked.length} mapas marcados.`}</p>
+            <button
+              type="button"
+              className="btn-primary w-full"
+              disabled={marked.length === 1}
+              onClick={() => {
+                onPick(all ? [] : maps.filter((m) => marked.includes(m.id)).map((m) => m.id));
+                setOpen(false);
+              }}
+            >
+              Usar estes mapas
+            </button>
           </div>
         </Popover>
       )}
@@ -121,7 +125,7 @@ function MapPicker({ title, card, maps, onPick }: { title: string; card: PreyCar
 }
 
 /** Uma cartela: o cabeçalho (número e mapas, situação) e os três blocos com os seus botões. */
-function Cartela({ index, card, data, busy, onAsk, onRoll, onChoose, onUse, onArea }: {
+function Cartela({ index, card, data, busy, onAsk, onRoll, onChoose, onUse, onAreas }: {
   index: number;
   card: PreyCard | null;
   data: PreyData;
@@ -131,7 +135,7 @@ function Cartela({ index, card, data, busy, onAsk, onRoll, onChoose, onUse, onAr
   onChoose: (pk: number) => void;
   /** Marca esta cartela como a que a Prey caça. */
   onUse: () => void;
-  onArea: (area: string | null) => void;
+  onAreas: (areas: string[]) => void;
 }) {
   useClockTick();
   const hunting = data.hunting.on && data.hunting.card === index;
@@ -181,7 +185,7 @@ function Cartela({ index, card, data, busy, onAsk, onRoll, onChoose, onUse, onAr
     <section className="flex min-w-0 flex-col gap-2" aria-label={title}>
       <div className={`card p-3 ${hunting ? "!border-2 !border-poke-gold" : ""}`}>
         <header className="flex items-start justify-between gap-2">
-          <MapPicker title={title} card={card} maps={data.maps ?? []} onPick={onArea} />
+          <MapPicker title={title} card={card} maps={data.maps ?? []} onPick={onAreas} />
           <div className="flex shrink-0 flex-col items-end gap-0.5">
             <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${TONE[status.tone]}`}>
               {hunting && <Crosshair className="size-3.5" aria-hidden />}
@@ -197,15 +201,16 @@ function Cartela({ index, card, data, busy, onAsk, onRoll, onChoose, onUse, onAr
               {Array.from({ length: 9 }, (_, k) => card?.options[k] ?? null).map((o, k) => {
                 if (!o) return <li key={`vazio-${k}`} className={`${SQUARE} rounded-xl border border-dashed border-line/60`} aria-hidden />;
                 const on = card?.pk === o.id;
+                const outside = !!card?.areas?.length && !o.areas?.some((a) => card.areas!.includes(a));
                 return (
                   <li key={o.id} className="min-w-0">
                     <button
                       type="button"
                       aria-pressed={on}
-                      title={o.hunt ? `${o.name}: ${o.hunt.name}, nível ${o.hunt.level}${card?.area && !o.areas?.includes(card.area) ? " (não aparece no mapa escolhido)" : ""}` : `${o.name}: sem hunt nesta conta`}
+                      title={o.hunt ? `${o.name}: ${o.hunt.name}, nível ${o.hunt.level}${outside ? " (não aparece nos mapas escolhidos)" : ""}` : `${o.name}: sem hunt nesta conta`}
                       disabled={busy || card?.pk != null}
                       onClick={() => onAsk({ title: `Escolher ${o.name}?`, message: "A escolha vale para esta cartela hoje. Para mudar depois, só trocando os Pokémon (custa ouro).", label: "Escolher", run: () => onChoose(o.id) })}
-                      className={`flex ${SQUARE} flex-col items-center justify-center gap-0.5 rounded-xl border px-0.5 transition-colors ${on ? "border-poke-gold bg-poke-gold/15" : "border-line bg-tile enabled:hover:border-edge"} ${(card?.pk != null && !on) || (card?.area && !o.areas?.includes(card.area)) ? "opacity-45" : ""}`}
+                      className={`flex ${SQUARE} flex-col items-center justify-center gap-0.5 rounded-xl border px-0.5 transition-colors ${on ? "border-poke-gold bg-poke-gold/15" : "border-line bg-tile enabled:hover:border-edge"} ${(card?.pk != null && !on) || outside ? "opacity-45" : ""}`}
                     >
                       <PokemonSprite species={o.id} size={40} />
                       <span className={`w-full truncate text-center text-[11px] ${o.hunt?.allowed ? "text-mute" : "text-poke-yellow"}`}>{o.hunt ? `Nv ${o.hunt.level}` : "sem hunt"}</span>
@@ -275,7 +280,7 @@ function Cartela({ index, card, data, busy, onAsk, onRoll, onChoose, onUse, onAr
             </label>
           )}
           {!card.hunt?.allowed && <p className="text-center text-xs text-poke-yellow">{card.hunt ? `A hunt pede nível ${card.hunt.level}.` : "Nenhuma hunt desta conta tem esse Pokémon."}</p>}
-          {card.area && card.hunt && card.hunt.area !== card.area && <p className="text-center text-xs text-poke-yellow">{card.name} não aparece no mapa escolhido: vale a hunt {card.hunt.name}.</p>}
+          {!!card.areas?.length && card.hunt && !card.areas.includes(card.hunt.area ?? "") && <p className="text-center text-xs text-poke-yellow">{card.name} não aparece nos mapas escolhidos: vale a hunt {card.hunt.name}.</p>}
         </>
       )}
     </section>
@@ -353,7 +358,6 @@ export function PreyView() {
         </div>
       )}
       {data?.holding && <p role="status" className="card border-poke-yellow/50 p-3 text-sm text-poke-yellow">{data.holding}</p>}
-      <div ref={setBallSlot} />
       {msg && <Notice msg={msg} />}
       {!data ? (
         <p className="card p-10 text-center text-mute">{error || "Carregando a Prey…"}</p>
@@ -369,7 +373,7 @@ export function PreyView() {
               onAsk={setAsk}
               onRoll={(category) => void run(i, () => preyApi.roll(acc, i, category), "Cartela atualizada.")}
               onChoose={(pk) => void run(i, () => preyApi.choose(acc, i, pk), "Pokémon escolhido.")}
-              onArea={(area) => void run(i, () => preyApi.setArea(acc, i, area), "Mapa salvo.")}
+              onAreas={(areas) => void run(i, () => preyApi.setAreas(acc, i, areas), "Mapas salvos.")}
               onUse={() =>
                 void run(
                   i,
@@ -385,6 +389,7 @@ export function PreyView() {
           ))}
         </fieldset>
       )}
+      <div ref={setBallSlot} />
       {data && <PreySchedule key={acc} acc={acc} data={data} inTower={inTower} ballSlot={ballSlot} onData={(d) => setState({ acc, data: d })} />}
       <ConfirmDialog open={!!ask} title={ask?.title ?? ""} message={ask?.message ?? ""} confirmLabel={ask?.label} danger={false} onCancel={() => setAsk(null)} onConfirm={() => ask?.run()} />
       </AccountPanel>

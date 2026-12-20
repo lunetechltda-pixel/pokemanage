@@ -41,7 +41,7 @@ class ScheduleIn(BaseModel):
 
 class AreaIn(BaseModel):
     card: int = Field(ge=0, le=1)
-    area: str | None = None
+    areas: list[str] = Field(default_factory=list, max_length=20)
 
 
 class HuntPreyIn(BaseModel):
@@ -100,7 +100,7 @@ def register_prey_routes(app: FastAPI, manager: "AccountManager", auth: "Auth") 
     @app.put("/api/accounts/{acc_id}/prey/area")
     async def area(acc_id: int, body: AreaIn, request: Request, tok: str | None = Query(None, alias="token")):
         async def save(p):
-            p.set_area(body.card, body.area)
+            p.set_area(body.card, body.areas)
         return await act(acc_id, request, tok, save)
 
     @app.post("/api/accounts/{acc_id}/prey/launch")

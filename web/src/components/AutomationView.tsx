@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { AccountExtras } from "@/components/AccountExtras";
-import { ActivitiesView } from "@/components/ActivitiesView";
+import { EventsView } from "@/components/EventsView";
 import { BossView } from "@/components/BossView";
 import { CaptureSection } from "@/components/CaptureEditorView";
 import { MarketView } from "@/components/market/MarketView";
@@ -25,8 +25,8 @@ const GROUPS: { id: Group; label: string; short: string; pages: { path: string; 
   },
   {
     id: "atividades",
-    label: "Atividades & Eventos",
-    short: "Atividades",
+    label: "Eventos",
+    short: "Eventos",
     pages: [
       { path: "automacao/atividades", label: "Perfis" },
       { path: "automacao/atividades/boss", label: "Bosses e Raid" },
@@ -58,7 +58,7 @@ function Page({ path }: { path: string }) {
   switch (path) {
     case "automacao/venda": return <SalesView />;
     case "automacao/venda/market": return <MarketView />;
-    case "automacao/atividades": return <ActivitiesView />;
+    case "automacao/atividades": return <EventsView />;
     case "automacao/atividades/boss": return <BossView />;
     case "automacao/atividades/passe": return <PassView />;
     case "automacao/atividades/pvp": return <PvpView />;

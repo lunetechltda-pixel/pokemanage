@@ -263,7 +263,7 @@ def register_admin_routes(app: FastAPI, manager: "AccountManager", store: Store,
     async def login_window_status(request: Request, tok: str | None = Query(None, alias="token")):
         if (r := guard(request, tok)):
             return r
-        return {"available": _is_local(request) and login_window.available()}
+        return {"available": _is_local(request) and bool(browser_choice.executable(store) or login_window.available())}
 
     def _login_proxy(body: LoginWindowIn | None) -> dict | None:
         if body is None:
@@ -301,11 +301,13 @@ def register_admin_routes(app: FastAPI, manager: "AccountManager", store: Store,
                 if chosen:                       # o login já sai pelo proxy: nunca pelo seu IP
                     relay = browser_proxy.LocalRelay(browser_proxy.proxy_url(chosen))
                     relay.start()
-                found = await login_window.run(center=center, **({"proxy_port": relay.port} if relay else {}))
+                browser = browser_choice.executable(store)
+                found = await login_window.run(center=center, **({"proxy_port": relay.port} if relay else {}),
+                                               **({"browser": browser} if browser else {}))
             except login_window.LoginError as e:
                 msg = {"closed": "A janela foi fechada antes de entrar na conta.",
                        "timeout": "Tempo esgotado. Abra a janela e entre na conta de novo.",
-                       "unavailable": "O navegador embutido não está disponível neste computador."}.get(e.reason, "Falha no login.")
+                       "unavailable": "Não consegui abrir o navegador para o login neste computador."}.get(e.reason, "Falha no login.")
                 return JSONResponse({"error": msg, "reason": e.reason}, status_code=409 if e.reason == "closed" else 400)
             finally:
                 if relay:
@@ -549,6 +551,31 @@ def register_admin_routes(app: FastAPI, manager: "AccountManager", store: Store,
                 "economy_mode": s["economy_mode"] == "1",
                 "surrender_pause_min": parse_pause_minutes(s["surrender_pause_min"]),
                 "webhookHint": mask(hook, 6), "defaultWsUrl": config.DEFAULT_WS_URL}
+
+    # Onde cada card do Dashboard fica (ordem e quebras de linha): fica no app.db, igual em qualquer tela.
+    def _card_list(v) -> list[str]:
+        return list(dict.fromkeys(x for x in v if isinstance(x, str) and 0 < len(x) <= 32))[:64] if isinstance(v, list) else []
+
+    def _layout(raw: dict) -> dict:
+        return {"order": _card_list(raw.get("order")), "breaks": _card_list(raw.get("breaks"))}
+
+    @app.get("/api/dashboard/layout")
+    async def get_layout(request: Request, tok: str | None = Query(None, alias="token")):
+        if (r := guard(request, tok)):
+            return r
+        try:
+            raw = json.loads(store.get_setting("dashboard_layout") or "{}")
+        except ValueError:
+            raw = {}
+        return _layout(raw if isinstance(raw, dict) else {})
+
+    @app.put("/api/dashboard/layout")
+    async def put_layout(body: dict, request: Request, tok: str | None = Query(None, alias="token")):
+        if (r := guard(request, tok)):
+            return r
+        layout = _layout(body)
+        store.set_setting("dashboard_layout", json.dumps(layout))
+        return layout
 
     @app.get("/api/settings")
     async def get_settings(request: Request, tok: str | None = Query(None, alias="token")):

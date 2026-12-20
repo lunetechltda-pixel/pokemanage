@@ -192,8 +192,10 @@ def main() -> int:
     try:
         if "--browser" in argv:
             import browser_session
+            import store
             if browser_session.run(argv[argv.index("--browser") + 1], sess, flag, extra_args=extra,
-                                   on_ready=_publish_port(flag)):
+                                   on_ready=_publish_port(flag),
+                                   profile=browser_session.profile_dir(sess["nick"], store.data_dir())):
                 return 0                    # senão, cai na janela do próprio app
             if relay is not None:
                 return 5                    # com proxy não há janela do app: ela não sairia pelo proxy

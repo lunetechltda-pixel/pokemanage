@@ -15,7 +15,8 @@ import { ConfirmDialog, Reveal } from "@/components/ui";
 import { KamiPanel } from "@/components/KamiPanel";
 import { UI_SCALES, setScale, useUiScale } from "@/lib/uiScale";
 import { PROXY_SCHEMES as SCHEMES, parseProxyUrl } from "@/lib/proxyUrl";
-import { AccountProxyFields, ProxiesSection } from "@/components/ProxiesSection";
+import { AccountProxyFields, ProxiesSection, ProxyImport } from "@/components/ProxiesSection";
+import { SlidePill } from "@/components/SlidePill";
 import { choiceBody, choiceOf, type ProxyChoice } from "@/lib/proxyChoice";
 import {
   AuthError,
@@ -27,6 +28,7 @@ import {
   type GlobalSettings,
   type ImportResult,
   type ProxyInput,
+  type ProxyList,
   type SavedProxy,
 } from "@/lib/admin";
 import type { AccountStatus } from "@/lib/types";
@@ -226,7 +228,7 @@ const PROXY_SCHEMES = SCHEMES;
 
 /** Os proxies salvos e o limite por IP, para as telas de conta. */
 function useProxies() {
-  const [data, setData] = useState<{ proxies: SavedProxy[]; maxPerProxy: number }>({ proxies: [], maxPerProxy: 4 });
+  const [data, setData] = useState<ProxyList>({ proxies: [], maxPerProxy: 4 });
   const reload = useCallback(async () => {
     try {
       const r = await admin.proxies();
@@ -477,7 +479,17 @@ export function AddAccountDialog({ onClose, onDone, withProxy = false }: { onClo
       )}
 
       <div className="rounded-lg border border-line p-3">
-        <AccountProxyFields value={choice} onChange={setChoice} proxies={saved.proxies} max={saved.maxPerProxy} manual={<ProxyFields value={proxy} onChange={setProxy} />} />
+        <AccountProxyFields value={choice} onChange={setChoice} proxies={saved.proxies} max={saved.maxPerProxy} direct={saved.direct?.length} manual={<ProxyFields value={proxy} onChange={setProxy} />} />
+        {withProxy && (
+          <div className="mt-3 border-t border-line pt-3">
+            <ProxyImport
+              onImported={(list) => {
+                void saved.reload();
+                setChoice({ mode: "saved", proxyId: list[0]!.id, backupId: null });
+              }}
+            />
+          </div>
+        )}
       </div>
 
       <div className="flex gap-1.5" role="tablist">
@@ -498,7 +510,8 @@ export function AddAccountDialog({ onClose, onDone, withProxy = false }: { onClo
       {method === "janela" ? (
         <div className="space-y-2.5">
           <p className="text-sm text-mute">
-            Abre o jogo numa janela do painel. Entre na conta como de costume (e-mail, Discord ou Google): ao terminar, a janela fecha sozinha e a conta é lida.
+            Abre o jogo no Brave (ou no navegador escolhido abaixo), com um perfil separado e o proxy desta conta. Entre como de costume (e-mail, Discord ou Google): ao terminar, a janela fecha sozinha e a
+            conta é lida. Para conferir o IP de saída, abra uma aba nova e acesse api.ipify.org antes de entrar.
           </p>
           {login ? (
             <Notice tone="ok">
@@ -1134,7 +1147,16 @@ function RateUnitPicker() {
   );
 }
 
+type ConfigPage = "geral" | "proxies";
+const configPage = (): ConfigPage => (location.hash.startsWith("#config/proxies") ? "proxies" : "geral");
+
 export function SettingsView() {
+  const [page, setPage] = useState<ConfigPage>(configPage);
+  useEffect(() => {
+    const on = () => setPage(configPage());
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
   const [data, setData] = useState<{ max: number; accounts: AdminAccount[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -1166,6 +1188,24 @@ export function SettingsView() {
         </Notice>
       )}
 
+      <SlidePill
+        label="Parte das configurações"
+        options={[
+          { id: "geral", label: "Geral e contas" },
+          { id: "proxies", label: `Proxies (${saved.proxies.length})` },
+        ]}
+        value={page}
+        onChange={(v) => (location.hash = v === "proxies" ? "config/proxies" : "config")}
+        layout="flex w-fit gap-1"
+        item="rounded-full px-4 py-1.5 text-sm font-semibold"
+      />
+
+      {page === "proxies" ? (
+        <Reveal index={0}>
+          <ProxiesSection proxies={saved.proxies} max={saved.maxPerProxy} direct={saved.direct} loose={saved.loose} onChanged={() => { void saved.reload(); void load(); }} />
+        </Reveal>
+      ) : (
+      <>
       <Reveal index={0}>
         <AboutSection />
       </Reveal>
@@ -1200,10 +1240,6 @@ export function SettingsView() {
         </div>
       </Reveal>
 
-      <Reveal index={2}>
-        <ProxiesSection proxies={saved.proxies} max={saved.maxPerProxy} onChanged={() => { void saved.reload(); void load(); }} />
-      </Reveal>
-
       <Reveal index={3}>
         <BrowserPicker />
       </Reveal>
@@ -1235,6 +1271,9 @@ export function SettingsView() {
       </Reveal>
 
       <AdminEntry />
+
+      </>
+      )}
 
       <AnimatePresence>{adding && <AddAccountDialog onClose={() => setAdding(false)} onDone={load} />}</AnimatePresence>
     </div>

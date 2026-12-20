@@ -689,3 +689,14 @@ def test_tower_waits_while_the_prey_is_active_only_when_that_rule_is_checked():
     run(tr2)
     assert not [m for m in conn2.sent if m["t"] == "torre.entrar"]
     assert any("Torre adiada" in e["text"] for e in tr2.events)
+
+
+def test_today_floors_are_counted_for_the_card_and_reset_with_the_tower_day():
+    tr, _, clock = make(tower=True)
+    assert tr.done_today() == 0
+    clear(tr, 7)
+    clear(tr, 30)
+    clear(tr, 12)
+    assert tr.done_today() == 30
+    clock["t"] += 2 * 86400
+    assert tr.done_today() == 0

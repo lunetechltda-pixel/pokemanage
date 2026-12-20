@@ -44,7 +44,7 @@ export interface TowerRaidData extends TowerRaidCfg {
   choices?: TowerChoices;
   smart?: boolean;
 }
-export type TowerFloorsPatch = Partial<{ tower: boolean; target: number; strategy: TowerSide; floors: Record<string, TowerSide>; bossBlocks: Record<string, TowerBoss>; smart: boolean }>;
+export type TowerFloorsPatch = Partial<{ tower: boolean; target: number; strategy: TowerSide; floors: Record<string, TowerSide>; bossBlocks: Record<string, TowerBoss>; smart: boolean; hour: number; minute: number; jitter: number; onShortage: Shortage; maxTokenPrice: number }>;
 export const TOWER_TARGETS = [10, 20, 30, 40, 50, 60, 100] as const;
 export const towerCost = (target: number) => (target === 100 ? 10 : target / 10);
 

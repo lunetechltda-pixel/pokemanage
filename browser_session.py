@@ -1,14 +1,16 @@
 """Abre o jogo no navegador escolhido (Brave, Chrome, Edge...), já logado numa conta.
 
-Roda dentro do processo filho de game_window. O navegador sobe com um perfil temporário (não toca no seu
-perfil do dia a dia nem mistura contas) e com uma porta de controle local, por onde a sessão é gravada.
-Ao fechar, o perfil, que guarda o token, é apagado.
+Roda dentro do processo filho de game_window. O navegador sobe como uma janela normal (abas e barra de endereço,
+para conferir o IP de saída) com um perfil separado para cada conta, que não toca no seu perfil do dia a dia nem
+mistura contas, e com uma porta de controle local, por onde a sessão é gravada.
 """
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -23,9 +25,17 @@ import game_window
 POLL_S = 0.5
 
 
-def launch_args(exe: str, profile: str) -> list[str]:
+def launch_args(exe: str, profile: str, url: str = "about:blank") -> list[str]:
     return [exe, f"--user-data-dir={profile}", "--remote-debugging-port=0", "--no-first-run",
-            "--no-default-browser-check", "--disable-sync", "--window-size=480,900", "--app=about:blank"]
+            "--no-default-browser-check", "--disable-sync", "--hide-crash-restore-bubble",
+            "--window-size=1100,860", url]
+
+
+def profile_dir(nick: str, base: str) -> str:
+    """A pasta do perfil de navegador de uma conta, dentro da pasta de dados do app."""
+    key = nick.strip().lower()
+    safe = re.sub(r"[^a-z0-9_-]", "_", key)[:32] or "conta"
+    return os.path.join(base, "browser-profiles", f"{safe}-{hashlib.sha1(key.encode()).hexdigest()[:6]}")
 
 
 def guarded_script(session: dict, url: str = game_window.GAME_URL) -> str:
@@ -49,9 +59,10 @@ def _wait_for_page(profile: str, browser: subprocess.Popen, timeout: float = 30.
         try:
             with open(port_file, encoding="utf-8") as f:
                 port = int(f.readline().strip())
-            for target in _get_json(port, "/json/list"):
-                if target.get("type") == "page":
-                    return port, target["webSocketDebuggerUrl"]
+            pages = [t for t in _get_json(port, "/json/list") if t.get("type") == "page"]
+            if pages:
+                blank = next((t for t in pages if t.get("url") == "about:blank"), pages[0])
+                return port, blank["webSocketDebuggerUrl"]
         except (OSError, ValueError):
             pass                                    # ainda subindo
         time.sleep(0.2)
@@ -106,6 +117,17 @@ async def _sign_in(ws_url: str, session: dict, url: str) -> None:
         await asyncio.wait_for(go(), 60)            # o script precisa seguir ativo até a página carregar
 
 
+async def evaluate(ws_url: str, expression: str):
+    """O valor de uma expressão numa aba."""
+    async with websockets.connect(ws_url, proxy=None, max_size=None) as ws:
+        await ws.send(json.dumps({"id": 1, "method": "Runtime.evaluate",
+                                  "params": {"expression": expression, "returnByValue": True}}))
+        while True:
+            msg = json.loads(await asyncio.wait_for(ws.recv(), 5))
+            if msg.get("id") == 1:
+                return ((msg.get("result") or {}).get("result") or {}).get("value")
+
+
 async def _ask_to_close(port: int) -> None:
     info = _get_json(port, "/json/version")
     async with websockets.connect(info["webSocketDebuggerUrl"], proxy=None) as ws:
@@ -136,10 +158,20 @@ def _remove(profile: str) -> None:
 
 
 def run(exe: str, session: dict, close_flag: str = "", url: str = game_window.GAME_URL,
-        extra_args: tuple = (), on_ready=None) -> bool:
+        extra_args: tuple = (), on_ready=None, profile: str = "") -> bool:
     """Abre o navegador logado e fica até a janela ser fechada (por você ou pelo painel).
-    False se não deu para abrir: quem chamou usa a janela do próprio app."""
-    profile = tempfile.mkdtemp(prefix="pokeidle-browser-")
+    False se não deu para abrir: quem chamou usa a janela do próprio app. Sem `profile`, o perfil é temporário."""
+    keep = bool(profile)
+    if keep:
+        os.makedirs(profile, exist_ok=True)
+        # A porta de controle da vez passada não vale; e abas reabertas entrariam no jogo uma segunda vez.
+        shutil.rmtree(os.path.join(profile, "Default", "Sessions"), ignore_errors=True)
+        try:
+            os.remove(os.path.join(profile, "DevToolsActivePort"))
+        except OSError:
+            pass
+    else:
+        profile = tempfile.mkdtemp(prefix="pokeidle-browser-")
     browser, port = None, None
     try:
         try:
@@ -164,4 +196,5 @@ def run(exe: str, session: dict, close_flag: str = "", url: str = game_window.GA
     finally:
         if browser is not None:
             _shut(browser, port)
-        _remove(profile)
+        if not keep:
+            _remove(profile)

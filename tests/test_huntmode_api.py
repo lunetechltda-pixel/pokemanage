@@ -43,7 +43,7 @@ def test_snapshot_tells_the_panel_the_mode_and_the_next_tower(env):  # noqa: F81
     snap = account_snapshot(conn)
     assert snap["huntMode"] == "xp" or snap["huntMode"] == "off"
     conn.towerraid = TowerRaid(conn, store)
-    assert account_snapshot(conn)["tower"] == {"state": "off", "at": None, "target": 10, "busy": False, "floor": None}
+    assert account_snapshot(conn)["tower"] == {"state": "off", "at": None, "target": 10, "busy": False, "floor": None, "done": 0}
     conn.towerraid.configure(tower=True, target=30)
     conn.huntmode.configure(mode="outland")
     snap = account_snapshot(conn)

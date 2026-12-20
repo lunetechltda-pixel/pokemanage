@@ -38,3 +38,10 @@ test("formato errado e porta fora do limite dizem o que fazer", () => {
   assert.match(parseProxyUrl("socks5://host.com:70000").error, /1 e 65535/);
   assert.match(parseProxyUrl("   ").error, /Cole o endereço/);
 });
+
+test("formato host:porta:usuario:senha (o que os vendedores de proxy entregam)", () => {
+  assert.deepEqual(parseProxyUrl("p1.exemplo.net:1337:usuario-10.0.0.1:se:nha", "http"), {
+    scheme: "http", host: "p1.exemplo.net", port: "1337", username: "usuario-10.0.0.1", password: "se:nha",
+  });
+  assert.equal(parseProxyUrl("socks5://p1.exemplo.net:1080:u:s").scheme, "socks5");
+});

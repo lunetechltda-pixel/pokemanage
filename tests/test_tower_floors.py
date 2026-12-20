@@ -114,4 +114,4 @@ def test_an_activity_profile_does_not_wipe_what_was_set_on_the_tower_tab(store):
     ap._write(store, acc, ap.clean(ap.default_data()), None)
     got = json.loads(store.get_setting(f"towerraid:{acc}"))
     assert (got["target"], got["strategy"], got["floors"]) == (50, "defesa", {"2": "dano"})
-    assert got["boss"]["on"] is True and list(got["bossBlocks"]) == ["20"] and got["tower"] is False
+    assert got["boss"]["on"] is True and list(got["bossBlocks"]) == ["20"] and "tower" not in got   # o perfil não liga a Torre

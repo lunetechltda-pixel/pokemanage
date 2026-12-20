@@ -375,22 +375,37 @@ def test_stopping_when_the_hunt_from_before_was_the_prey_goes_to_the_profile(sto
     assert conn.pending_hunt == "outra"
 
 
-def test_the_chosen_map_picks_the_hunt_and_is_kept_with_the_prey(store):
+def test_the_chosen_maps_filter_the_hunts_and_are_kept_with_the_prey(store):
     conn, _ = make(store, chosen(), level=300)
     conn.hunts[0]["regiao"], conn.hunts[1]["regiao"] = "johto", "kanto"
-    conn.prey.set_area(0, "johto")
-    assert conn.prey.view()["cards"][0]["hunt"]["slug"] == "forte" and conn.prey.view()["cards"][0]["area"] == "johto"
+    conn.prey.set_area(0, ["johto", "hoenn"])
+    card = conn.prey.view()["cards"][0]
+    assert card["hunt"]["slug"] == "forte" and card["areas"] == ["johto", "hoenn"]
     conn.prey.start(0)
-    assert conn.pending_hunt == "forte" and conn.control.prey["areas"] == {"0": "johto"}
+    assert conn.pending_hunt == "forte" and conn.control.prey["areas"] == {"0": ["johto", "hoenn"]}
     conn.pending_hunt = None
     conn.prey.stop()
-    assert conn.prey.area_of(0) == "johto"
-    conn.prey.set_area(0, "paldea")                                # a espécie não está lá: vale a hunt padrão
+    assert conn.prey.areas_of(0) == ["johto", "hoenn"]
+    conn.prey.set_area(0, ["paldea", "hoenn"])                     # a espécie não está lá: vale a hunt padrão
     assert conn.prey.view()["cards"][0]["hunt"]["slug"] == "fraca"
-    conn.prey.set_area(0, None)
-    assert conn.prey.area_of(0) is None
+    conn.prey.set_area(0, [])
+    assert conn.prey.areas_of(0) == []
+
+
+def test_picking_maps_needs_at_least_two_and_only_known_ones(store):
+    conn, _ = make(store, chosen())
+    with pytest.raises(PreyError, match="pelo menos 2"):
+        conn.prey.set_area(0, ["kanto"])
     with pytest.raises(PreyError, match="Mapa"):
-        conn.prey.set_area(0, "nárnia")
+        conn.prey.set_area(0, ["kanto", "nárnia"])
+
+
+def test_a_single_map_saved_by_an_older_version_still_applies(store):
+    conn, _ = make(store, chosen(), level=300)
+    conn.hunts[0]["regiao"], conn.hunts[1]["regiao"] = "johto", "kanto"
+    conn.control.set_prey({**conn.control.prey, "areas": {"0": "johto"}})
+    assert conn.prey.areas_of(0) == ["johto"]
+    assert conn.prey.view()["cards"][0]["hunt"]["slug"] == "forte"
 
 
 def test_the_option_of_going_back_is_kept_for_the_launch(store):

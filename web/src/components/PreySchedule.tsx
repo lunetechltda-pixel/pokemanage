@@ -5,7 +5,8 @@ import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Timeline24, type TimelineBar } from "@/components/Timeline24";
 import { Notice, errorText } from "@/components/form";
-import { useActivityProfiles } from "@/lib/activities";
+import { topCatchApi, type TopCatchCard } from "@/lib/activities";
+import { towerRaidApi, type TowerRaidData } from "@/lib/towerRaid";
 import { preyApi, type PreyData, type PreyWindow } from "@/lib/prey";
 import { PREY_ORIGIN, hhmm, lengthText, toPreyAxis, topCatchWindow, towerMinutes, towerWindow, type Span } from "@/lib/timeline";
 
@@ -36,7 +37,7 @@ function LaunchBall({ armed, busy, disabled, onClick }: { armed: boolean; busy: 
       aria-label={armed ? "Cancelar a Prey" : "Lançar a Prey"}
       disabled={busy || disabled}
       onClick={onClick}
-      className="group relative size-36 shrink-0 rounded-full outline-none transition-transform enabled:hover:scale-105 enabled:active:scale-95 focus-visible:ring-4 focus-visible:ring-fg/60 disabled:cursor-not-allowed disabled:opacity-50"
+      className="group relative size-24 shrink-0 rounded-full outline-none transition-transform enabled:hover:scale-105 enabled:active:scale-95 focus-visible:ring-4 focus-visible:ring-fg/60 disabled:cursor-not-allowed disabled:opacity-50"
     >
       <svg viewBox="0 0 100 100" className="size-full drop-shadow-[0_6px_14px_rgba(0,0,0,.45)]" aria-hidden>
         <defs>
@@ -59,7 +60,12 @@ function LaunchBall({ armed, busy, disabled, onClick }: { armed: boolean; busy: 
 
 export function PreySchedule({ acc, data, onData, inTower, ballSlot }: { acc: string; data: PreyData; onData: (d: PreyData) => void; inTower: boolean; ballSlot: HTMLElement | null }) {
   const s = data.schedule;
-  const { data: info } = useActivityProfiles();
+  const [plans, setPlans] = useState<{ tower?: TowerRaidData; topCatch?: TopCatchCard }>({});
+  useEffect(() => {
+    setPlans({});
+    towerRaidApi.get(acc).then((tower) => setPlans((p) => ({ ...p, tower })), () => {});
+    topCatchApi.card(acc).then((topCatch) => setPlans((p) => ({ ...p, topCatch })), () => {});
+  }, [acc]);
   const saved = useMemo<Draft>(() => ({ windows: s.windows, noTopCatch: s.noTopCatch, noTower: s.noTower }), [s.windows, s.noTopCatch, s.noTower]);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
@@ -76,23 +82,20 @@ export function PreySchedule({ acc, data, onData, inTower, ballSlot }: { acc: st
   };
   const setWindow = (i: number, span: Span) => edit({ windows: cur.windows.map((w, k) => (k === i ? { from: span.start, to: span.start + span.len } : w)) });
 
-  // A Torre e o Top Catch desta conta, vindos do perfil de atividades dela (e do horário próprio da Torre, se houver).
+  // A Torre e o Top Catch desta conta (configurados na aba Atividades).
   const bands = useMemo(() => {
     const out: TimelineBar[] = [];
-    const profile = info?.profiles.find((p) => p.id === info.active[acc])?.data;
-    if (!profile) return out;
-    const own = info?.times[acc];
-    if (profile.tower.on) {
-      const t = { hour: own?.hour ?? profile.tower.hour, minute: own?.minute ?? profile.tower.minute, jitter: profile.tower.jitter, target: profile.tower.target };
-      const w = towerWindow(t);
-      out.push({ id: "tower", label: "Torre", tone: "tower", icon: Castle, span: { start: toPreyAxis(w.start), len: w.len }, tail: towerMinutes(t.target), lockedBecause: "Torre desta conta (muda na aba Automação)" });
+    const { tower, topCatch } = plans;
+    if (tower?.tower) {
+      const w = towerWindow(tower);
+      out.push({ id: "tower", label: "Torre", tone: "tower", icon: Castle, span: { start: toPreyAxis(w.start), len: w.len }, tail: towerMinutes(tower.target), lockedBecause: "Torre desta conta (muda na aba Atividades)" });
     }
-    if (profile.topCatch.on && profile.topCatch.scheduleMode !== "always") {
-      const w = topCatchWindow(profile.topCatch);
-      out.push({ id: "topcatch", label: "Top Catch", tone: "topcatch", icon: Fish, span: { start: toPreyAxis(w.start), len: w.len }, tail: profile.topCatch.durMax, lockedBecause: "Top Catch desta conta (muda na aba Automação)" });
+    if (topCatch?.on && topCatch.scheduleMode !== "always") {
+      const w = topCatchWindow(topCatch);
+      out.push({ id: "topcatch", label: "Top Catch", tone: "topcatch", icon: Fish, span: { start: toPreyAxis(w.start), len: w.len }, tail: topCatch.durMax, lockedBecause: "Top Catch desta conta (muda na aba Atividades)" });
     }
     return out;
-  }, [info, acc]);
+  }, [plans]);
 
   const bars: TimelineBar[] = [
     ...cur.windows.map((w, i): TimelineBar => ({
@@ -145,6 +148,8 @@ export function PreySchedule({ acc, data, onData, inTower, ballSlot }: { acc: st
   const free = freeHour(cur.windows);
   // "Ativa": lançada pela agenda ou caçando agora (também quando foi ligada à mão numa cartela).
   const active = s.armed || !!data.hunting?.on;
+  // Só há o que lançar depois de escolhido o Pokémon de uma cartela, numa hunt liberada para a conta.
+  const hasTarget = data.cards.some((c, i) => i < data.unlocked && c?.pk != null && !!c.hunt?.allowed);
   const inside = active && (s.inWindow || !s.armed);
 
   return (
@@ -200,7 +205,11 @@ export function PreySchedule({ acc, data, onData, inTower, ballSlot }: { acc: st
       {ballSlot &&
         createPortal(
           <div className="card flex flex-col items-center gap-2 p-4 text-center text-sm">
-            <LaunchBall armed={active} busy={busy} disabled={inTower && !active} onClick={() => void toggleBall()} />
+            {active || hasTarget ? (
+              <LaunchBall armed={active} busy={busy} disabled={inTower && !active} onClick={() => void toggleBall()} />
+            ) : (
+              <p className="rounded-xl border border-dashed border-line px-4 py-3 text-sm">Escolha o Pokémon numa cartela acima para liberar o botão de lançar.</p>
+            )}
             <h2 className="text-base font-extrabold">Caçar Prey (Prioridade Máxima)</h2>
             <p className="font-semibold">{active ? (inside ? "Prey ativa: caçando agora" : "Prey lançada, esperando o próximo horário") : "Prey desativada"}</p>
             <p className="max-w-prose text-xs text-mute">

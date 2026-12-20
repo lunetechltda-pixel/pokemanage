@@ -29,6 +29,8 @@ export interface TopCatchCfg {
   rateUnit?: "min" | "h";
   /** Só caça espécie que rende pelo menos isto de abates na unidade escolhida. */
   rateMin?: number;
+  /** Em vez da lista marcada, caça tudo o que ainda falta nas hunts que a conta alcança. */
+  missing?: boolean;
 }
 export interface TopCatchRate {
   name: string;
@@ -69,8 +71,6 @@ export interface ActivityProfiles {
   active: Record<string, number>;
   /** Contas com Torre, Raid ou PvP ligados antes de existirem os perfis de atividades. */
   custom: string[];
-  /** Horário da Torre trocado só naquela conta. */
-  times: Record<string, { hour: number; minute: number }>;
   default: ActivityData;
   targets: number[];
   /** Opções de escolha da Torre que se pode marcar (as conhecidas e as que o jogo já ofereceu). */
@@ -84,9 +84,20 @@ export interface CapturableSpecies {
   name: string;
   level: number;
 }
+/** O Top Catch de uma conta: a configuração e o que está acontecendo. */
+export type TopCatchCard = TopCatchCfg & {
+  conflict: string | null;
+  running: boolean;
+  week?: { done: number; total: number };
+  /** As espécies que ainda faltam na semana. */
+  pending?: { id: number | null; name: string }[];
+  log?: { ts: number; text: string }[];
+};
 export const topCatchApi = {
   species: () => call<{ species: CapturableSpecies[] }>("GET", "/api/top-catch/species"),
   rates: (accId: string) => call<{ rates?: TopCatchRate[] }>("GET", `/api/accounts/${numId(accId)}/top-catch`),
+  card: (accId: string) => call<TopCatchCard>("GET", `/api/accounts/${numId(accId)}/top-catch`),
+  patch: (accId: string, body: Partial<TopCatchCfg>) => call<TopCatchCard>("PUT", `/api/accounts/${numId(accId)}/top-catch`, body),
 };
 
 export const activitiesApi = {
@@ -96,8 +107,6 @@ export const activitiesApi = {
   remove: (id: number) => call<{ ok: boolean }>("DELETE", `/api/activities/profiles/${id}`),
   /** `profileId` 0 desliga as atividades da conta. */
   apply: (accId: string, profileId: number) => call<{ ok: boolean }>("POST", `/api/accounts/${numId(accId)}/activity-profile`, { profileId }),
-  /** `hour` null volta ao horário do perfil. */
-  setTime: (accId: string, hour: number | null, minute: number | null) => call<{ ok: boolean }>("PUT", `/api/accounts/${numId(accId)}/tower-time`, { hour, minute }),
 };
 
 export function useActivityProfiles() {

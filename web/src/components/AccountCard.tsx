@@ -3,7 +3,9 @@ import { Clock, Compass, Crosshair, Crown, MapPin, Maximize2, Minimize2, Network
 import { BrowserButton } from "@/components/BrowserButton";
 import { Rate } from "@/components/Rate";
 import { DropGrid } from "@/components/SessionDrops";
+import { ActivityBadges } from "@/components/ActivityBadges";
 import { CardColorButton } from "@/components/CardColorButton";
+import { LineBreakButton } from "@/components/LineBreakButton";
 import { CompactCounters } from "@/components/CompactCounters";
 import { CaptureBadge } from "@/components/CaptureBadge";
 import { Fit } from "@/components/Fit";
@@ -502,6 +504,7 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
               <Maximize2 className="size-4" aria-hidden />
             </button>
             <CardColorButton id={id} nick={acc.nick} />
+            <LineBreakButton id={id} nick={acc.nick} />
             <BrowserButton iconOnly accId={Number(String(acc.id).replace(/\D/g, ""))} nick={acc.nick} />
           </div>
         </div>
@@ -520,6 +523,7 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
           <div className="flex shrink-0 items-center gap-1.5">
             <StatusPill status={acc.status} />
             <CardColorButton id={id} nick={acc.nick} />
+            <LineBreakButton id={id} nick={acc.nick} />
             <button type="button" className="icon-btn" aria-label={`Minimizar o cartão de ${acc.nick}`} title="Minimizar" onClick={() => setCardCompact(id, true)}>
               <Minimize2 className="size-4" aria-hidden />
             </button>
@@ -559,11 +563,11 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
       {/* Faixa de altura fixa: aviso importante (Prey, pausa, Foco caído...) tem prioridade; senão, o que a automação faz. */}
       <div className="flex h-8 items-center">
         {special ? (
-          <div className="min-w-0 flex-1"><HuntState acc={acc} huntName={huntName} inline /></div>
+          <div className="min-w-0 flex-1"><HuntState acc={acc} huntName={huntName} inline noPreyAction={!!acc.topCatch} /></div>
         ) : (
           <div className="min-w-0 flex-1">
             <Strip>
-              <TowerLine accId={acc.id} tower={acc.tower} topCatch={acc.topCatch} huntMode={acc.huntMode} huntStatus={acc.huntStatus} />
+              <TowerLine accId={acc.id} tower={acc.tower} huntMode={acc.huntMode} huntStatus={acc.huntStatus} />
               <RouteLine route={acc.route} />
               {acc.supplyAlert && <Pill warn title={acc.supplyAlert} icon={<TriangleAlert className="size-3.5" aria-hidden />}>{acc.supplyAlert}</Pill>}
               {acc.huntPending && <Pill>na fila: <span className="text-poke-gold">{acc.huntPending.name}</span></Pill>}
@@ -572,6 +576,8 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
           </div>
         )}
       </div>
+
+      <ActivityBadges acc={acc} />
 
       <div key={mode} className="screen-in">
         {mode === "resumo" ? (

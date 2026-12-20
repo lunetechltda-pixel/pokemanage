@@ -52,7 +52,7 @@ export function BrowserPicker() {
     <section className="card space-y-3 p-4 sm:p-5">
       <div>
         <h2 className="section-title">Navegador do bot</h2>
-        <p className="mt-0.5 text-sm text-mute">Usado pelo botão "Abrir Navegador" de cada conta. O bot em si continua rodando dentro do app, sem navegador.</p>
+        <p className="mt-0.5 text-sm text-mute">Usado no login e no botão "Abrir Navegador": uma janela normal, com um perfil separado por conta e o proxy dela. Sem o escolhido, vale o primeiro que existir entre Brave, Chromium, Chrome e Edge.</p>
       </div>
       {status && (
         <div role="radiogroup" aria-label="Navegador do bot" className="grid gap-2 sm:grid-cols-2">

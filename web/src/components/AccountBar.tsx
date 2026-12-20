@@ -44,8 +44,10 @@ export function AccountBar({ value, onChange, label, all, only, className = "" }
   const ids = only ? every.filter((i) => only.includes(i)) : every;
   // Só o que a aba mostra: a barra não redesenha a cada número que chega.
   const rows = useAccountsSelect((m) => ids.map((i) => `${m[i]?.status === "online" ? 1 : 0}${m[i]?.nick ?? i}`).join("\n")).split("\n");
-  return (
-    <div role="tablist" aria-label={label} className={`acc-tabs ${className}`}>
+  const color = useCardColor(value === "all" ? "" : value);
+  const sticky = className.includes("acc-tabs-top");
+  const list = (
+    <div role="tablist" aria-label={label} className={`acc-tabs ${sticky ? "" : className}`}>
       {all && (
         <button type="button" role="tab" aria-selected={value === "all"} style={tintVars(null)} onClick={() => onChange("all")} className="acc-tab">
           <span className="min-w-0 flex-1 truncate">Todas as contas</span>
@@ -54,6 +56,14 @@ export function AccountBar({ value, onChange, label, all, only, className = "" }
       {ids.map((id, i) => (
         <AccountTab key={id} id={id} nick={rows[i]?.slice(1) ?? id} online={rows[i]?.startsWith("1") ?? false} on={value === id} onPick={onChange} />
       ))}
+    </div>
+  );
+  if (!sticky) return list;
+  // Presa no topo: as abas descansam numa base da cor da conta, que desbota para baixo (nada de corte seco ao rolar).
+  return (
+    <div className={className} style={tintVars(value === "all" ? null : color)}>
+      {list}
+      <div aria-hidden className="acc-base" />
     </div>
   );
 }

@@ -7,8 +7,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+import shutil
 from dataclasses import replace
 
+import browser_session
 import browser_tap
 import config
 import game_window
@@ -237,7 +240,8 @@ class AccountManager:
         taken = self._taken((current["id"],) if current else ())
         for ip in _ips(proxy, backup) - held:
             if taken.get(ip, 0) >= config.MAX_PER_IP:
-                raise LimitReached("Limite de contas neste proxy atingido. Escolha outro proxy ou cadastre um novo." if ip
+                raise LimitReached(f"Limite de contas neste proxy atingido: já são {config.MAX_PER_IP}, contando reservas. "
+                                   "Escolha outro proxy ou cadastre um novo." if ip
                                    else f"Limite de {config.MAX_PER_IP} contas sem proxy atingido (mesmo IP). "
                                         "Escolha um proxy para esta conta.")
 
@@ -283,8 +287,11 @@ class AccountManager:
     async def remove(self, acc_id: int) -> bool:
         if self.store.get_account(acc_id) is None:
             return False
+        nick = self.store.get_account(acc_id)["nick"]
         await self._stop(acc_id)
         self.store.delete_account(acc_id)
+        # O perfil de navegador da conta guarda o login dela: sai junto.
+        shutil.rmtree(browser_session.profile_dir(nick, os.path.dirname(os.path.abspath(self.store.path))), ignore_errors=True)
         SessionStore.shared().delete(f"acc{acc_id}")
         return True
 

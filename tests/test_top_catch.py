@@ -337,3 +337,37 @@ def test_old_configs_keep_their_capture_ceiling_and_the_window_schedule():
     assert cfg["until"] == 7 and cfg["scheduleMode"] == "window" and cfg["rateMin"] == 0
     with pytest.raises(ValueError, match="sempre ligado"):
         tc.clean({"scheduleMode": "talvez"})
+
+
+def test_the_species_list_has_no_artificial_limit():
+    from game_data import POKEMON_NAMES
+
+    names = list(dict.fromkeys(POKEMON_NAMES.values()))[:500]
+    assert len(tc.resolve_species(names)) == 500
+
+
+def test_missing_mode_sweeps_the_reachable_species_from_the_first_map_up():
+    t, conn, clock = make(now=at(10), species=(), missing=True, start="09:00", end="09:30", scheduleMode="always", until=0)
+    t.on_caught("Rattata")                                  # já pontuou nesta semana
+    assert t.tick() == "pidgey-route"                       # a próxima do mapa mais baixo
+    t.on_caught("Pidgey")
+    assert t.tick() == "zubat-cave"
+    assert [s["name"] for s in t.card()["pending"]] == ["Zubat"]
+    assert t.card()["pending"][0]["id"] == 41
+    assert t.progress() == {"done": 2, "total": 3}
+
+
+def test_missing_mode_skips_species_measured_below_the_minimum_kill_rate():
+    t, conn, clock = make(now=at(10), species=(), missing=True, scheduleMode="always", until=0, rateMin=60)
+    t._rate_data = {"rattata-route": {"sec": 600.0, "kills": {"rattata": 50}},       # 5 por minuto
+                    "pidgey-route": {"sec": 600.0, "kills": {"pidgey": 900}}}       # 90 por minuto
+    assert t.tick() == "pidgey-route"
+
+
+def test_missing_mode_can_be_turned_on_without_a_list_and_waits_for_the_map_to_load():
+    assert tc.clean({"on": True, "missing": True})["missing"] is True
+    t, conn, clock = make(now=at(10), species=(), missing=True, scheduleMode="always", until=0)
+    hunts, conn.hunts = conn.hunts, []
+    assert t.tick() is None                                 # hunts ainda não carregadas: não encerra o dia
+    conn.hunts = hunts
+    assert t.tick() == "rattata-route"

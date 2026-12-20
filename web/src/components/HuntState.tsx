@@ -45,7 +45,7 @@ export function huntStateIsSpecial(acc: AccountSnapshot): boolean {
   return !!(acc.tower?.busy || acc.topCatch?.active || acc.topCatch?.conflict || acc.huntPauseUntil || acc.prey || (focus && (focus.state !== "idle" || (focus.inTeam && focus.hp <= 0))) || acc.huntOff || (acc.inCenter && acc.status === "online"));
 }
 
-export function HuntState({ acc, huntName, inline = false }: { acc: AccountSnapshot; huntName: string; inline?: boolean }) {
+export function HuntState({ acc, huntName, inline = false, noPreyAction = false }: { acc: AccountSnapshot; huntName: string; inline?: boolean; /** O botão de cancelar a Prey já está ao lado do selo do Top Catch. */ noPreyAction?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const act = async (action: () => Promise<unknown>, fail: string) => {
@@ -100,14 +100,14 @@ export function HuntState({ acc, huntName, inline = false }: { acc: AccountSnaps
     );
     detail = `Caçando ${acc.prey.name} (Prioridade) · ${bonusText(acc.prey.bonus, acc.prey.value)}`;
     // o mesmo que CANCELAR na aba Prey: desarma a agenda, senão ela religa a caça em seguida
-    action = button("Voltar ao normal", () => preyApi.cancel(acc.id), "Não consegui sair da Prey.");
+    if (!noPreyAction) action = button("Voltar ao normal", () => preyApi.cancel(acc.id), "Não consegui sair da Prey.");
   } else if (acc.topCatch?.active) {
     const t = acc.topCatch;
     tone = "topcatch";
     icon = <Fish className="size-5 shrink-0" aria-hidden />;
     title = (
       <>
-        <b className="font-extrabold">Top Catch</b> <span className="tnum">{t.week ? `${t.week.done}/${t.week.total}` : t.caps ? `${t.got}/${t.caps}` : t.got}</span>
+        <b className="font-extrabold">Top Catch</b> · {t.species ?? "espécie da vez"}
       </>
     );
     detail = `Caçando ${t.species ?? "a espécie da vez"} (Prioridade) · ${t.got}${t.caps ? `/${t.caps}` : ""} capturas${t.leftMin != null ? ` · restam ${t.leftMin} min` : ""}`;

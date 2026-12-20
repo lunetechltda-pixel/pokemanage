@@ -21,8 +21,8 @@ export interface PreyCard {
   stars: number | null;
   value: number | null;
   options: { id: number; name: string; hunt: PreyHunt | null; /** Mapas em que a espécie aparece. */ areas?: string[] }[];
-  /** Mapa escolhido para caçar (null = qualquer um). */
-  area?: string | null;
+  /** Mapas em que a cartela pode caçar (vazio = todos). */
+  areas?: string[];
   rollCost: Record<"pokemon" | "bonus" | "estrelas", number>;
   hunt: PreyHunt | null;
 }
@@ -80,7 +80,7 @@ export const preyApi = {
   roll: (accId: string, card: number, category: PreyCategory) => call<Reply>("POST", `${base(accId)}/prey/roll`, { card, category }),
   choose: (accId: string, card: number, pk: number) => call<Reply>("POST", `${base(accId)}/prey/choose`, { card, pk }),
   hunt: (accId: string, card: number, back: boolean) => call<Reply>("POST", `${base(accId)}/prey/hunt`, { card, back }),
-  setArea: (accId: string, card: number, area: string | null) => call<Reply>("PUT", `${base(accId)}/prey/area`, { card, area }),
+  setAreas: (accId: string, card: number, areas: string[]) => call<Reply>("PUT", `${base(accId)}/prey/area`, { card, areas }),
   stop: (accId: string) => call<Reply>("DELETE", `${base(accId)}/prey/hunt`),
   saveSchedule: (accId: string, s: Pick<PreySchedule, "windows" | "noTopCatch" | "noTower" | "card" | "back">) => call<Reply>("PUT", `${base(accId)}/prey/schedule`, s),
   launch: (accId: string) => call<Reply>("POST", `${base(accId)}/prey/launch`),

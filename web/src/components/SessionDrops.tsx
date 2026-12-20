@@ -5,16 +5,29 @@ import { AnimatedNumber } from "@/components/ui";
 import { useAccountsMap } from "@/lib/telemetry";
 import type { SessionDrop } from "@/lib/types";
 
-/** O drop num quadrado de 36px, com fundo claro o bastante para o desenho aparecer. `small`: 28px, na barra compacta. */
-export function DropIcon({ drop, small = false }: { drop: Pick<SessionDrop, "icon">; small?: boolean }) {
+/** O drop num quadrado de 36px, com fundo claro o bastante para o desenho aparecer. */
+export function DropIcon({ drop }: { drop: Pick<SessionDrop, "icon"> }) {
   return (
-    <span className={`flex shrink-0 items-center justify-center border border-[#46575a] bg-[#e6edec]/[0.1] ${small ? "size-7 rounded-md" : "size-9 rounded-lg"}`} aria-hidden>
+    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-[#46575a] bg-[#e6edec]/[0.1]" aria-hidden>
       {drop.icon ? (
-        <ItemSprite icon={drop.icon} size={small ? 22 : 28} alt="" />
+        <ItemSprite icon={drop.icon} size={28} alt="" />
       ) : (
-        <Gem className={small ? "size-3.5 text-mute" : "size-5 text-mute"} />
+        <Gem className="size-5 text-mute" />
       )}
     </span>
+  );
+}
+
+/** Um drop: ícone grande, nome embaixo e a quantidade. O mesmo no cartão (Resumo e Sessão) e no total de cima. */
+function DropTile({ drop: d, className = "min-w-0" }: { drop: SessionDrop; className?: string }) {
+  return (
+    <li title={`${d.name}: ${d.qty}`} className={`flex flex-col items-center gap-1 rounded-xl border border-line bg-tile px-1 py-1.5 text-center ${className}`}>
+      <DropIcon drop={d} />
+      <span className="w-full truncate text-[10px] leading-tight text-mute">{d.name.replace("Fragmento de ", "Frag. ")}</span>
+      <b className={`tnum text-base font-bold leading-none ${d.qty ? "text-poke-gold" : "text-mute"}`}>
+        <AnimatedNumber value={d.qty} />
+      </b>
+    </li>
   );
 }
 
@@ -26,13 +39,7 @@ export function DropGrid({ drops }: { drops: SessionDrop[] }) {
       <h4 className="mb-2 text-xs text-mute" title="Só conta o que caiu de abate: compra e devolução do Market ficam de fora">Drops da sessão</h4>
       <ul className="grid min-h-[6.25rem] grid-cols-4 gap-2">
         {drops.map((d) => (
-          <li key={d.key} title={`${d.name}: ${d.qty}`} className="flex min-w-0 flex-col items-center gap-1 rounded-xl border border-line bg-tile px-1 py-1.5 text-center">
-            <DropIcon drop={d} />
-            <span className="w-full truncate text-[10px] leading-tight text-mute">{d.name.replace("Fragmento de ", "Frag. ")}</span>
-            <b className={`tnum text-base font-bold leading-none ${d.qty ? "text-poke-gold" : "text-mute"}`}>
-              <AnimatedNumber value={d.qty} />
-            </b>
-          </li>
+          <DropTile key={d.key} drop={d} />
         ))}
       </ul>
     </section>
@@ -40,7 +47,7 @@ export function DropGrid({ drops }: { drops: SessionDrop[] }) {
 }
 
 /** A soma de todas as contas, no resumo geral do Dashboard. */
-export function TotalDrops({ compact = false }: { compact?: boolean }) {
+export function TotalDrops() {
   const accounts = useAccountsMap();
   const total = useMemo(() => {
     const byKey = new Map<string, SessionDrop>();
@@ -54,17 +61,13 @@ export function TotalDrops({ compact = false }: { compact?: boolean }) {
 
   if (total.length === 0) return null;
   return (
-    <section aria-label="Drops da sessão, todas as contas" className={`tile flex flex-wrap items-center gap-1.5 px-3 sm:px-4 ${compact ? "py-1" : "py-1.5"}`}>
-      <h2 className="mr-2 text-sm text-mute">Drops da sessão</h2>
-      {total.map((d) => (
-        <span key={d.key} className="flex items-center gap-1.5 rounded-2xl border border-line bg-surface py-0.5 pl-0.5 pr-2.5 text-sm" title={d.name}>
-          <DropIcon drop={d} small={compact} />
-          <span className={`${d.qty ? "" : "text-mute"} ${compact ? "sr-only" : ""}`}>{d.name.replace("Fragmento de ", "Frag. ")}</span>
-          <b className={`tnum font-semibold ${d.qty ? "text-poke-gold" : "text-mute"}`}>
-            <AnimatedNumber value={d.qty} />
-          </b>
-        </span>
-      ))}
+    <section aria-label="Drops da sessão, todas as contas" className="tile flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 sm:px-4">
+      <h2 className="text-sm text-mute">Drops da sessão</h2>
+      <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
+        {total.map((d) => (
+          <DropTile key={d.key} drop={d} className="w-[4.75rem]" />
+        ))}
+      </ul>
     </section>
   );
 }

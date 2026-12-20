@@ -24,6 +24,12 @@ function unescape(part: string | undefined): string {
 export function parseProxyUrl(raw: string, fallbackScheme = "socks5"): ParsedProxy | { error: string } {
   const text = raw.trim();
   if (!text) return { error: "Cole o endereço do proxy." };
+  // host:porta:usuario:senha (como os vendedores entregam): sem tipo, é http; a senha pode ter ":".
+  const four = /^(?:([a-z0-9]+):\/\/)?(\[[^\]\s]+\]|[^:@/\s]+):(\d{1,5}):([^:\s]*):(\S*)$/i.exec(text);
+  if (four) {
+    const base = parseProxyUrl(`${four[1] ?? "http"}://${four[2]}:${four[3]}`);
+    return "error" in base ? base : { ...base, username: four[4], password: four[5] };
+  }
   const m = /^(?:([a-z0-9]+):\/\/)?(?:([^:@/\s]*)(?::([^@/\s]*))?@)?(\[[^\]\s]+\]|[^:@/\s]+):(\d{1,5})\/?$/i.exec(text);
   if (!m) return { error: `Não reconheci o formato. ${FORMAT}` };
   const scheme = (m[1] ?? fallbackScheme).toLowerCase();

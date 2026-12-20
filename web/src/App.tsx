@@ -1,11 +1,11 @@
 import { AnimatePresence, MotionConfig } from "framer-motion";
-import { ArrowLeftRight, Castle, Crosshair, LayoutDashboard, Map as MapIcon, Maximize2, MessagesSquare, Minimize2, Network, Package, RotateCcw, Settings, SlidersHorizontal } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowLeftRight, CalendarCheck, Crosshair, LayoutDashboard, Map as MapIcon, Maximize2, MessagesSquare, Minimize2, Network, Package, RotateCcw, Settings, SlidersHorizontal } from "lucide-react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { AccountCard, type CardDrag, type CardMode } from "@/components/AccountCard";
 import { ArbitrageView } from "@/components/ArbitrageView";
 import { GlobalLossAlert } from "@/components/GlobalLossAlert";
 import { PreyView } from "@/components/PreyView";
-import { TowerView } from "@/components/TowerView";
+import { AtividadesView } from "@/components/AtividadesView";
 import { ConnectionIndicator } from "@/components/ConnectionIndicator";
 import { GlassNav } from "@/components/GlassNav";
 import { ReconnectToasts } from "@/components/ReconnectToasts";
@@ -32,13 +32,13 @@ import { setAllCompact, useAllCompact } from "@/lib/cardPrefs";
 import { useAccountIds, useAccountsSelect } from "@/lib/telemetry";
 import { useCardOrder } from "@/lib/useCardOrder";
 
-type Tab = "dashboard" | "automacao" | "torre" | "prey" | "arbitragem" | "mapa" | "inventario" | "config" | "chat";
+type Tab = "dashboard" | "automacao" | "atividades" | "prey" | "arbitragem" | "mapa" | "inventario" | "config" | "chat";
 type TabDef = { id: Tab; label: string; Icon: typeof Package };
 /** As abas principais, sempre no topo. */
 const TABS: TabDef[] = [
   { id: "dashboard", label: "Dashboard", Icon: LayoutDashboard },
   { id: "automacao", label: "Automação", Icon: SlidersHorizontal },
-  { id: "torre", label: "Torre", Icon: Castle },
+  { id: "atividades", label: "Atividades", Icon: CalendarCheck },
   { id: "prey", label: "Prey", Icon: Crosshair },
   { id: "arbitragem", label: "Arbitragem", Icon: ArrowLeftRight },
   { id: "mapa", label: "Mapa", Icon: MapIcon },
@@ -50,9 +50,9 @@ const MODES: { id: CardMode; label: string }[] = [
   { id: "sessao", label: "Sessão" },
 ];
 
-const TITLES: Record<Tab, string> = { dashboard: "Dashboard", automacao: "Automação", torre: "Torre", prey: "Prey", arbitragem: "Arbitragem (Ouro → Ouro)", mapa: "Mapa", inventario: "Inventário", config: "Configurações", chat: "Chat" };
+const TITLES: Record<Tab, string> = { dashboard: "Dashboard", automacao: "Automação", atividades: "Atividades", prey: "Prey", arbitragem: "Arbitragem (Ouro → Ouro)", mapa: "Mapa", inventario: "Inventário", config: "Configurações", chat: "Chat" };
 /** Endereços das abas que mudaram de lugar. */
-const OLD_LINKS: Record<string, string> = { perfis: "automacao", vendas: "automacao", rotas: "automacao", mercado: "automacao", passe: "automacao", pvp: "automacao", boss: "automacao" };
+const OLD_LINKS: Record<string, string> = { perfis: "automacao", vendas: "automacao", rotas: "automacao", mercado: "automacao", passe: "automacao", pvp: "automacao", boss: "automacao", torre: "atividades" };
 const readTab = (): Tab => {
   if (location.hash.startsWith("#automacao/venda/arbitragem")) return "arbitragem";   // a sub-aba virou aba própria
   const first = location.hash.slice(1).split("/")[0];
@@ -130,7 +130,7 @@ function DashboardControls({ mode, onMode, onReset, onProxy }: { mode: CardMode;
 
 function Dashboard({ mode }: { mode: CardMode }) {
   const ids = useAccountIds();
-  const { order, swap } = useCardOrder(ids);
+  const { order, breaks, swap } = useCardOrder(ids);
   const canDrag = useFinePointer();
   const last = useRef({ target: "", at: 0 });
 
@@ -157,7 +157,7 @@ function Dashboard({ mode }: { mode: CardMode }) {
 
   return (
     <div className="space-y-3 sm:space-y-4">
-      <TotalDrops compact={mode !== "sessao"} />
+      <TotalDrops />
       {ids.length > 1 && (
         <div className="card flex flex-wrap items-end gap-x-6 gap-y-2 px-4 py-3">
           <p className="pb-2 text-sm font-semibold">Aplicar em todas as contas</p>
@@ -171,7 +171,11 @@ function Dashboard({ mode }: { mode: CardMode }) {
       ) : (
         <div className="grid items-start justify-center gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),320px))]">
           {order.map((id, i) => (
-            <AccountCard key={id} id={id} mode={mode} index={i} drag={drag} />
+            <Fragment key={id}>
+              {/* Linha inteira vazia: o próximo card desce para a linha de baixo. */}
+              {i > 0 && breaks.includes(id) && <div aria-hidden className="-mt-3 h-0 [grid-column:1/-1]" />}
+              <AccountCard id={id} mode={mode} index={i} drag={drag} />
+            </Fragment>
           ))}
         </div>
       )}
@@ -227,12 +231,12 @@ export default function App() {
   useEffect(() => {
     toTop();      // em bloco: scrollTo devolve uma promessa no Chrome novo, e o React a chamaria como limpeza
   }, [tab, autoPage]);
-  // No Dashboard e na Automação a janela menor encolhe o conjunto todo (mesma estrutura, 2 colunas, controles no mesmo
-  // lugar) em vez de esticar, quebrar ou trocar de 2 colunas para 1.
+  // A janela menor encolhe o conjunto todo (mesma estrutura, controles no mesmo lugar) em vez de esticar ou quebrar.
+  // Vale em todas as telas: assim o topo e as abas têm a mesma altura e largura em qualquer uma delas.
   useEffect(() => {
-    setAutoFit(tab === "automacao" || tab === "dashboard");
+    setAutoFit(true);
     return () => setAutoFit(false);
-  }, [tab]);
+  }, []);
 
   const go = (t: Tab) => {
     location.hash = t === "dashboard" ? "" : t;
@@ -294,7 +298,7 @@ export default function App() {
               <UpdateBanner />
               {/* Troca imediata: a chave desmonta a aba anterior na hora (nada de esperar animação de saída). */}
               <div key={tab} className="screen-in">
-                <TabBoundary>{tab === "dashboard" ? <Dashboard mode={mode} /> : tab === "automacao" ? <AutomationView page={autoPage} /> : tab === "torre" ? <TowerView /> : tab === "prey" ? <PreyView /> : tab === "arbitragem" ? <ArbitrageView /> : tab === "inventario" ? <InventoryView account={account} onAccount={setAccount} /> : tab === "mapa" ? <MapaView /> : tab === "chat" ? <ChatView /> : <SettingsView />}</TabBoundary>
+                <TabBoundary>{tab === "dashboard" ? <Dashboard mode={mode} /> : tab === "automacao" ? <AutomationView page={autoPage} /> : tab === "atividades" ? <AtividadesView /> : tab === "prey" ? <PreyView /> : tab === "arbitragem" ? <ArbitrageView /> : tab === "inventario" ? <InventoryView account={account} onAccount={setAccount} /> : tab === "mapa" ? <MapaView /> : tab === "chat" ? <ChatView /> : <SettingsView />}</TabBoundary>
               </div>
               {dock !== "wide" && tab === "dashboard" && <CommunityStrip className="mt-4" />}
             </main>

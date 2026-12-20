@@ -11,8 +11,9 @@ Quando rodar (`scheduleMode`): "window" é o esquema acima; "always" roda o dia 
 tempo. A run termina ao bater "caçar até N" capturas (`until`, 0 = sem limite), quando o tempo da janela acaba ou quando
 não sobra espécie para caçar; a conta volta para a hunt em que estava.
 
-A lista de espécies da semana é a que a pessoa informa (o app não lê o placar do jogo). O alvo é uma espécie da lista
-ainda não capturada na semana, na hunt de menor nível onde ela aparece; capturou, passa para a próxima. A ordem é pela
+A lista de espécies da semana é a que a pessoa informa (o app não lê o placar do jogo). Com `missing` ligado, a lista é
+tudo o que a conta alcança no mapa, do nível mais baixo para o mais alto. O alvo é uma espécie da lista
+ainda não capturada na semana (contam as capturas que o app viu), na hunt de menor nível onde ela aparece; capturou, passa para a próxima. A ordem é pela
 taxa de abates daquela espécie (abates por minuto na hunt dela), medida pelo próprio bot em toda hunt e guardada em
 `killrates:{n}`; quem ainda não tem medição entra depois, na ordem da lista. `rateMin` (em abates por `rateUnit`) tira
 quem rende menos. Se o Pokémon da conta morrer `maxDeaths` vezes (3) sem nenhuma captura, o alvo vai para o fim da fila.
@@ -49,7 +50,7 @@ log = logging.getLogger("top_catch")
 
 DEFAULTS = {"on": False, "species": [], "start": "10:00", "end": "12:00", "durMin": 30, "durMax": 90,
             "capMin": 5, "capMax": 10, "maxDeaths": 3, "scheduleMode": "window", "until": None, "rateUnit": "min",
-            "rateMin": 0}
+            "rateMin": 0, "missing": False}
 MODES = ("always", "window")
 RATE_UNITS = ("min", "h")
 MAX_UNTIL = 100_000
@@ -57,7 +58,6 @@ MIN_SAMPLE_S = 180              # menos que isso na hunt não vale como mediçã
 SAMPLE_CAP_S = 3600             # passou disso, a amostra é cortada pela metade: a taxa acompanha a conta
 FRAME_GAP_S = 10                # buraco maior entre quadros de batalha não conta como tempo de caça
 RATES_FLUSH_S = 30
-MAX_SPECIES = 400
 MAX_DEATHS = 20
 LATE_S = 3600                   # com o app fechado na hora, ainda começa até 1 h depois da janela
 ASK_AGAIN_S = 15.0
@@ -93,8 +93,6 @@ def resolve_species(raw) -> list[str]:
             raise ValueError(f"Espécie desconhecida no Top Catch: {name[:30]}.")
         if canon not in out:
             out.append(canon)
-    if len(out) > MAX_SPECIES:
-        raise ValueError(f"No máximo {MAX_SPECIES} espécies na lista do Top Catch.")
     return out
 
 
@@ -108,6 +106,7 @@ def clean(raw: dict | None) -> dict:
     """Completa o que faltar e valida; ValueError com a explicação em português."""
     cfg = {**DEFAULTS, **{k: v for k, v in (raw or {}).items() if k in DEFAULTS}}
     cfg["on"] = bool(cfg["on"])
+    cfg["missing"] = bool(cfg["missing"])
     cfg["species"] = resolve_species(cfg["species"])
     cfg["start"], cfg["end"] = hhmm(minutes_of(str(cfg["start"]))), hhmm(minutes_of(str(cfg["end"])))
     cfg["durMin"] = _int(cfg["durMin"], "Duração mínima (min)", 1, 600)
@@ -129,7 +128,7 @@ def clean(raw: dict | None) -> dict:
     rate = cfg["rateMin"]
     if isinstance(rate, bool) or not isinstance(rate, (int, float)) or not 0 <= rate <= 1_000_000:
         raise ValueError("Mínimo de abates: use um número a partir de 0.")
-    if cfg["on"] and not cfg["species"]:
+    if cfg["on"] and not cfg["species"] and not cfg["missing"]:
         raise ValueError("Informe ao menos uma espécie da semana para ligar o Top Catch.")
     return cfg
 
@@ -266,7 +265,7 @@ class TopCatch:
         plan = state.get("plan")
         times = [cfg["scheduleMode"], cfg["start"], cfg["end"], cfg["durMin"], cfg["durMax"]]
         stale = (not plan or plan.get("day") != today or ("sig" in plan and plan["sig"] != times)
-                 or (plan.get("empty") is not None and plan["empty"] != cfg["species"]))
+                 or (plan.get("empty") is not None and plan["empty"] != self._hunting_for(cfg)))
         if stale:
             # uma run em andamento (virada do dia ou mudança de horário) leva junto a hunt para onde voltar
             home = plan.get("home") if plan and plan.get("status") == "running" else None
@@ -310,9 +309,30 @@ class TopCatch:
             state.update({"week": week, "idx": 0, "plan": None, "caught": []})
         return state.setdefault("caught", [])
 
+    def _reachable(self) -> list[dict]:
+        """As espécies das hunts que a conta alcança, do mapa de nível mais baixo para o mais alto."""
+        return wild_species(self.conn.hunts, int(self.conn.estado.get("level") or 0))
+
+    def _species(self, cfg: dict) -> list[str]:
+        """De que espécies o Top Catch desta conta trata: a lista marcada, ou tudo o que ela alcança."""
+        return [s["name"] for s in self._reachable()] if cfg["missing"] else cfg["species"]
+
+    @staticmethod
+    def _hunting_for(cfg: dict) -> list:
+        """O que, se mudar, vale tentar de novo depois de a run do dia ter ficado sem espécie."""
+        return [cfg["species"], cfg["missing"], cfg["rateMin"], cfg["rateUnit"]]
+
+    def pending(self, cfg: dict) -> list[dict]:
+        """As espécies que ainda faltam nesta semana, com o número da Pokédex para mostrar o ícone."""
+        state = self._state()
+        caught = state.get("caught") if state.get("week") == week_key(self.clock()) else []
+        mine = {n.casefold() for n in caught or []}
+        ids = {n.casefold(): i for i, n in reversed(list(POKEMON_NAMES.items()))}
+        return [{"id": ids.get(n.casefold()), "name": n} for n in self._species(cfg) if n.casefold() not in mine]
+
     def progress(self) -> dict:
         """O placar da semana: quantas espécies da lista já foram capturadas (de qualquer jeito que o app viu)."""
-        species = self.config()["species"]
+        species = self._species(self.config())
         state = self._state()
         got = state.get("caught") if state.get("week") == week_key(self.clock()) else []
         mine = {n.casefold() for n in got or []}
@@ -416,7 +436,7 @@ class TopCatch:
         """As espécies a caçar, da maior taxa de abates para a menor (sem medição no fim, na ordem da lista), ou o motivo
         de não sobrar nenhuma."""
         caught = {n.casefold() for n in state.get("caught") or []}
-        pending = [n for n in cfg["species"] if n.casefold() not in caught]
+        pending = [n for n in self._species(cfg) if n.casefold() not in caught]
         if not pending:
             return [], "todas as espécies da lista já foram capturadas nesta semana"
         for name in pending:
@@ -431,6 +451,8 @@ class TopCatch:
         if not ok:
             unit = "min" if cfg["rateUnit"] == "min" else "h"
             return [], f"nenhuma espécie pendente rende o mínimo de {cfg['rateMin']:g} abates/{unit}"
+        if cfg["missing"]:                               # varredura: a ordem é a do mapa
+            return [n for n, _ in ok], ""
         measured = sorted((p for p in ok if p[1] is not None), key=lambda p: -p[1])
         return [n for n, _ in measured] + [n for n, r in ok if r is None], ""
 
@@ -560,10 +582,13 @@ class TopCatch:
             return self._finish(state, f"bateu o limite de {plan['caps']} capturas")
         if plan["dur"] and plan["ran"] >= plan["dur"]:
             return self._finish(state, "acabou o tempo sorteado")
+        if not self.conn.hunts or not self.conn.estado.get("level"):
+            self._save(state)
+            return None                                   # mapa e nível ainda não chegaram do jogo
         slugs = self._slugs()
         order, why = self._queue(cfg, state, slugs)
         if not order:
-            plan["empty"] = cfg["species"]
+            plan["empty"] = self._hunting_for(cfg)
             return self._finish(state, why)
         self._target = self._pick(cfg, state, order, slugs)
         self._save(state)
@@ -590,7 +615,7 @@ class TopCatch:
         state = self._state()
         plan = state.get("plan") or {}
         return {**cfg, "conflict": self.conflict(), "running": self._running, "plan": plan, "week": self.progress(),
-                "rates": self.rates(cfg["species"]), "log": list(self.events)[-15:]}
+                "pending": self.pending(cfg), "rates": self.rates(self._species(cfg)), "log": list(self.events)[-15:]}
 
     async def run_forever(self) -> None:
         while True:

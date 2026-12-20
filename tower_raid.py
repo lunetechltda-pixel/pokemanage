@@ -366,6 +366,22 @@ class TowerRaid:
             return {"state": "feita", "at": int((tower_day_start(start + DAY_S + 3600) + base) * 1000)}
         return {"state": "agendada" if now < at else "pendente", "at": int(at * 1000)}
 
+    # ------------------------------------------------------------ progresso do dia (selo do card)
+    def _day(self) -> str:
+        return time.strftime("%Y-%m-%d", time.localtime(tower_day_start(self.clock())))
+
+    def done_today(self) -> int:
+        """O andar mais alto já limpo no dia da Torre de hoje (0 se nenhum)."""
+        try:
+            raw = json.loads(self.store.get_setting(f"towerday:{self.conn.acc.index}") or "{}")
+            return int(raw["floor"]) if raw.get("day") == self._day() else 0
+        except (ValueError, TypeError, KeyError, AttributeError):
+            return 0
+
+    def _note_floor(self, floor) -> None:
+        if isinstance(floor, (int, float)) and floor > self.done_today():
+            self.store.set_setting(f"towerday:{self.conn.acc.index}", json.dumps({"day": self._day(), "floor": int(floor)}))
+
     def tokens(self) -> int:
         return int((self.conn.estado.get("items") or {}).get(str(TOKEN_ID), 0) or 0)
 
@@ -393,6 +409,8 @@ class TowerRaid:
                     self._read_floor(ev)
                     if ev.get("k") != "torreLimpo":
                         self._sent = None                          # o andar seguinte começou: a escolha anterior foi aceita
+                if ev.get("k") == "torreLimpo":
+                    self._note_floor(ev.get("andar"))
                 if ev.get("k") == "torreEntrou":
                     if not self.conn.tower_busy:
                         self._entered_at = self.clock()

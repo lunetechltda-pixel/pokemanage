@@ -20,6 +20,7 @@ from urllib.parse import urlparse
 import websockets
 
 import browser_session
+import game_window
 
 log = logging.getLogger("tap")
 
@@ -27,10 +28,12 @@ log = logging.getLogger("tap")
 async def discover_page(port: int) -> str:
     """Endereço de controle da aba do jogo (o navegador pode demorar a listá-la)."""
     targets = await asyncio.to_thread(browser_session._get_json, port, "/json/list")
-    for target in targets:
-        if target.get("type") == "page" and target.get("webSocketDebuggerUrl"):
+    host = urlparse(game_window.GAME_URL).netloc
+    for target in targets:                      # a janela é um navegador comum: pode ter outras abas
+        if (target.get("type") == "page" and target.get("webSocketDebuggerUrl")
+                and urlparse(str(target.get("url") or "")).netloc == host):
             return target["webSocketDebuggerUrl"]
-    raise OSError("nenhuma aba aberta")
+    raise OSError("a aba do jogo não está aberta")
 
 
 SEND_TIMEOUT_S = 10

@@ -66,7 +66,26 @@ export interface SavedProxyInput {
   password: string;
 }
 /** Proxy salvo, como o servidor devolve (a senha nunca vem). */
+export interface ProxyList {
+  proxies: SavedProxy[];
+  maxPerProxy: number;
+  /** Contas sem proxy (saem pelo IP deste computador). */
+  direct?: string[];
+  /** Contas com um proxy digitado só para elas. */
+  loose?: { nick: string; host: string }[];
+}
+export interface ImportedProxy {
+  /** Número da linha colada. */
+  line: number;
+  ok: boolean;
+  /** O teste passou. */
+  working?: boolean;
+  error?: string;
+  proxy?: SavedProxy;
+}
 export interface SavedProxy {
+  /** Contas que ocupam vaga neste IP, contando reservas. */
+  seats?: number;
   id: number;
   label: string;
   scheme: string;
@@ -271,7 +290,8 @@ export const admin = {
   closeGame: (id: number) => call<{ ok: boolean; closed: boolean }>("POST", `/api/accounts/${id}/close-game`),
   restart: (id: number) => call<{ ok: boolean }>("POST", `/api/accounts/${id}/restart`),
   test: (id: number) => call<TestResult>("POST", `/api/accounts/${id}/test`),
-  proxies: () => call<{ proxies: SavedProxy[]; maxPerProxy: number }>("GET", "/api/proxies"),
+  proxies: () => call<ProxyList>("GET", "/api/proxies"),
+  importProxies: (text: string) => call<{ ok: boolean; results: ImportedProxy[] }>("POST", "/api/proxies/import", { text }, 90000),
   addProxy: (p: SavedProxyInput) => call<{ ok: boolean; proxy: SavedProxy }>("POST", "/api/proxies", p),
   editProxy: (id: number, p: SavedProxyInput) => call<{ ok: boolean; proxy: SavedProxy }>("PATCH", `/api/proxies/${id}`, p),
   removeProxy: (id: number) => call<{ ok: boolean }>("DELETE", `/api/proxies/${id}`),
