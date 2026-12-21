@@ -307,5 +307,15 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
       </Shell>
     );
   if (st.ipGate) return <IpLogin onDone={load} />;
+  if (st.locked)
+    return (
+      <Shell>
+        <Login onDone={load} />
+        <p className="text-xs text-mute">
+          Esqueceu a senha? Feche o app, crie um arquivo vazio chamado <code>destravar.txt</code> em{" "}
+          <code>%LOCALAPPDATA%\PokeIdleManager\data</code> e abra de novo.
+        </p>
+      </Shell>
+    );
   return <Welcome status={st} onDone={load} />;
 }

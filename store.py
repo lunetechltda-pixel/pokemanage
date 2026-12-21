@@ -188,20 +188,85 @@ class Store:
     def __init__(self, path: str | None = None) -> None:
         self.path = path or os.path.join(data_dir(), "app.db")
         new = not os.path.exists(self.path)
-        self._db = sqlite3.connect(self.path, check_same_thread=False)
-        self._db.row_factory = sqlite3.Row
         self._lock = threading.Lock()
-        with self._lock:
-            self._db.executescript(_SCHEMA)
-            for table, column, kind in _NEW_COLUMNS:
-                if column not in [r[1] for r in self._db.execute(f"PRAGMA table_info({table})")]:
-                    self._db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
-            self._db.commit()
+        try:
+            self._open()
+        except sqlite3.DatabaseError as e:
+            # Só arquivo estragado sai do caminho: banco ocupado ou disco com erro continuam parando o app.
+            if not any(s in str(e) for s in ("not a database", "malformed")):
+                raise
+            self._set_aside(e)
+            self._open()
         if new:
             try:
                 os.chmod(self.path, 0o600)  # no Windows é ignorado
             except OSError:
                 pass
+
+    # ----------------------------------------------------------- abertura e conserto
+    def _open(self) -> None:
+        self._db = sqlite3.connect(self.path, check_same_thread=False)
+        self._db.row_factory = sqlite3.Row
+        try:
+            with self._lock:
+                self._prepare()
+        except sqlite3.Error:
+            self._db.close()
+            raise
+
+    def _prepare(self) -> None:
+        """Cria o que falta. Banco antigo ganha as colunas antes dos índices, com uma cópia feita antes."""
+        missing = self._missing_columns()
+        if missing:
+            self._backup()
+            for table, definition in missing:
+                self._db.execute(f"ALTER TABLE {table} ADD COLUMN {definition}")
+        self._db.executescript(_SCHEMA)
+        for table, column, kind in _NEW_COLUMNS:
+            if column not in [r[1] for r in self._db.execute(f"PRAGMA table_info({table})")]:
+                self._db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+        self._db.commit()
+
+    def _missing_columns(self) -> list[tuple[str, str]]:
+        """(tabela, definição) das colunas que o esquema atual tem e o banco em disco não."""
+        ref = sqlite3.connect(":memory:")
+        try:
+            ref.executescript(_SCHEMA)
+            for table, column, kind in _NEW_COLUMNS:
+                ref.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+            out = []
+            for (table,) in ref.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"):
+                have = {r[1] for r in self._db.execute(f"PRAGMA table_info({table})")}
+                if not have:
+                    continue                        # tabela inteira falta: o esquema cria
+                for _, name, kind, notnull, default, pk in ref.execute(f"PRAGMA table_info({table})"):
+                    if name in have or pk:
+                        continue
+                    if notnull and default is None:  # o SQLite exige um padrão para coluna obrigatória
+                        default = "''" if kind == "TEXT" else "0"
+                    definition = f"{name} {kind}" + (" NOT NULL" if notnull else "")
+                    out.append((table, definition + (f" DEFAULT {default}" if default is not None else "")))
+            return out
+        finally:
+            ref.close()
+
+    def _backup(self) -> None:
+        target = f"{self.path}.bak-{time.strftime('%Y%m%d-%H%M%S')}"
+        copy = sqlite3.connect(target)
+        try:
+            self._db.backup(copy)
+        finally:
+            copy.close()
+        log.warning("banco antigo: cópia de segurança em %s antes de atualizar", target)
+
+    def _set_aside(self, error: Exception) -> None:
+        """Arquivo que não abre é renomeado (nunca apagado) e o app segue com um banco vazio."""
+        mark = f".corrompido-{time.strftime('%Y%m%d-%H%M%S')}"
+        os.replace(self.path, self.path + mark)
+        for extra in ("-journal", "-wal", "-shm"):
+            if os.path.exists(self.path + extra):
+                os.replace(self.path + extra, self.path + mark + extra)
+        log.error("banco ilegível (%s): o arquivo foi guardado em %s e um novo foi criado", error, self.path + mark)
 
     # ----------------------------------------------------------- contas
     def _row(self, r: sqlite3.Row, saved: dict[int, dict]) -> dict:

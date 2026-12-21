@@ -17,6 +17,7 @@ import os
 import secrets
 import time
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request, Response, WebSocket
 from fastapi.responses import JSONResponse
@@ -54,6 +55,16 @@ def verify_password(password: str, stored: str) -> bool:
         return False
 
 
+def _usable_hash(stored: str) -> bool:
+    parts = stored.split("$")
+    if len(parts) != 6 or parts[0] != "scrypt":
+        return False
+    try:
+        return all(int(n) > 0 for n in parts[1:4]) and bool(bytes.fromhex(parts[4])) and bool(bytes.fromhex(parts[5]))
+    except ValueError:
+        return False
+
+
 def _digest(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -83,7 +94,38 @@ class Auth:
 
     def required(self) -> bool:
         """Leituras (dashboard) exigem login quando há senha/token, ou quando o servidor está exposto."""
-        return self.mode == "login" or self.exposed
+        return self.mode == "login" or self.exposed or self.desktop
+
+    # ---------------------------------------------------------- app do Windows: abre sem senha
+    @property
+    def local_open(self) -> bool:
+        return self.desktop and not self.ip_gate
+
+    @property
+    def locked(self) -> bool:
+        """A pessoa ligou "pedir senha" em Configurações. Senha ilegível no banco não tranca ninguém."""
+        return self.store.get_setting("lock_on") == "1" and _usable_hash(self.store.get_setting("pw_hash"))
+
+    def open_here(self, conn) -> bool:
+        """Entra sem senha: só a própria tela do app, neste computador. Outro site aberto no navegador
+        (mesmo apontando um domínio para 127.0.0.1) e outros aparelhos continuam precisando de senha."""
+        if not self.local_open or self.locked or not self.local_direct(conn):
+            return False
+        host = conn.headers.get("host", "")
+        origin = conn.headers.get("origin")
+        return (urlsplit("//" + host).hostname in LOOPBACK
+                and (not origin or urlsplit(origin).netloc == host)
+                and conn.headers.get("sec-fetch-site", "none") in ("same-origin", "none"))
+
+    def recover(self) -> bool:
+        """Esqueci a senha no app: um arquivo destravar.txt na pasta de dados desliga o pedido de senha."""
+        from store import data_dir
+        path = os.path.join(data_dir(), "destravar.txt")
+        if not os.path.exists(path):
+            return False
+        self.store.set_setting("lock_on", "0")
+        os.remove(path)
+        return True
 
     def local_direct(self, request: Request) -> bool:
         """Acesso direto do próprio computador (sem proxy reverso por cima)."""
@@ -157,6 +199,8 @@ class Auth:
 
     def check(self, request: Request, query_token: str | None = None) -> bool:
         """True se a requisição está autenticada (cookie de sessão, ou TELEMETRY_TOKEN por bearer/?token=)."""
+        if self.open_here(request):
+            return True
         auth = request.headers.get("authorization", "")
         supplied = auth[7:] if auth.lower().startswith("bearer ") else query_token
         if supplied and self._token_ok(supplied):
@@ -168,13 +212,13 @@ class Auth:
         return False
 
     def check_ws(self, ws: WebSocket) -> bool:
-        if self._token_ok(ws.query_params.get("token")):
+        if self.open_here(ws) or self._token_ok(ws.query_params.get("token")):
             return True
         return self.session_ok(ws.cookies.get(SESSION_COOKIE))
 
     def guard(self, request: Request, query_token: str | None = None) -> JSONResponse | None:
         """Para rotas protegidas: None = liberado; senão, a resposta de erro."""
-        if self.session_ok(request.cookies.get(SESSION_COOKIE)):
+        if self.open_here(request) or self.session_ok(request.cookies.get(SESSION_COOKIE)):
             return None  # sessão válida nunca é barrada pelo limite de tentativas
         if self.limited(request):
             return JSONResponse({"error": "Muitas tentativas. Aguarde 1 minuto."}, status_code=429)
@@ -215,6 +259,12 @@ class LoginIn(BaseModel):
     password: str = Field(min_length=1, max_length=256)
 
 
+class LockIn(BaseModel):
+    enabled: bool
+    password: str | None = Field(None, max_length=256)
+    current: str | None = Field(None, max_length=256)
+
+
 class ChangeIn(BaseModel):
     current: str | None = Field(None, max_length=256)
     new: str = Field(min_length=1, max_length=256)
@@ -231,7 +281,18 @@ def register_auth_routes(app: FastAPI, auth: Auth) -> None:
               "passwordSet": auth.password_set, "minPassword": MIN_PASSWORD}
         if auth.ip_gate:
             st["ipGate"] = True      # o app pede o login por IP (ip_access.py)
+        if auth.local_open:
+            st["locked"] = auth.locked
+            if auth.open_here(request):
+                st.update(mode="login", authenticated=True, needsCode=False)
         return st
+
+    def sign_in(request: Request) -> JSONResponse:
+        resp = JSONResponse({"ok": True})
+        # Com a senha ligada no app, o cookie some ao fechar: ela é pedida a cada abertura.
+        persistent = not (auth.local_open and auth.local_direct(request))
+        auth.set_cookie(request, resp, auth.new_session(), persistent=persistent)
+        return resp
 
     @app.get("/api/auth/status")
     async def status(request: Request):
@@ -270,9 +331,7 @@ def register_auth_routes(app: FastAPI, auth: Auth) -> None:
         if not ok:
             auth.fail(request)
             return JSONResponse({"error": "Senha incorreta."}, status_code=401)
-        resp = JSONResponse({"ok": True})
-        auth.set_cookie(request, resp, auth.new_session())
-        return resp
+        return sign_in(request)
 
     @app.post("/api/auth/logout")
     async def logout(request: Request):
@@ -282,6 +341,29 @@ def register_auth_routes(app: FastAPI, auth: Auth) -> None:
         resp = JSONResponse({"ok": True})
         resp.delete_cookie(SESSION_COOKIE, path="/")
         return resp
+
+    @app.post("/api/auth/lock")
+    async def lock(body: LockIn, request: Request):
+        """Liga, redefine ou desliga a senha para abrir o painel do app."""
+        if not auth.local_open:
+            return JSONResponse({"error": "Esta opção é do app do Windows."}, status_code=404)
+        if (r := auth.guard(request)):
+            return r
+        stored = auth.store.get_setting("pw_hash")
+        if (auth.locked or (stored and not auth.open_here(request))) and not (
+                body.current and verify_password(body.current, stored)):
+            auth.fail(request)
+            return JSONResponse({"error": "A senha atual está incorreta."}, status_code=403)
+        if not body.enabled:
+            auth.store.set_setting("lock_on", "0")
+            return {"ok": True}
+        if len(body.password or "") < MIN_PASSWORD:
+            return JSONResponse({"error": f"A senha precisa ter pelo menos {MIN_PASSWORD} caracteres."},
+                                status_code=400)
+        auth.set_password(body.password)
+        auth.store.set_setting("lock_on", "1")
+        auth.store.clear_sessions()
+        return sign_in(request)
 
     @app.post("/api/auth/password")
     async def change_password(body: ChangeIn, request: Request):

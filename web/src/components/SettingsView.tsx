@@ -25,6 +25,7 @@ import {
   admin,
   authApi,
   type AdminAccount,
+  type AuthStatus,
   type GlobalSettings,
   type ImportResult,
   type ProxyInput,
@@ -1049,27 +1050,42 @@ function GlobalForm() {
 
 // ------------------------------------------------------------------ segurança
 function SecurityGroup() {
-  const [passwordSet, setPasswordSet] = useState<boolean | null>(null);
-  const [open, setOpen] = useState(false);
+  const [status, setStatus] = useState<AuthStatus | null>(null);
+  const [open, setOpen] = useState<"save" | "off" | null>(null);
   const [f, setF] = useState({ current: "", next: "", again: "" });
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    authApi.status().then((s) => setPasswordSet(s.passwordSet)).catch(() => setPasswordSet(null));
+  const load = useCallback(() => {
+    authApi.status().then(setStatus).catch(() => setStatus(null));
   }, []);
+  useEffect(load, [load]);
+
+  // No app do Windows a senha é opcional (o status traz "locked"); no painel de servidor ela é sempre usada.
+  const app = status?.locked !== undefined;
+  const locked = !!status?.locked;
+  const askCurrent = app ? locked : !!status?.passwordSet;
+  const show = (mode: "save" | "off" | null) => {
+    setOpen(mode);
+    setMsg(null);
+    setF({ current: "", next: "", again: "" });
+  };
 
   const save = async () => {
-    if (f.next.length < 8) return setMsg({ ok: false, text: "A nova senha precisa ter pelo menos 8 caracteres." });
-    if (f.next !== f.again) return setMsg({ ok: false, text: "As senhas não são iguais." });
+    if (open === "save") {
+      if (f.next.length < 8) return setMsg({ ok: false, text: "A nova senha precisa ter pelo menos 8 caracteres." });
+      if (f.next !== f.again) return setMsg({ ok: false, text: "As senhas não são iguais." });
+    }
     setBusy(true);
     setMsg(null);
     try {
-      await authApi.changePassword(passwordSet ? f.current : null, f.next);
-      setPasswordSet(true);
-      setOpen(false);
-      setF({ current: "", next: "", again: "" });
-      setMsg({ ok: true, text: "Senha salva. Os outros aparelhos precisarão entrar de novo." });
+      const current = askCurrent ? f.current : null;
+      if (app) await authApi.lock(open === "save", current, open === "save" ? f.next : null);
+      else await authApi.changePassword(current, f.next);
+      const off = open === "off";
+      show(null);
+      load();
+      setMsg({ ok: true, text: off ? "Senha desativada: o painel abre direto." : app ? "Senha salva. Ela será pedida quando o app abrir." : "Senha salva. Os outros aparelhos precisarão entrar de novo." });
     } catch (e) {
       setMsg({ ok: false, text: errMsg(e) });
     } finally {
@@ -1079,40 +1095,52 @@ function SecurityGroup() {
 
   return (
     <div className="space-y-2.5">
+      {app && <p className="text-xs text-mute">{locked ? "O app pede a senha ao abrir." : "O app abre direto, sem senha. Ativar é opcional."}</p>}
       {!open && (
         <div className="flex flex-wrap gap-1.5">
-          <button className="btn" onClick={() => { setOpen(true); setMsg(null); }}>
-            {passwordSet === false ? "Definir senha" : "Alterar senha"}
+          <button className="btn" onClick={() => show("save")}>
+            {app ? (locked ? "Redefinir senha" : "Ativar senha") : status?.passwordSet === false ? "Definir senha" : "Alterar senha"}
           </button>
-          <button
-            className="btn"
-            onClick={async () => {
-              await authApi.logout().catch(() => undefined);
-              location.reload();
-            }}
-          >
-            Sair
-          </button>
+          {locked && (
+            <button className="btn" onClick={() => show("off")}>
+              Desativar senha
+            </button>
+          )}
+          {(!app || locked) && (
+            <button
+              className="btn"
+              onClick={async () => {
+                await authApi.logout().catch(() => undefined);
+                location.reload();
+              }}
+            >
+              Sair
+            </button>
+          )}
         </div>
       )}
       {open && (
         <div className="space-y-2.5">
-          {passwordSet && (
+          {askCurrent && (
             <Labeled label="Senha atual">
               <input className="field w-full" type="password" value={f.current} onChange={(e) => setF({ ...f, current: e.target.value })} autoComplete="current-password" />
             </Labeled>
           )}
-          <Labeled label="Nova senha" hint="Mínimo de 8 caracteres.">
-            <input className="field w-full" type="password" value={f.next} onChange={(e) => setF({ ...f, next: e.target.value })} autoComplete="new-password" />
-          </Labeled>
-          <Labeled label="Repita a nova senha">
-            <input className="field w-full" type="password" value={f.again} onChange={(e) => setF({ ...f, again: e.target.value })} autoComplete="new-password" />
-          </Labeled>
+          {open === "save" && (
+            <>
+              <Labeled label="Nova senha" hint="Mínimo de 8 caracteres.">
+                <input className="field w-full" type="password" value={f.next} onChange={(e) => setF({ ...f, next: e.target.value })} autoComplete="new-password" />
+              </Labeled>
+              <Labeled label="Repita a nova senha">
+                <input className="field w-full" type="password" value={f.again} onChange={(e) => setF({ ...f, again: e.target.value })} autoComplete="new-password" />
+              </Labeled>
+            </>
+          )}
           <div className="flex gap-1.5">
             <button className="btn border-0 bg-poke-gold font-bold text-void hover:bg-[#a6d3ce]" disabled={busy} onClick={save}>
-              {busy ? "Salvando…" : "Salvar senha"}
+              {busy ? "Salvando…" : open === "off" ? "Desativar" : "Salvar senha"}
             </button>
-            <button className="btn" onClick={() => setOpen(false)} disabled={busy}>
+            <button className="btn" onClick={() => show(null)} disabled={busy}>
               Cancelar
             </button>
           </div>
@@ -1143,9 +1171,15 @@ function UiScalePicker() {
   );
 }
 
-/** Fim de Configurações: "Sou admin" abre o campo da senha da Kami e libera o painel de usuários. Aparece sempre. */
+/** Fim de Configurações: "Sou admin" abre o campo da senha da Kami e libera o painel de usuários. Só quando o login por IP está ligado. */
 function AdminEntry() {
   const [open, setOpen] = useState(false);
+  const [ipGate, setIpGate] = useState(false);
+  useEffect(() => {
+    authApi.status().then((st) => setIpGate(!!st.ipGate)).catch(() => undefined);
+  }, []);
+  // Sem login por IP não há usuários para administrar (nem rotas para isso).
+  if (!ipGate) return null;
   return (
     <section aria-labelledby="admin-title" className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
       <div className="min-w-0">

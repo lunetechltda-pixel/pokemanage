@@ -1,5 +1,6 @@
 /** Aba Atividades: a Torre diária e o Top Catch de cada conta, cada um com os seus horários. */
-import { Castle, Copy, Fish, TriangleAlert } from "lucide-react";
+import { Castle, Fish, TriangleAlert } from "lucide-react";
+import { CopyToAll } from "@/components/CopyToAll";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AccountBar, AccountPanel } from "@/components/AccountBar";
 import { ActivityTimeline } from "@/components/ActivityTimeline";
@@ -76,36 +77,6 @@ function useTopCatch(acc: string) {
   return { data, error, save };
 }
 
-/** "Usar em todas as contas": repete nas outras o que está marcado nesta. */
-function CopyToAll({ others, label, run }: { others: string[]; label: string; run: (accId: string) => Promise<unknown> }) {
-  const accounts = useAccountsMap();
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  if (!others.length) return null;
-  const go = async () => {
-    setBusy(true);
-    setMsg(null);
-    const failed: string[] = [];
-    for (const a of others) {
-      try {
-        await run(a);
-      } catch (e) {
-        failed.push(`${accounts[a]?.nick ?? a}: ${errorText(e)}`);
-      }
-    }
-    setMsg(failed.length ? { ok: false, text: `Não apliquei em ${failed.join("; ")}` } : { ok: true, text: `Aplicado em ${others.length} conta(s).` });
-    setBusy(false);
-  };
-  return (
-    <div className="space-y-2">
-      <button type="button" className="btn" disabled={busy} onClick={() => void go()}>
-        <Copy className="size-4" aria-hidden /> {busy ? "Aplicando…" : label}
-      </button>
-      <Notice msg={msg} />
-    </div>
-  );
-}
-
 const towerSchedule = (d: TowerRaidData) => ({ tower: d.tower, target: d.target, hour: d.hour, minute: d.minute, jitter: d.jitter, onShortage: d.onShortage, maxTokenPrice: d.maxTokenPrice });
 
 function Plans({ acc, page, others }: { acc: string; page: Page; others: string[] }) {
@@ -152,7 +123,7 @@ function Plans({ acc, page, others }: { acc: string; page: Page; others: string[
               )}
             </div>
           </TowerAccount>
-          <CopyToAll others={others} label="Usar horário, andar e liga/desliga em todas as contas" run={(a) => towerRaidApi.patch(a, towerSchedule(t))} />
+          <CopyToAll others={others} what="o horário, o andar e o liga/desliga" run={(a) => towerRaidApi.patch(a, towerSchedule(t))} />
         </>
       ) : (
         <>
@@ -192,7 +163,7 @@ function Plans({ acc, page, others }: { acc: string; page: Page; others: string[
           <div className="card p-3 sm:p-4">
             <TopCatchFields cfg={c} onChange={top.save} accounts={[acc]} nickOf={() => nick} />
           </div>
-          <CopyToAll others={others} label="Usar esta lista e este horário em todas as contas" run={(a) => topCatchApi.patch(a, topConfig(c))} />
+          <CopyToAll others={others} what="a lista e o horário" run={(a) => topCatchApi.patch(a, topConfig(c))} />
           {!!c.log?.length && (
             <details className="card p-3">
               <summary className="cursor-pointer text-sm font-medium">Registro do Top Catch</summary>

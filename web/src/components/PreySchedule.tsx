@@ -3,10 +3,12 @@
 import { Castle, Crosshair, Fish, Plus, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
+import { CopyToAll } from "@/components/CopyToAll";
 import { Timeline24, type TimelineBar } from "@/components/Timeline24";
 import { Notice, errorText } from "@/components/form";
 import { topCatchApi, type TopCatchCard } from "@/lib/activities";
 import { towerRaidApi, type TowerRaidData } from "@/lib/towerRaid";
+import { useAccountIds } from "@/lib/telemetry";
 import { preyApi, type PreyData, type PreyWindow } from "@/lib/prey";
 import { PREY_ORIGIN, hhmm, lengthText, toPreyAxis, topCatchWindow, towerMinutes, towerWindow, type Span } from "@/lib/timeline";
 
@@ -60,6 +62,7 @@ function LaunchBall({ armed, busy, disabled, onClick }: { armed: boolean; busy: 
 
 export function PreySchedule({ acc, data, onData, inTower, ballSlot }: { acc: string; data: PreyData; onData: (d: PreyData) => void; inTower: boolean; ballSlot: HTMLElement | null }) {
   const s = data.schedule;
+  const others = useAccountIds().filter((id) => id !== acc);
   const [plans, setPlans] = useState<{ tower?: TowerRaidData; topCatch?: TopCatchCard }>({});
   useEffect(() => {
     setPlans({});
@@ -195,10 +198,19 @@ export function PreySchedule({ acc, data, onData, inTower, ballSlot }: { acc: st
         </label>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4">
+      <div className="flex flex-wrap items-start gap-2 border-t border-line pt-4">
         <button type="button" className="btn-primary" disabled={busy || !dirty} onClick={() => void run(save, "Horários e regras salvos.")}>
           {dirty ? "Salvar horários e regras" : "Horários salvos"}
         </button>
+        <CopyToAll
+          others={others}
+          what="os horários e as regras"
+          run={async (other) => {
+            // cada conta mantém a cartela que ela mesma escolheu
+            const card = (await preyApi.view(other)).prey.schedule.card;
+            await preyApi.saveSchedule(other, { windows: cur.windows, noTopCatch: cur.noTopCatch, noTower: cur.noTower, card, back: s.back });
+          }}
+        />
         {dirty && <span className="text-xs text-poke-yellow">Alterações não salvas</span>}
         {active && bands.length > 0 && <span className="text-xs text-poke-yellow">Para mudar horários da Torre ou do Top Catch desta conta sem conflito, cancele a Prey primeiro.</span>}
       </div>

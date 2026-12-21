@@ -21,7 +21,6 @@ from manager import AccountManager
 from notify import DailyStats, Notifier
 from store import Store, data_dir
 from telemetry import create_app
-from cloud_users import CloudUsers
 from updater import Updater
 
 log = logging.getLogger("main")
@@ -46,7 +45,9 @@ async def amain() -> None:
     interval = float(os.getenv("TELEMETRY_INTERVAL_S", "1"))
     origins = [o.strip() for o in os.getenv("TELEMETRY_CORS_ORIGINS", "").split(",") if o.strip()]
     exposed = host not in LOOPBACK
-    auth = Auth(store, exposed=exposed, desktop=desktop, ip_gate=desktop, cloud=CloudUsers() if desktop else None)   # app do Windows: login por IP
+    auth = Auth(store, exposed=exposed, desktop=desktop)   # o app do Windows abre sem senha (ligável em Configurações)
+    if desktop and auth.recover():
+        log.warning("destravar.txt encontrado: o pedido de senha foi desligado.")
 
     notifier = Notifier(store.get_setting("discord_webhook"))
     daily = DailyStats(report_hour=int(store.get_setting("report_hour") or 0),
@@ -65,7 +66,9 @@ async def amain() -> None:
     log.info("Painel em http://%s:%d", shown, port)
     if exposed:
         log.warning("Painel exposto em %s. Acesse por HTTPS ou túnel SSH: a senha trafega em texto puro em HTTP.", host)
-    if auth.mode == "setup":
+    if auth.mode == "setup" and desktop:
+        log.info("Para acessar de outro aparelho, o código de configuração é: %s", auth.setup_code())
+    elif auth.mode == "setup":
         log.info("Primeiro acesso: abra o painel e crie sua senha.")
         if exposed:
             log.warning("=" * 60)

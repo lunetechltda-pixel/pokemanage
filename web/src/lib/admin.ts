@@ -203,6 +203,8 @@ export interface AuthStatus {
   minPassword: number;
   /** O app do Windows pede o login por IP (e a Kami administra os IPs). */
   ipGate?: boolean;
+  /** Só no app do Windows: se a senha para abrir o painel está ligada. */
+  locked?: boolean;
 }
 
 export interface IpInfo {
@@ -247,6 +249,8 @@ export const authApi = {
   setup: (password: string, code?: string) => authCall<{ ok: boolean }>("POST", "/api/auth/setup", { password, code: code ?? null }),
   login: (password: string) => authCall<{ ok: boolean }>("POST", "/api/auth/login", { password }),
   logout: () => authCall<{ ok: boolean }>("POST", "/api/auth/logout"),
+  lock: (enabled: boolean, current: string | null, password: string | null) =>
+    authCall<{ ok: boolean }>("POST", "/api/auth/lock", { enabled, current, password }),
   changePassword: (current: string | null, next: string) =>
     authCall<{ ok: boolean }>("POST", "/api/auth/password", { current, new: next }),
 };

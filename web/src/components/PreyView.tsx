@@ -1,9 +1,8 @@
 /** Aba Prey: uma cartela por slot, o botão de lançar logo abaixo, como na janela do jogo (Pokémon, Bônus e Estrelas lado a
  *  lado), cada bloco com o seu "Atualizar". Tocar no nome da cartela escolhe os mapas onde caçar. */
-import { Castle, ChevronUp, Crosshair, Dices, Lock, RefreshCw, Shield, Sparkles, Star, Swords, Target } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Castle, Crosshair, Dices, Lock, RefreshCw, Shield, Sparkles, Star, Swords, Target } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 import { AccountBar, AccountPanel } from "@/components/AccountBar";
-import { Popover } from "@/components/Popover";
 import { PreySchedule } from "@/components/PreySchedule";
 import { PokemonSprite } from "@/components/Sprites";
 import { Notice, errorText } from "@/components/form";
@@ -57,70 +56,43 @@ function Block({ title, children, action }: { title: string; children: React.Rea
   );
 }
 
-/** O nome da cartela e os mapas dela viram um botão: abre para cima a lista de mapas, para marcar pelo menos 2 ou todos. */
-function MapPicker({ title, card, maps, onPick }: { title: string; card: PreyCard | null; maps: { id: string; label: string }[]; onPick: (areas: string[]) => void }) {
-  const anchor = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
-  const [marked, setMarked] = useState<string[]>([]);
-  const [room, setRoom] = useState(240);
+/** Os mapas da cartela, sempre à vista: marque pelo menos 2 ou todos. */
+function MapChoice({ title, card, maps, busy, onPick }: { title: string; card: PreyCard | null; maps: { id: string; label: string }[]; busy: boolean; onPick: (areas: string[]) => void }) {
   const chosen = card?.areas ?? [];
-  const toggle = () => {
-    // a lista encolhe para o menu caber acima do botão
-    const top = anchor.current?.getBoundingClientRect().top ?? 0;
-    setRoom(Math.min(260, Math.max(110, top - 140)));
-    setMarked(chosen);
-    setOpen(!open);
-  };
-  const close = useCallback(() => setOpen(false), []);
+  const key = chosen.join(",");
+  const [marked, setMarked] = useState<string[]>(chosen);
+  // o que o motor gravou manda: a tela se atualiza a cada leitura sem perder o que está sendo marcado
+  useEffect(() => setMarked(key ? key.split(",") : []), [key]);
   const count = (id: string) => (card?.options ?? []).filter((o) => o.areas?.includes(id)).length;
-  const labels = maps.filter((m) => chosen.includes(m.id)).map((m) => m.label);
-  const all = marked.length === maps.length;
+  const all = maps.length > 0 && marked.length === maps.length;
+  const next = all ? [] : maps.filter((m) => marked.includes(m.id)).map((m) => m.id);
+  const changed = next.join(",") !== maps.filter((m) => chosen.includes(m.id)).map((m) => m.id).join(",");
+  if (!maps.length) return null;
+  const chip = (on: boolean) => `flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 text-xs ${on ? "border-poke-gold bg-poke-gold/15" : "border-line bg-tile"}`;
   return (
-    <>
-      <button ref={anchor} type="button" aria-haspopup="dialog" aria-expanded={open} title="Escolher os mapas da Prey" onClick={toggle} className="min-w-0 rounded-xl border border-line bg-tile px-3 py-1.5 text-left transition-colors hover:border-edge">
-        <span className="flex items-center gap-1.5">
-          <span className="text-lg font-semibold leading-6">{title}</span>
-          <ChevronUp className="size-4 shrink-0 text-mute" aria-hidden />
-        </span>
-        <span className="block truncate text-xs text-mute">
-          {regionText(card?.regions)}
-          {labels.length > 0 && <b className="text-poke-gold"> · caçar em {labels.length > 3 ? `${labels.length} mapas` : labels.join(", ")}</b>}
-        </span>
-      </button>
-      {open && (
-        <Popover anchor={anchor} label={`Mapas da ${title}`} up onClose={close}>
-          <div className="w-64 space-y-2 p-1">
-            <label className="flex items-center gap-2 rounded-lg border border-line bg-tile px-2.5 py-1.5 text-sm font-semibold">
-              <input type="checkbox" className="size-4 accent-[#e8883a]" checked={all} onChange={(e) => setMarked(e.target.checked ? maps.map((m) => m.id) : [])} />
-              Marcar todas
-            </label>
-            <ul className="m-0 list-none space-y-1 overflow-y-auto p-0" style={{ maxHeight: room }}>
-              {maps.map((m) => (
-                <li key={m.id}>
-                  <label className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-sm ${marked.includes(m.id) ? "border-poke-gold bg-poke-gold/15" : "border-line bg-tile"}`}>
-                    <input type="checkbox" className="size-4 accent-[#e8883a]" checked={marked.includes(m.id)} onChange={(e) => setMarked((l) => (e.target.checked ? [...l, m.id] : l.filter((x) => x !== m.id)))} />
-                    <span className="min-w-0 flex-1">{m.label}</span>
-                    {card && card.options.length > 0 && <span className="tnum text-xs text-mute">{count(m.id)} Pokémon</span>}
-                  </label>
-                </li>
-              ))}
-            </ul>
-            <p className="text-xs text-mute">{marked.length === 1 ? "Marque pelo menos 2 mapas." : marked.length === 0 ? "Nenhum marcado: valem todos." : `${marked.length} mapas marcados.`}</p>
-            <button
-              type="button"
-              className="btn-primary w-full"
-              disabled={marked.length === 1}
-              onClick={() => {
-                onPick(all ? [] : maps.filter((m) => marked.includes(m.id)).map((m) => m.id));
-                setOpen(false);
-              }}
-            >
-              Usar estes mapas
-            </button>
-          </div>
-        </Popover>
-      )}
-    </>
+    <fieldset className="m-0 mt-3 min-w-0 space-y-1.5 border-0 p-0" aria-label={`Mapas da ${title}`}>
+      <div className="flex flex-wrap gap-1.5">
+        <label className={`${chip(all)} font-semibold`}>
+          <input type="checkbox" className="size-3.5 accent-[#e8883a]" checked={all} onChange={(e) => setMarked(e.target.checked ? maps.map((m) => m.id) : [])} />
+          Marcar todas
+        </label>
+        {maps.map((m) => (
+          <label key={m.id} className={chip(marked.includes(m.id))} title={card && card.options.length > 0 ? `${count(m.id)} Pokémon desta cartela` : undefined}>
+            <input type="checkbox" className="size-3.5 accent-[#e8883a]" checked={marked.includes(m.id)} onChange={(e) => setMarked((l) => (e.target.checked ? [...l, m.id] : l.filter((x) => x !== m.id)))} />
+            {m.label}
+            {card && card.options.length > 0 && <span className="tnum text-mute">{count(m.id)}</span>}
+          </label>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-xs text-mute">{marked.length === 1 ? "Marque pelo menos 2 mapas." : marked.length === 0 ? "Nenhum marcado: valem todos." : `${marked.length} mapas marcados.`}</p>
+        {changed && marked.length !== 1 && (
+          <button type="button" className="btn-primary !py-1 text-xs" disabled={busy} onClick={() => onPick(next)}>
+            Usar estes mapas
+          </button>
+        )}
+      </div>
+    </fieldset>
   );
 }
 
@@ -185,7 +157,10 @@ function Cartela({ index, card, data, busy, onAsk, onRoll, onChoose, onUse, onAr
     <section className="flex min-w-0 flex-col gap-2" aria-label={title}>
       <div className={`card p-3 ${hunting ? "!border-2 !border-poke-gold" : ""}`}>
         <header className="flex items-start justify-between gap-2">
-          <MapPicker title={title} card={card} maps={data.maps ?? []} onPick={onAreas} />
+          <div className="min-w-0 px-1">
+            <h3 className="text-lg font-semibold leading-6">{title}</h3>
+            <p className="truncate text-xs text-mute">{regionText(card?.regions)}</p>
+          </div>
           <div className="flex shrink-0 flex-col items-end gap-0.5">
             <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${TONE[status.tone]}`}>
               {hunting && <Crosshair className="size-3.5" aria-hidden />}
@@ -194,6 +169,8 @@ function Cartela({ index, card, data, busy, onAsk, onRoll, onChoose, onUse, onAr
             <span className="text-[11px] text-mute">{status.label}</span>
           </div>
         </header>
+
+        <MapChoice title={title} card={card} maps={data.maps ?? []} busy={busy} onPick={onAreas} />
 
         <div className="mt-3 grid grid-cols-3 gap-2.5">
           <Block title="POKÉMON" action={free || reroll("pokemon", "Trocar os Pokémon")}>
