@@ -7,6 +7,16 @@ const MAP: Record<AccountStatus, { label: string; text: string; dot: string; pul
   offline: { label: "Offline", text: "text-poke-red", dot: "bg-poke-red", pulse: false },
 };
 
+/** Só a bolinha colorida (cartão compacto): o estado vai no balão e no leitor de tela. */
+export function StatusDot({ status }: { status: AccountStatus }) {
+  const s = MAP[status];
+  return (
+    <span role="img" title={s.label} aria-label={s.label} className="flex size-4 shrink-0 items-center justify-center">
+      <span className={`size-3 rounded-full ${s.dot} ${s.pulse ? "animate-pulseDot" : ""}`} />
+    </span>
+  );
+}
+
 /** Celular: só a bolinha colorida. Desktop (sm+): bolinha e texto, sem caixa. */
 export function StatusPill({ status }: { status: AccountStatus }) {
   const s = MAP[status];

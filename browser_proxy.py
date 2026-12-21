@@ -58,18 +58,27 @@ def label(url: str) -> str:
     return f"{u.scheme}://{u.hostname}:{u.port}"
 
 
-async def _pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+async def _pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> bool:
+    """Copia numa direção até o EOF e então só avisa o outro lado (meio-fechamento): a resposta que ainda vem na
+    direção contrária não pode ser cortada. False se a conexão caiu (reset): aí o túnel inteiro é derrubado."""
     try:
         while data := await reader.read(BUF):
             writer.write(data)
-            await writer.drain()
-    except (ConnectionError, asyncio.CancelledError, OSError):
-        pass
-    finally:
-        try:
-            writer.close()
-        except Exception:  # noqa: BLE001
-            pass
+            await writer.drain()                          # contrapressão: não enche a memória se o destino é lento
+        if writer.can_write_eof() and not writer.transport.is_closing():
+            writer.write_eof()
+        return True
+    except (ConnectionError, OSError):
+        return False
+    except asyncio.CancelledError:
+        raise
+
+
+def _quiet_loop_errors(loop: asyncio.AbstractEventLoop, context: dict) -> None:
+    """Reset de conexão ao fechar é rotina num relé (o navegador abandona abas); só o resto vai para o log."""
+    if isinstance(context.get("exception"), (ConnectionError, OSError)):
+        return
+    loop.default_exception_handler(context)
 
 
 def failure_reason(e: BaseException) -> tuple[str, str]:
@@ -160,6 +169,7 @@ class LocalRelay:
 
     def _run(self) -> None:
         loop = asyncio.new_event_loop()
+        loop.set_exception_handler(_quiet_loop_errors)
         self._loop = loop
         asyncio.set_event_loop(loop)
         try:
@@ -195,16 +205,26 @@ class LocalRelay:
             try:
                 sock = await Proxy.from_url(self.upstream_url).connect(dest_host=host, dest_port=int(port),
                                                                       timeout=CONNECT_TIMEOUT_S)
-            except Exception as e:  # noqa: BLE001 - só o tipo no log: a mensagem pode trazer o proxy
+            except Exception as e:  # noqa: BLE001 - só o código no log: a mensagem da biblioteca pode trazer o proxy
+                code, _ = failure_reason(e)
                 self.errors.append(type(e).__name__)
-                log.warning("relé do proxy: o proxy não abriu o túnel para %s (%s)", host, type(e).__name__)
+                log.warning("relé do proxy: o túnel para %s:%s falhou (%s)", host, port, code)
                 writer.write(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
                 await writer.drain()
                 return
             up_reader, up_writer = await asyncio.open_connection(sock=sock)
-            writer.write(b"HTTP/1.1 200 Connection Established\r\n\r\n")
-            await writer.drain()
-            await asyncio.gather(_pipe(reader, up_writer), _pipe(up_reader, writer))
+            try:
+                writer.write(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                await writer.drain()
+                pending = {asyncio.ensure_future(_pipe(reader, up_writer)), asyncio.ensure_future(_pipe(up_reader, writer))}
+                while pending:
+                    finished, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+                    if not all(t.result() for t in finished):       # reset: derruba os dois lados e não deixa pendurado
+                        log.info("relé do proxy: o túnel para %s:%s caiu no meio", host, port)
+                        writer.close()
+                        up_writer.close()
+            finally:
+                up_writer.close()
         except (asyncio.IncompleteReadError, asyncio.TimeoutError, asyncio.LimitOverrunError, ConnectionError, OSError):
             pass
         finally:
@@ -215,6 +235,7 @@ class LocalRelay:
 
 
 def chromium_args(port: int) -> tuple[str, ...]:
-    """Só o relé local, e nada de vazar por outro caminho (WebRTC e DNS do sistema)."""
-    return (f"--proxy-server=http://127.0.0.1:{port}", "--disable-http2", "--disable-quic",
+    """Só o relé local, e nada de vazar por outro caminho (WebRTC e UDP). HTTP/2 fica ligado: um navegador que só fala
+    HTTP/1.1 destoa de um Chrome de verdade e o Cloudflare Turnstile reprova ("Falha na verificação")."""
+    return (f"--proxy-server=http://127.0.0.1:{port}", "--disable-quic",
             "--force-webrtc-ip-handling-policy=disable_non_proxied_udp")

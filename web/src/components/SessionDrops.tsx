@@ -8,11 +8,11 @@ import type { SessionDrop } from "@/lib/types";
 /** O drop num quadrado de 36px, com fundo claro o bastante para o desenho aparecer. */
 export function DropIcon({ drop }: { drop: Pick<SessionDrop, "icon"> }) {
   return (
-    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-[#46575a] bg-[#e6edec]/[0.1]" aria-hidden>
+    <span className="flex size-11 shrink-0 items-center justify-center rounded-lg border border-[#46575a] bg-[#e6edec]/[0.1]" aria-hidden>
       {drop.icon ? (
-        <ItemSprite icon={drop.icon} size={28} alt="" />
+        <ItemSprite icon={drop.icon} size={34} alt="" />
       ) : (
-        <Gem className="size-5 text-mute" />
+        <Gem className="size-6 text-mute" />
       )}
     </span>
   );
@@ -23,8 +23,8 @@ function DropTile({ drop: d, className = "min-w-0" }: { drop: SessionDrop; class
   return (
     <li title={`${d.name}: ${d.qty}`} className={`flex flex-col items-center gap-1 rounded-xl border border-line bg-tile px-1 py-1.5 text-center ${className}`}>
       <DropIcon drop={d} />
-      <span className="w-full truncate text-[10px] leading-tight text-mute">{d.name.replace("Fragmento de ", "Frag. ")}</span>
-      <b className={`tnum text-base font-bold leading-none ${d.qty ? "text-poke-gold" : "text-mute"}`}>
+      <span className="w-full truncate text-[11px] leading-tight text-mute">{d.name.replace("Fragmento de ", "Frag. ")}</span>
+      <b className={`tnum text-lg font-bold leading-none ${d.qty ? "text-poke-gold" : "text-mute"}`}>
         <AnimatedNumber value={d.qty} />
       </b>
     </li>
@@ -37,7 +37,7 @@ export function DropGrid({ drops }: { drops: SessionDrop[] }) {
   return (
     <section aria-label="Drops da sessão">
       <h4 className="mb-2 text-xs text-mute" title="Só conta o que caiu de abate: compra e devolução do Market ficam de fora">Drops da sessão</h4>
-      <ul className="grid min-h-[6.25rem] grid-cols-4 gap-2">
+      <ul className="grid min-h-[7.5rem] grid-cols-4 gap-2">
         {drops.map((d) => (
           <DropTile key={d.key} drop={d} />
         ))}
@@ -65,7 +65,7 @@ export function TotalDrops() {
       <h2 className="text-sm text-mute">Drops da sessão</h2>
       <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
         {total.map((d) => (
-          <DropTile key={d.key} drop={d} className="w-[4.75rem]" />
+          <DropTile key={d.key} drop={d} className="w-[5.75rem]" />
         ))}
       </ul>
     </section>

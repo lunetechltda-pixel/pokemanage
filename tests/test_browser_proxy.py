@@ -52,14 +52,17 @@ async def _fake_http_proxy(seen: list):
 
         async def pipe(r, w):
             try:
-                while data := await r.read(4096):
+                while data := await r.read(65536):
                     w.write(data)
                     await w.drain()
+                if w.can_write_eof():
+                    w.write_eof()                             # meio-fechamento: a outra direção segue aberta
             except Exception:  # noqa: BLE001
                 pass
-            w.close()
 
         await asyncio.gather(pipe(reader, uw), pipe(ur, writer))
+        uw.close()
+        writer.close()
 
     return await asyncio.start_server(handle, "127.0.0.1", 0)
 
@@ -107,6 +110,117 @@ def test_the_relay_carries_traffic_through_the_account_proxy_with_its_login():
 
     assert asyncio.run(run()) == b"OLA JOGO"
     assert seen and seen[0][1] is True                       # o proxy recebeu o login certo; o navegador nunca o viu
+
+
+def test_chromium_keeps_http2_so_cloudflare_sees_a_normal_browser():
+    args = browser_proxy.chromium_args(4321)
+    assert "--disable-http2" not in args                  # só HTTP/1.1 destoa de um Chrome de verdade (Turnstile reprova)
+    assert "--disable-quic" in args and any(a.startswith("--force-webrtc-ip-handling-policy") for a in args)
+
+
+def test_the_browser_does_not_announce_itself_as_automated():
+    import browser_session
+    args = browser_session.launch_args("brave.exe", "C:/perfil")
+    assert "--disable-blink-features=AutomationControlled" in args   # a porta de controle põe navigator.webdriver=true
+
+
+async def _serve_after_eof():
+    """Servidor que só responde depois que o cliente terminou de enviar (como muitos servidores HTTP/1.0)."""
+    async def handle(reader, writer):
+        body = await reader.read()                           # até o EOF do cliente
+        writer.write(b"FIM:" + body)
+        await writer.drain()
+        writer.close()
+
+    return await asyncio.start_server(handle, "127.0.0.1", 0)
+
+
+def test_the_relay_keeps_the_answer_after_the_client_half_closes():
+    async def run():
+        server = await _serve_after_eof()
+        port = server.sockets[0].getsockname()[1]
+        proxy = await _fake_http_proxy([])
+        relay = browser_proxy.LocalRelay(f"http://user:secret@127.0.0.1:{proxy.sockets[0].getsockname()[1]}")
+        rport = await asyncio.to_thread(relay.start)
+
+        async def client():
+            r, w = await asyncio.open_connection("127.0.0.1", rport)
+            w.write(f"CONNECT 127.0.0.1:{port} HTTP/1.1\r\n\r\n".encode())
+            await r.readuntil(b"\r\n\r\n")
+            w.write(b"abc")
+            w.write_eof()                                     # terminei de enviar, mas ainda espero a resposta
+            data = await asyncio.wait_for(r.read(), 5)
+            w.close()
+            return data
+
+        try:
+            return await client()
+        finally:
+            await asyncio.to_thread(relay.stop)
+            server.close()
+            proxy.close()
+
+    assert asyncio.run(run()) == b"FIM:abc"
+
+
+def test_the_relay_handles_many_tunnels_at_once_without_losing_bytes():
+    payload = bytes(range(256)) * 4096                       # 1 MiB por túnel, nos dois sentidos
+
+    async def echo_plain():
+        async def handle(reader, writer):
+            while data := await reader.read(65536):
+                writer.write(data)
+                await writer.drain()
+            writer.close()
+
+        return await asyncio.start_server(handle, "127.0.0.1", 0)
+
+    async def run():
+        echo, proxy = await echo_plain(), await _fake_http_proxy([])
+        eport = echo.sockets[0].getsockname()[1]
+        relay = browser_proxy.LocalRelay(f"http://user:secret@127.0.0.1:{proxy.sockets[0].getsockname()[1]}")
+        rport = await asyncio.to_thread(relay.start)
+
+        async def one():
+            r, w = await asyncio.open_connection("127.0.0.1", rport)
+            w.write(f"CONNECT 127.0.0.1:{eport} HTTP/1.1\r\n\r\n".encode())
+            await r.readuntil(b"\r\n\r\n")
+
+            async def send():
+                w.write(payload)
+                await w.drain()
+
+            got, _ = await asyncio.gather(r.readexactly(len(payload)), send())
+            w.close()
+            return got == payload
+
+        try:
+            return await asyncio.wait_for(asyncio.gather(*(one() for _ in range(12))), 30)
+        finally:
+            await asyncio.to_thread(relay.stop)
+            echo.close()
+            proxy.close()
+
+    assert all(asyncio.run(run()))
+
+
+def test_a_failed_tunnel_is_logged_with_host_and_short_reason(caplog):
+    relay = browser_proxy.LocalRelay("http://127.0.0.1:1")
+    port = relay.start()
+    try:
+        async def ask():
+            r, w = await asyncio.open_connection("127.0.0.1", port)
+            w.write(b"CONNECT challenges.cloudflare.com:443 HTTP/1.1\r\n\r\n")
+            await w.drain()
+            await asyncio.wait_for(r.read(200), 25)
+            w.close()
+
+        with caplog.at_level("WARNING", logger="browser_proxy"):
+            asyncio.run(ask())
+        text = " ".join(m for m in caplog.messages)
+        assert "challenges.cloudflare.com:443" in text and "conexao" in text and "127.0.0.1:1" not in text
+    finally:
+        relay.stop()
 
 
 def test_the_relay_refuses_anything_but_connect_and_reports_a_dead_proxy():

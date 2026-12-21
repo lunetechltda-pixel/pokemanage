@@ -58,7 +58,7 @@ export function GlassNav<T extends string>({ options, value, onChange, flagged }
           role="tab"
           aria-selected={value === o.id}
           onClick={() => onChange(o.id)}
-          className={`relative whitespace-nowrap rounded-full px-2 py-2 text-sm font-medium transition-[color,transform] duration-300 lg:px-2.5 xl:px-4 ${value === o.id ? "-translate-y-px text-fg" : "text-mute hover:text-fg"}`}
+          className={`relative whitespace-nowrap rounded-full px-1.5 py-2 text-[13px] font-medium transition-[color,transform] duration-300 lg:px-2.5 lg:text-sm xl:px-4 ${value === o.id ? "-translate-y-px text-fg" : "text-mute hover:text-fg"}`}
         >
           {o.label}
           {flagged?.[o.id] && (

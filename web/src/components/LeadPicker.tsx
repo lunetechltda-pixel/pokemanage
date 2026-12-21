@@ -47,7 +47,7 @@ export function LeadPicker({ acc, small = false, big = false, dense = false, rin
     }
   };
 
-  const size = dense ? 39 : small ? 40 : big ? 76 : 52;
+  const size = dense ? 39 : small ? 50 : big ? 76 : 52;
   return (
     <div className="flex shrink-0 flex-col items-center gap-1">
       {/* Fora do jogo o selo só fica invisível: o cartão não muda de altura. */}
@@ -67,7 +67,7 @@ export function LeadPicker({ acc, small = false, big = false, dense = false, rin
           setOpen(!open);
         }}
         style={ring ? { borderColor: ring, borderWidth: 3, boxShadow: `0 0 0 3px color-mix(in srgb, ${ring} 16%, transparent), 0 0 20px -4px ${ring}` } : undefined}
-        className={`flex items-center justify-center rounded-full border bg-tile transition-colors ${ring ? "" : "border-line hover:border-edge"} ${dense ? "size-[3.25rem]" : small ? "size-11" : big ? "size-[5.75rem] sm:size-[6.5rem]" : "size-14"}`}
+        className={`flex items-center justify-center rounded-full border bg-tile transition-colors ${ring ? "" : "border-line hover:border-edge"} ${dense ? "size-[3.25rem]" : small ? "size-14" : big ? "size-[5.75rem] sm:size-[6.5rem]" : "size-14"}`}
       >
         <PokemonSprite looktype={pk?.looktype} size={size} />
       </button>

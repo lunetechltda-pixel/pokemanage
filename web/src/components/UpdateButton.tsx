@@ -17,7 +17,7 @@ export function UpdateButton({ current, next, busy, progress, note, onClick }: P
   const label = progress ?? (next ? `Atualizar (v${next})` : "Procurar atualização");
   return (
     <div className="relative flex items-center gap-2">
-      {!next && <span className="tnum hidden text-xs font-medium text-mute md:inline">v{current}</span>}
+      {!next && <span className="tnum hidden text-xs font-medium text-mute xl:inline" title={`Versão ${current}`}>v{current}</span>}
       <button
         type="button"
         className={

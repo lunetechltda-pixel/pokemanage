@@ -15,7 +15,7 @@ import { ConfirmDialog, Reveal } from "@/components/ui";
 import { KamiPanel } from "@/components/KamiPanel";
 import { UI_SCALES, setScale, useUiScale } from "@/lib/uiScale";
 import { PROXY_SCHEMES as SCHEMES, parseProxyUrl } from "@/lib/proxyUrl";
-import { AccountProxyFields, ProxiesSection, ProxyImport } from "@/components/ProxiesSection";
+import { AccountProxyFields, ProxiesSection, ProxyPicker } from "@/components/ProxiesSection";
 import { SlidePill } from "@/components/SlidePill";
 import { choiceBody, choiceOf, type ProxyChoice } from "@/lib/proxyChoice";
 import {
@@ -366,7 +366,7 @@ function CopyGuide({ method }: { method: "bookmarklet" | "console" }) {
   );
 }
 
-export function AddAccountDialog({ onClose, onDone, withProxy = false }: { onClose: () => void; onDone: () => void; withProxy?: boolean }) {
+export function AddAccountDialog({ onClose, onDone, withProxy = false, local = false }: { onClose: () => void; onDone: () => void; withProxy?: boolean; /** Conta local: sai pelo IP deste computador, sem escolha de proxy. */ local?: boolean }) {
   const [method, setMethod] = useState<Method>("bookmarklet");
   const [canWindow, setCanWindow] = useState(false);
   const [login, setLogin] = useState<{ id: string; nick: string } | null>(null);
@@ -468,29 +468,33 @@ export function AddAccountDialog({ onClose, onDone, withProxy = false }: { onClo
 
   const canSubmit = method === "janela" ? !!login : method === "manual" ? !!manual.nick && !!manual.token : !!parsePaste(text)?.token;
   return (
-    <Modal title={withProxy ? "Adicionar conta com proxy" : "Adicionar conta"} onClose={onClose} wide>
+    <Modal title={withProxy ? "Adicionar conta com proxy" : local ? "Adicionar conta local" : "Adicionar conta"} onClose={onClose} wide>
       <Notice tone="warn">
         Feche o jogo no navegador antes de ligar a conta aqui. Duas conexões da mesma conta se derrubam (login externo).
       </Notice>
-      {withProxy && (
+      {withProxy ? (
+        <div className="rounded-lg border border-line p-3">
+          <ProxyPicker
+            value={choice}
+            onChange={setChoice}
+            proxies={saved.proxies}
+            max={saved.maxPerProxy}
+            manual={<ProxyFields value={proxy} onChange={setProxy} />}
+            onImported={(list) => {
+              void saved.reload();
+              setChoice({ mode: "saved", proxyId: list[0]!.id, backupId: null });
+            }}
+          />
+        </div>
+      ) : local ? (
         <Notice tone="ok">
-          A conta nova usa o proxy abaixo no login, no bot e na janela do jogo. Ela aparece no Dashboard com o nome do proxy.
+          A conta sai pelo IP deste computador{saved.direct == null ? "" : ` (${saved.direct.length}/${saved.maxPerProxy} contas neste IP)`}. Para usar um proxy, escolha <b>Conta com proxy</b>.
         </Notice>
+      ) : (
+        <div className="rounded-lg border border-line p-3">
+          <AccountProxyFields value={choice} onChange={setChoice} proxies={saved.proxies} max={saved.maxPerProxy} direct={saved.direct?.length} manual={<ProxyFields value={proxy} onChange={setProxy} />} />
+        </div>
       )}
-
-      <div className="rounded-lg border border-line p-3">
-        <AccountProxyFields value={choice} onChange={setChoice} proxies={saved.proxies} max={saved.maxPerProxy} direct={saved.direct?.length} manual={<ProxyFields value={proxy} onChange={setProxy} />} />
-        {withProxy && (
-          <div className="mt-3 border-t border-line pt-3">
-            <ProxyImport
-              onImported={(list) => {
-                void saved.reload();
-                setChoice({ mode: "saved", proxyId: list[0]!.id, backupId: null });
-              }}
-            />
-          </div>
-        )}
-      </div>
 
       <div className="flex gap-1.5" role="tablist">
         {(
@@ -511,7 +515,8 @@ export function AddAccountDialog({ onClose, onDone, withProxy = false }: { onClo
         <div className="space-y-2.5">
           <p className="text-sm text-mute">
             Abre o jogo no Brave (ou no navegador escolhido abaixo), com um perfil separado e o proxy desta conta. Entre como de costume (e-mail, Discord ou Google): ao terminar, a janela fecha sozinha e a
-            conta é lida. Para conferir o IP de saída, abra uma aba nova e acesse api.ipify.org antes de entrar.
+            conta é lida. Para conferir o IP de saída, abra uma aba nova e acesse api.ipify.org antes de entrar. Se o Cloudflare recusar a verificação por causa do IP, use o <b>Bookmarklet</b>, o <b>Console</b> ou o
+            modo <b>Manual</b> nas abas acima: a conta fica ligada ao mesmo proxy.
           </p>
           {login ? (
             <Notice tone="ok">

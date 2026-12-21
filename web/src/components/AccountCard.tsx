@@ -17,7 +17,7 @@ import { RATE_UNITS, useRateUnit } from "@/lib/rateUnit";
 import { memo, useEffect, useRef, useState } from "react";
 import { PokemonSprite, ShinyMark } from "@/components/Sprites";
 import { AccountSelectors } from "@/components/AccountSelectors";
-import { StatusPill } from "@/components/StatusPill";
+import { StatusDot, StatusPill } from "@/components/StatusPill";
 import { TowerLine, autoHuntText } from "@/components/TowerLine";
 import { XpMedallion, XpRace, XpSpark, XpVersus } from "@/components/XpMeters";
 import { AnimatedNumber, Coin, GoldPerHourIcon } from "@/components/ui";
@@ -36,11 +36,12 @@ const EASE = [0.22, 1, 0.36, 1] as const;
 
 /** Cronômetro HH:MM:SS desde o início da sessão (relógio do servidor). */
 /** Por qual proxy a conta está saindo agora; em dourado cheio quando é o reserva (o principal falhou). */
-function ProxyBadge({ acc }: { acc: AccountSnapshot }) {
+/** `stacked`: embaixo do nome (cartão compacto), sem passar por cima das taxas ao lado. */
+function ProxyBadge({ acc, stacked = false }: { acc: AccountSnapshot; stacked?: boolean }) {
   const name = acc.proxyName || acc.proxy;
   return (
     <span
-      className={`ml-1.5 inline-flex max-w-32 shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 align-middle font-sans text-[10px] font-semibold leading-none ${acc.proxyBackup ? "border-poke-gold bg-poke-gold/20 text-poke-gold" : "border-edge/60 text-mute"}`}
+      className={`${stacked ? "max-w-full" : "ml-1.5 max-w-32 shrink-0"} inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 align-middle font-sans text-[10px] font-semibold leading-none ${acc.proxyBackup ? "border-poke-gold bg-poke-gold/20 text-poke-gold" : "border-edge/60 text-mute"}`}
       title={acc.proxyBackup ? `O proxy principal falhou: a conta está no reserva (${name})` : `Sessão isolada: esta conta sai pelo proxy ${name}`}
     >
       <Network className="size-3 shrink-0" aria-hidden />
@@ -141,40 +142,47 @@ function StatusPills({ acc }: { acc: AccountSnapshot }) {
   );
 }
 
-/** Faixa compacta: foto com o XP, o que caiu de valioso na sessão e as duas taxas. */
+/** Faixa compacta: foto com o XP, o nome (com o proxy) e as duas taxas embaixo dele, e o que caiu de valioso na sessão.
+ *  O nome tem a largura toda ao lado da foto: as taxas não ficam mais na mesma linha, onde esmagavam o nome. */
 function CompactBody({ acc }: { acc: AccountSnapshot }) {
   const unit = RATE_UNITS[useRateUnit()];
   const measuring = acc.status === "online" && acc.ratesReady === false;
-  // No celular os contadores descem para uma linha própria, para o nome e as taxas caberem.
   return (
-    <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 sm:gap-x-3.5">
-      <div className="sm:row-span-2">
+    <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2.5 gap-y-1 sm:gap-x-3">
+      <div className="row-span-2">
         <LeadPicker acc={acc} small />
       </div>
-      <div className="flex min-w-0 items-center gap-1.5 sm:gap-2 sm:self-center">
-        <h3 className="truncate text-sm font-semibold leading-tight sm:text-base">{acc.nick}</h3>
-        {acc.proxy && <ProxyBadge acc={acc} />}
-        <StatusPill status={acc.status} />
+      <div className="flex min-w-0 items-center gap-1.5 self-end">
+        <h3 className="min-w-0 truncate text-sm font-semibold leading-tight sm:text-base" title={acc.nick}>{acc.nick}</h3>
+        {acc.proxy && (
+          <div className="min-w-0 max-w-[45%] shrink-0">
+            <ProxyBadge acc={acc} stacked />
+          </div>
+        )}
       </div>
-      <div className="order-last col-span-3">
+      <dl className="grid min-w-0 grid-cols-2 items-baseline gap-x-2 self-start">
+        <div className="min-w-0">
+          <dt className="sr-only">XP {unit.words}</dt>
+          <dd className="tnum text-sm font-semibold leading-tight text-poke-green sm:text-base">
+            <Fit>
+              <Rate perHour={acc.xpPerHour} measuring={measuring} />
+              <span className="ml-1 text-[11px] font-normal text-mute">XP{unit.suffix}</span>
+            </Fit>
+          </dd>
+        </div>
+        <div className="min-w-0">
+          <dt className="sr-only">Ouro {unit.words}</dt>
+          <dd className="tnum text-sm font-medium leading-tight text-fg">
+            <Fit>
+              <Rate perHour={acc.goldPerHour} measuring={measuring} />
+              <span className="ml-1 text-[11px] font-normal text-mute">ouro{unit.suffix}</span>
+            </Fit>
+          </dd>
+        </div>
+      </dl>
+      <div className="col-span-2">
         <CompactCounters acc={acc} />
       </div>
-      <dl className="w-32 shrink-0 text-right sm:w-40">
-        <dt className="sr-only">XP {unit.words}</dt>
-        <dd className="tnum text-[15px] font-semibold leading-tight text-poke-green sm:text-lg">
-          <Fit align="right">
-            <Rate perHour={acc.xpPerHour} measuring={measuring} />
-            <span className="ml-1 text-[11px] font-normal text-mute">XP{unit.suffix}</span>
-          </Fit>
-        </dd>
-        <dt className="sr-only">Ouro {unit.words}</dt>
-        <dd className="tnum mt-1 text-sm font-medium leading-tight text-fg">
-          <Fit align="right">
-            <Rate perHour={acc.goldPerHour} measuring={measuring} />
-            <span className="ml-1 text-[11px] font-normal text-mute">ouro{unit.suffix}</span>
-          </Fit>
-        </dd>
-      </dl>
     </div>
   );
 }
@@ -499,7 +507,8 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
               </p>
             )}
           </div>
-          <div className="flex shrink-0 flex-col gap-1">
+          <div className="flex shrink-0 flex-col items-center gap-1">
+            <StatusDot status={acc.status} />
             <button type="button" className="icon-btn" aria-label={`Expandir o cartão de ${acc.nick}`} title="Expandir" onClick={() => setCardCompact(id, false)}>
               <Maximize2 className="size-4" aria-hidden />
             </button>

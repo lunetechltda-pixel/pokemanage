@@ -348,3 +348,87 @@ export function AccountProxyFields({ value, onChange, proxies, max, manual, dire
     </div>
   );
 }
+
+/** Escolha enxuta ao adicionar uma conta com proxy: os proxies já cadastrados, um botão "Novo proxy" (colar ou
+ *  digitar) e, recolhido, o proxy reserva (opcional). */
+export function ProxyPicker({ value, onChange, proxies, max, manual, onImported }: { value: ProxyChoice; onChange: (v: ProxyChoice) => void; proxies: SavedProxy[]; max: number; manual: React.ReactNode; onImported: (saved: SavedProxy[]) => void }) {
+  // Sem escolha da pessoa, "Novo proxy" fica aberto só enquanto não há nenhum proxy salvo (a lista chega depois).
+  const [forced, setAdding] = useState<boolean | null>(null);
+  const adding = forced ?? proxies.length === 0;
+  const pick = (p: SavedProxy) => {
+    setAdding(false);
+    onChange({ mode: "saved", proxyId: p.id, backupId: value.backupId === p.id ? null : value.backupId });
+  };
+  const toggleNew = () => {
+    if (adding && proxies.length > 0) {
+      setAdding(false);
+      const keep = proxies.find((p) => p.id === value.proxyId) ?? proxies[0]!;
+      return pick(keep);
+    }
+    setAdding(true);
+    onChange({ mode: "manual", proxyId: null, backupId: null });
+  };
+  return (
+    <div className="space-y-2.5">
+      <p className="text-sm font-bold">Proxy desta conta</p>
+      {proxies.length > 0 && (
+        <div role="radiogroup" aria-label="Proxies cadastrados" className="grid gap-1.5">
+          {proxies.map((p) => {
+            const used = p.seats ?? proxySeats(proxies, p);
+            const selected = value.mode === "saved" && value.proxyId === p.id;
+            const full = used >= max && !selected;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                disabled={full}
+                onClick={() => pick(p)}
+                className={`tile flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border p-2.5 text-left transition-colors disabled:opacity-50 ${selected ? "border-poke-gold" : "border-transparent hover:border-line"}`}
+              >
+                <span className="min-w-0 truncate text-sm font-extrabold">{p.label}</span>
+                <Seats used={used} max={max} />
+                <span className="w-full text-xs">
+                  <ProxyCheckLine p={p} />
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+      <button type="button" className="btn" data-active={adding} aria-expanded={adding} onClick={toggleNew}>
+        <Plus className="size-4" aria-hidden />
+        Novo proxy
+      </button>
+      {adding && (
+        <div className="space-y-3 rounded-lg border border-line p-3">
+          <ProxyImport
+            onImported={(list) => {
+              setAdding(false);
+              onImported(list);
+            }}
+          />
+          <details className="rounded-lg border border-line px-3 py-2">
+            <summary className="cursor-pointer text-sm font-bold text-mute">Preencher manualmente</summary>
+            <div className="mt-2">{manual}</div>
+          </details>
+        </div>
+      )}
+      <details className="rounded-lg border border-line px-3 py-2">
+        <summary className="cursor-pointer text-sm font-bold text-mute">Avançado: proxy reserva (opcional)</summary>
+        <div className="mt-2 space-y-1.5">
+          <select className="field w-full" aria-label="Proxy reserva" value={value.backupId ?? ""} disabled={value.mode !== "saved"} onChange={(e) => onChange({ ...value, backupId: e.target.value ? Number(e.target.value) : null })}>
+            <option value="">Nenhum</option>
+            {backupChoices(proxies, value.proxyId).map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+          <p className="text-xs text-mute">Entra quando o principal falha e ocupa uma vaga mesmo parado. A conta nunca cai para o seu IP.</p>
+        </div>
+      </details>
+    </div>
+  );
+}

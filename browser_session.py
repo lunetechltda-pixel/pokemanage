@@ -26,9 +26,12 @@ POLL_S = 0.5
 
 
 def launch_args(exe: str, profile: str, url: str = "about:blank") -> list[str]:
+    """A porta de controle (`--remote-debugging-port`) faz o Chromium se declarar automatizado (`navigator.webdriver`
+    = true) e o Cloudflare Turnstile do login reprova por isso. Quem entra e resolve a verificação é uma pessoa; o
+    app só lê a sessão depois. `AutomationControlled` desligado deixa o navegador se apresentar como é de fato."""
     return [exe, f"--user-data-dir={profile}", "--remote-debugging-port=0", "--no-first-run",
             "--no-default-browser-check", "--disable-sync", "--hide-crash-restore-bubble",
-            "--window-size=1100,860", url]
+            "--disable-blink-features=AutomationControlled", "--window-size=1100,860", url]
 
 
 def profile_dir(nick: str, base: str) -> str:

@@ -9,6 +9,7 @@ import { captureApi, type ListedCapture } from "@/lib/captureApi";
 import { Popover } from "@/components/Popover";
 import { BALLS, type BallColor, captureCount } from "@/lib/captureView";
 import { setCaptureChoice, useCaptureChoice } from "@/lib/cardPrefs";
+import { accountNumber, useSheet } from "@/lib/sheet";
 import { justDragged } from "@/lib/useCardOrder";
 import type { AccountSnapshot } from "@/lib/types";
 
@@ -33,7 +34,8 @@ export const goToCaptureRules = () => {
 };
 
 /** O mini-inventário: o que foi capturado nesta sessão e bateu nas marcações de aviso. */
-function ListedCaptures({ acc }: { acc: AccountSnapshot }) {
+function ListedCaptures({ acc, onOpen }: { acc: AccountSnapshot; /** Chamado ao abrir a ficha de um Pokémon capturado. */ onOpen: () => void }) {
+  const openSheet = useSheet();
   const [items, setItems] = useState<ListedCapture[] | null>(null);
   const [error, setError] = useState("");
   const count = captureCount(acc.captured, "alerts");
@@ -49,13 +51,24 @@ function ListedCaptures({ acc }: { acc: AccountSnapshot }) {
   return (
     <ul className="m-0 grid list-none grid-cols-3 gap-1.5 p-0">
       {items.map((p, i) => (
-        <li key={`${p.id}:${i}`} className="flex min-w-0 flex-col items-center rounded-xl border border-line bg-tile p-1.5 text-center">
-          <PokemonSprite looktype={p.looktype} species={p.speciesId} size={44} />
-          <span className="w-full truncate text-xs">{p.name}</span>
-          <span className="tnum text-[11px] text-mute">
-            nota {p.grade.toLocaleString("pt-BR")}
-            {p.shiny && <b className="ml-1 text-poke-gold">✨ Shiny</b>}
-          </span>
+        <li key={`${p.id}:${i}`} className="min-w-0">
+          <button
+            type="button"
+            title={`Abrir a ficha de ${p.name}`}
+            aria-label={`Abrir a ficha de ${p.name}, nota ${p.grade.toLocaleString("pt-BR")}${p.shiny ? ", shiny" : ""}`}
+            onClick={(e) => {
+              openSheet({ kind: "own", account: accountNumber(acc.id), id: p.id }, e.currentTarget);
+              onOpen();                                     // a ficha abre por cima; o balão sai da frente
+            }}
+            className="flex size-full min-w-0 flex-col items-center rounded-xl border border-line bg-tile p-1.5 text-center transition-colors hover:border-poke-gold focus-visible:border-poke-gold"
+          >
+            <PokemonSprite looktype={p.looktype} species={p.speciesId} size={44} />
+            <span className="w-full truncate text-xs">{p.name}</span>
+            <span className="tnum text-[11px] text-mute">
+              nota {p.grade.toLocaleString("pt-BR")}
+              {p.shiny && <b className="ml-1 text-poke-gold">✨ Shiny</b>}
+            </span>
+          </button>
         </li>
       ))}
     </ul>
@@ -132,7 +145,7 @@ export function CaptureBadge({ acc, compact = false, wide = false }: { acc: Acco
                 <p className="text-xs text-mute">
                   Total de capturas da sessão: <b className="tnum text-fg">{(acc.captured?.session ?? 0).toLocaleString("pt-BR")}</b>
                 </p>
-                <ListedCaptures acc={acc} />
+                <ListedCaptures acc={acc} onOpen={close} />
               </>
             ) : (
               <>

@@ -255,9 +255,9 @@ def test_the_test_button_saves_the_result_without_leaking_the_password(client, m
     assert p["lastCheckAt"] > 0
 
 
-def test_the_window_flags_also_turn_off_http2_and_quic():
+def test_the_window_flags_turn_off_quic_but_keep_http2():
     args = browser_proxy.chromium_args(4321)
-    assert "--disable-http2" in args and "--disable-quic" in args and "--proxy-server=http://127.0.0.1:4321" in args
+    assert "--disable-http2" not in args and "--disable-quic" in args and "--proxy-server=http://127.0.0.1:4321" in args
 
 
 # ------------------------------------------------------------------ troca de proxy quando um falha

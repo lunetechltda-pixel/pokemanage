@@ -1,5 +1,5 @@
 import { AnimatePresence, MotionConfig } from "framer-motion";
-import { ArrowLeftRight, CalendarCheck, Crosshair, LayoutDashboard, Map as MapIcon, Maximize2, MessagesSquare, Minimize2, Network, Package, RotateCcw, Settings, SlidersHorizontal } from "lucide-react";
+import { ArrowLeftRight, CalendarCheck, Crosshair, LayoutDashboard, Map as MapIcon, Maximize2, MessagesSquare, Minimize2, Package, Plus, Power, RotateCcw, Settings, SlidersHorizontal } from "lucide-react";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { AccountCard, type CardDrag, type CardMode } from "@/components/AccountCard";
 import { ArbitrageView } from "@/components/ArbitrageView";
@@ -14,7 +14,9 @@ import { InventoryView } from "@/components/InventoryView";
 import { setAutoFit } from "@/lib/uiScale";
 import { MapaView } from "@/components/MapaView";
 import { AutomationTabs, AutomationView, useAutomationPage } from "@/components/AutomationView";
-import { AddAccountDialog, SettingsView } from "@/components/SettingsView";
+import { AddAccountFlow } from "@/components/AddAccountMenu";
+import { EcoScreen } from "@/components/EcoScreen";
+import { SettingsView } from "@/components/SettingsView";
 import { GlobalBar } from "@/components/GlobalBar";
 import { TotalDrops } from "@/components/SessionDrops";
 import { HuntAutopilot } from "@/components/HuntAutopilot";
@@ -29,7 +31,7 @@ import { actions } from "@/lib/actions";
 import { startChat, totalUnread, useChat } from "@/lib/chat";
 import { CARD_STYLES, setCardStyle, useCardStyle } from "@/lib/cardStyle";
 import { setAllCompact, useAllCompact } from "@/lib/cardPrefs";
-import { useAccountIds, useAccountsSelect } from "@/lib/telemetry";
+import { setForceHidden, useAccountIds } from "@/lib/telemetry";
 import { useCardOrder } from "@/lib/useCardOrder";
 
 type Tab = "dashboard" | "automacao" | "atividades" | "prey" | "arbitragem" | "mapa" | "inventario" | "config" | "chat";
@@ -96,12 +98,16 @@ const useFinePointer = () => {
   return fine;
 };
 
-/** Controles do Dashboard, no topo fixo: Resumo/Sessão e o modelo dos cartões. */
-function DashboardControls({ mode, onMode, onReset, onProxy }: { mode: CardMode; onMode: (m: CardMode) => void; onReset: () => void; onProxy: () => void }) {
+/** Controles do Dashboard, no topo fixo: adicionar conta, Resumo/Sessão, o modelo dos cartões e a Ultra Economia. */
+function DashboardControls({ mode, onMode, onAdd, onEco }: { mode: CardMode; onMode: (m: CardMode) => void; onAdd: () => void; onEco: () => void }) {
   const style = useCardStyle();
   const compact = useAllCompact();
   return (
     <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+      <button type="button" className="btn-primary" onClick={onAdd} title="Adicionar uma conta nova, no seu IP ou com proxy">
+        <Plus className="size-4" aria-hidden />
+        <span>Adicionar conta</span>
+      </button>
       <SlidePill label="O que os cartões mostram" options={MODES} value={mode} onChange={onMode} layout="flex gap-0.5 p-0.5" item="px-2.5 py-1 text-xs font-medium sm:py-1.5 sm:text-sm" />
       <SlidePill
         kind="radio"
@@ -116,19 +122,15 @@ function DashboardControls({ mode, onMode, onReset, onProxy }: { mode: CardMode;
         {compact ? <Maximize2 className="size-4" aria-hidden /> : <Minimize2 className="size-4" aria-hidden />}
         <span>{compact ? "Expandir todos" : "Compactar todos"}</span>
       </button>
-      <button type="button" aria-label="Adicionar conta com proxy" className="btn ml-auto" onClick={onProxy} title="Adicionar uma conta nova que sai por um proxy (sessão isolada)">
-        <Network className="size-4" aria-hidden />
-        <span className="hidden sm:inline">Conta com proxy</span>
-      </button>
-      <button type="button" aria-label="Zerar sessão" className="btn" onClick={onReset} title="Zerar o tempo, os itens e os shinies da sessão de todas as contas">
-        <RotateCcw className="size-4" aria-hidden />
-        <span className="hidden sm:inline">Zerar sessão</span>
+      <button type="button" className="btn ml-auto" onClick={onEco} title="Para o painel e deixa só uma tela simples. O bot continua rodando por trás.">
+        <Power className="size-4" aria-hidden />
+        <span>Ultra Economia</span>
       </button>
     </div>
   );
 }
 
-function Dashboard({ mode }: { mode: CardMode }) {
+function Dashboard({ mode, onReset }: { mode: CardMode; onReset: () => void }) {
   const ids = useAccountIds();
   const { order, breaks, swap } = useCardOrder(ids);
   const canDrag = useFinePointer();
@@ -180,15 +182,37 @@ function Dashboard({ mode }: { mode: CardMode }) {
         </div>
       )}
       {ids.length > 0 && <LogsBox />}
+      {/* Longe dos controles principais: zerar a sessão é raro e apaga o que o painel contou. */}
+      <div className="flex justify-end pt-6">
+        <button type="button" aria-label="Zerar sessão" className="btn text-xs text-mute" onClick={onReset} title="Zerar o tempo, os itens e os shinies da sessão de todas as contas">
+          <RotateCcw className="size-3.5" aria-hidden />
+          <span>Zerar sessão</span>
+        </button>
+      </div>
     </div>
   );
 }
 
+/** Ultra Economia desmonta o painel inteiro (nada redesenha nem consulta); o piloto automático e o bot seguem. */
 export default function App() {
-  const [tab, setTab] = useState<Tab>(readTab);
+  const [eco, setEco] = useState(false);
   const [mode, setMode] = useState<CardMode>("resumo");
+  useEffect(() => {
+    setForceHidden(eco);        // o servidor passa a mandar menos; ao voltar, manda o estado novo na hora
+    return () => setForceHidden(false);
+  }, [eco]);
+  return (
+    <MotionConfig reducedMotion="user">
+      <HuntAutopilot />
+      {eco ? <EcoScreen onBack={() => setEco(false)} /> : <Panel mode={mode} setMode={setMode} onEco={() => setEco(true)} />}
+    </MotionConfig>
+  );
+}
+
+function Panel({ mode, setMode, onEco }: { mode: CardMode; setMode: (m: CardMode) => void; onEco: () => void }) {
+  const [tab, setTab] = useState<Tab>(readTab);
   const [resetOpen, setResetOpen] = useState(false);
-  const [proxyOpen, setProxyOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
   const [resetBusy, setResetBusy] = useState(false);
   const [resetErr, setResetErr] = useState("");
   const doReset = async () => {
@@ -205,8 +229,6 @@ export default function App() {
   };
   const [account, setAccount] = useState("all");
   const [autoPage, goAutoPage] = useAutomationPage();
-  const ids = useAccountIds();
-  const online = useAccountsSelect((m) => ids.filter((i) => m[i]?.status === "online").length);
 
   useEffect(() => {
     const on = () => setTab(readTab());
@@ -244,33 +266,29 @@ export default function App() {
   };
 
   return (
-    <MotionConfig reducedMotion="user">
-      <HuntAutopilot />
+    <>
       <div className="app-h flex flex-col overflow-hidden">
         {/* Topo fixo: menu, totais de todas as contas e os controles da aba. */}
         <header className="z-30 shrink-0 px-2 pt-[max(0.5rem,env(safe-area-inset-top))] sm:px-6">
           <div className="frame-w mx-auto w-full space-y-2">
-            <div className="glass-bar flex items-center gap-2 py-1.5 pl-2 pr-2 sm:gap-3">
+            <div className="glass-bar flex items-center gap-2 overflow-x-clip py-1.5 pl-2 pr-2 sm:gap-3">
               <img src="/icon-192.png" alt="" aria-hidden className="size-8 shrink-0 rounded-full sm:size-9" />
               <h1 className="text-lg font-semibold sm:hidden">{TITLES[tab]}</h1>
-              <nav className="hidden items-center sm:flex">
+              <nav className="hidden min-w-0 items-center sm:flex max-lg:overflow-x-auto max-lg:[scrollbar-width:none]">
                 <GlassNav options={TABS} value={tab} onChange={go} flagged={pendingUpdate ? { config: `Atualização pendente: v${pendingUpdate}` } : undefined} />
               </nav>
               <div className="ml-auto flex shrink-0 items-center gap-2">
-                <span className="tnum hidden text-xs text-mute lg:inline">
-                  {online}/{ids.length} online
-                </span>
                 <CoreUpdate />
                 <ConnectionIndicator />
               </div>
             </div>
             <GlobalBar />
-            {tab === "dashboard" && <DashboardControls mode={mode} onMode={setMode} onReset={() => setResetOpen(true)} onProxy={() => setProxyOpen(true)} />}
+            {tab === "dashboard" && <DashboardControls mode={mode} onMode={setMode} onAdd={() => setAddOpen(true)} onEco={onEco} />}
             {tab === "automacao" && <AutomationTabs page={autoPage} go={goAutoPage} />}
           </div>
         </header>
 
-        <AnimatePresence>{proxyOpen && <AddAccountDialog withProxy onClose={() => setProxyOpen(false)} onDone={() => {}} />}</AnimatePresence>
+        <AnimatePresence>{addOpen && <AddAccountFlow onClose={() => setAddOpen(false)} />}</AnimatePresence>
 
         <ConfirmDialog
           open={resetOpen}
@@ -298,7 +316,7 @@ export default function App() {
               <UpdateBanner />
               {/* Troca imediata: a chave desmonta a aba anterior na hora (nada de esperar animação de saída). */}
               <div key={tab} className="screen-in">
-                <TabBoundary>{tab === "dashboard" ? <Dashboard mode={mode} /> : tab === "automacao" ? <AutomationView page={autoPage} /> : tab === "atividades" ? <AtividadesView /> : tab === "prey" ? <PreyView /> : tab === "arbitragem" ? <ArbitrageView /> : tab === "inventario" ? <InventoryView account={account} onAccount={setAccount} /> : tab === "mapa" ? <MapaView /> : tab === "chat" ? <ChatView /> : <SettingsView />}</TabBoundary>
+                <TabBoundary>{tab === "dashboard" ? <Dashboard mode={mode} onReset={() => setResetOpen(true)} /> : tab === "automacao" ? <AutomationView page={autoPage} /> : tab === "atividades" ? <AtividadesView /> : tab === "prey" ? <PreyView /> : tab === "arbitragem" ? <ArbitrageView /> : tab === "inventario" ? <InventoryView account={account} onAccount={setAccount} /> : tab === "mapa" ? <MapaView /> : tab === "chat" ? <ChatView /> : <SettingsView />}</TabBoundary>
               </div>
               {dock !== "wide" && tab === "dashboard" && <CommunityStrip className="mt-4" />}
             </main>
@@ -319,6 +337,6 @@ export default function App() {
           </span>
         </nav>
       </div>
-    </MotionConfig>
+    </>
   );
 }
