@@ -116,6 +116,7 @@ export interface ImportResult {
   stage?: string;
   test?: TestResult | null;
   account?: AdminAccount;
+  updated?: boolean;
   generatedDevice?: boolean;
   warnings?: string[];
 }
@@ -272,7 +273,9 @@ export const admin = {
   accounts: () => call<{ max: number; accounts: AdminAccount[] }>("GET", "/api/accounts"),
   loginWindowStatus: () => call<{ available: boolean }>("GET", "/api/login-window"),
   openLoginWindow: (at?: { cx: number; cy: number; dpr: number; proxy_id?: number | null; proxy?: ProxyInput | null }) =>
-    call<{ ok: boolean; nick: string; loginId: string }>("POST", "/api/login-window", at ?? {}),
+    call<{ ok: boolean; nick: string; loginId: string }>("POST", "/api/login-window", at ?? {}, 0),   // fica aberta o tempo que a pessoa quiser
+  loginWindowState: () => call<{ open: boolean; nick: string | null }>("GET", "/api/login-window/state"),
+  finishLoginWindow: () => call<{ ok: boolean }>("POST", "/api/login-window/finish"),
   importAccount: (b: {
     login_id?: string;
     text?: string;

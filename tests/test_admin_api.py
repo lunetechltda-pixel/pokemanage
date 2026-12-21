@@ -191,6 +191,38 @@ def test_login_window_failures_and_unknown_id(client, local, monkeypatch):
     assert bad.status_code == 400 and "expirou" in bad.json()["error"]
 
 
+def test_the_panel_can_see_and_finish_the_login_window(client, local, monkeypatch):
+    control = admin_api.login_window.CONTROL
+    monkeypatch.setattr(control, "open", False)
+    monkeypatch.setattr(control, "found", None)
+    monkeypatch.setattr(control, "finish", False)
+    assert client.get("/api/login-window/state", headers=H).json() == {"open": False, "nick": None}
+    assert client.post("/api/login-window/finish", headers=H).status_code == 409      # não há janela
+    control.open = True
+    r = client.post("/api/login-window/finish", headers=H)
+    assert r.status_code == 409 and "entre na conta" in r.json()["error"] and control.finish is False
+    control.found = {"nick": "Ash", "token": TOKEN, "dispositivo": "dev-12345678"}
+    state = client.get("/api/login-window/state", headers=H)
+    assert state.json() == {"open": True, "nick": "Ash"} and TOKEN not in state.text
+    assert client.post("/api/login-window/finish", headers=H).json() == {"ok": True} and control.finish is True
+    assert client.post("/api/login-window/finish").status_code == 401
+
+
+def test_logging_into_a_saved_account_updates_its_session(client, local, monkeypatch):
+    tokens = iter([TOKEN, TOKEN[:-1] + ("0" if TOKEN[-1] != "0" else "1")])
+
+    async def fake_run(timeout=300.0, center=None):
+        return {"nick": "Ash", "token": next(tokens), "dispositivo": "dev-12345678"}
+
+    monkeypatch.setattr(admin_api.login_window, "run", fake_run)
+    first = client.post("/api/login-window", headers=H).json()["loginId"]
+    acc = client.post("/api/accounts/import", json={"login_id": first}, headers=H).json()["account"]
+    second = client.post("/api/login-window", headers=H).json()["loginId"]
+    r = client.post("/api/accounts/import", json={"login_id": second}, headers=H).json()
+    assert r["ok"] and r["updated"] is True and r["account"]["numericId"] == acc["numericId"]
+    assert r["account"]["tokenHint"] != acc["tokenHint"]
+
+
 def test_parse_session_reads_game_storage():
     from login_window import parse_session
     raw = json.dumps({"s": json.dumps({"nick": "Ash", "token": TOKEN}), "d": "dev-12345678"})

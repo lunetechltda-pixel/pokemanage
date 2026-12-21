@@ -22,6 +22,8 @@ let tray = null;
 let engine = null;
 let panel = ""; // origem do painel, quando ele já está no ar
 let quitting = false;
+let eco = false; // Ultra Economia: a janela mostra só a tela leve
+let swapping = false;
 let crashes = [];
 
 app.setPath("userData", path.join(HOME, "electron"));
@@ -61,33 +63,72 @@ function onNewWindow({ url }) {
   return { action: "deny" };
 }
 
-function createWindow() {
-  win = new BrowserWindow({
+function createWindow(bounds = {}, autoShow = true) {
+  const w = (win = new BrowserWindow({
     title: NAME,
     icon: ICON,
     width: 1280,
     height: 820,
+    ...bounds,
     minWidth: 900,
     minHeight: 600,
     backgroundColor: "#171b1d",
     autoHideMenuBar: true,
     show: false,
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true },
-  });
-  win.once("ready-to-show", () => win.show());
-  win.on("page-title-updated", (event) => event.preventDefault());
-  win.on("close", (event) => {
+  }));
+  if (autoShow) w.once("ready-to-show", () => w.show());
+  w.on("page-title-updated", (event) => event.preventDefault());
+  w.on("close", (event) => {
     if (quitting) return;
     event.preventDefault(); // fechar esconde: o bot continua rodando na bandeja
-    win.hide();
+    w.hide();
   });
-  win.webContents.setWindowOpenHandler(onNewWindow);
-  win.webContents.on("did-create-window", (child) => child.webContents.setWindowOpenHandler(onNewWindow));
-  win.webContents.on("will-navigate", (event, url) => {
+  w.webContents.setWindowOpenHandler(onNewWindow);
+  w.webContents.on("did-create-window", (child) => child.webContents.setWindowOpenHandler(onNewWindow));
+  w.webContents.on("will-navigate", (event, url) => {
     if (isPanel(url)) return;
     event.preventDefault();
     openLink(url);
   });
+  return w;
+}
+
+/**
+ * Ultra Economia: troca a janela por uma nova, com a tela leve (ou de volta com o painel). Trocar só a página deixa
+ * o processo da tela antiga com quase toda a memória; destruindo a janela, o processo vai embora (e o chat solto junto).
+ */
+async function setEco(on, hash) {
+  if (swapping || !win || !panel) return false;
+  swapping = true;
+  const old = win;
+  const visible = old.isVisible();
+  const maximized = old.isMaximized();
+  const url = `${panel}/${on ? "eco.html" : ""}${/^#[\w/-]*$/.test(hash) ? hash : ""}`;
+  try {
+    const next = createWindow(old.getNormalBounds(), false);
+    try {
+      await next.loadURL(url);
+    } catch (e) {
+      // A janela nova não carregou: fica com a atual e troca só a página (solta menos memória, mas o botão funciona).
+      console.warn("não consegui abrir a janela nova:", e?.message || e);
+      next.destroy();
+      win = old;
+      await old.loadURL(url);
+      eco = on;
+      return true;
+    }
+    eco = on;
+    if (visible) {
+      if (maximized) next.maximize();
+      next.show();
+      next.focus();
+    }
+    old.destroy();
+    return true;
+  } finally {
+    swapping = false;
+  }
 }
 
 function createTray() {
@@ -136,7 +177,7 @@ async function startEngine() {
   }
   up = true;
   panel = `http://127.0.0.1:${port}`;
-  await win.loadURL(`${panel}/`);
+  await win.loadURL(`${panel}/${eco ? "eco.html" : ""}`);
 }
 
 /** O motor caiu com o app aberto: sobe de novo, mas sem ficar em laço se ele cair sem parar. */
@@ -161,6 +202,7 @@ function registerUpdateBridge() {
   ipcMain.handle("update:state", only(() => updates.state()));
   ipcMain.handle("update:check", only(() => updates.check()));
   ipcMain.handle("update:install", only(() => updates.install()));
+  ipcMain.handle("eco:set", async (event, on, hash) => (isPanel(event.senderFrame?.url || "") ? setEco(!!on, String(hash || "")) : null));
 }
 
 // O painel é um PWA: o service worker guarda uma cópia dele na pasta do Electron e, depois de uma atualização, a janela

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ultra Economia</title>
+    <style>
+      html, body { margin: 0; height: 100%; }
+      body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; padding: 0 24px; box-sizing: border-box; text-align: center; font-family: system-ui, "Segoe UI", sans-serif; color: #e9fff3; background: linear-gradient(135deg, #04140e, #0b3b29 55%, #1d7a52) fixed; }
+      svg { color: #9fe8c3; }
+      h1 { margin: 0 0 8px; font-size: 24px; }
+      p { margin: 0; max-width: 28rem; color: #bfeed4; }
+      a { display: inline-block; min-width: 14rem; padding: 18px 40px; border-radius: 16px; background: #e9fff3; color: #06301f; font-size: 18px; font-weight: 800; text-decoration: none; }
+      a:hover { background: #fff; }
+      a:focus-visible { outline: 4px solid #9fe8c3; outline-offset: 4px; }
+    </style>
+  </head>
+  <body>
+    <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 2v10" /><path d="M18.4 6.6a9 9 0 1 1-12.77.04" /></svg>
+    <div>
+      <h1>Ultra Economia ligada</h1>
+      <p>O painel foi descarregado para poupar memória e bateria. O bot continua trabalhando por trás.</p>
+    </div>
+    <a id="voltar" href="/">Voltar ao normal</a>
+    <script type="module" src="/src/eco.ts"></script>
+  </body>
+</html>

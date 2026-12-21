@@ -1,13 +1,14 @@
 """Janela de login do jogo: abre o pokeidle.io num navegador embutido e devolve o token.
 
 Roda como PROCESSO À PARTE (`python login_window.py`, ou `PokeIdleManager.exe --login-window`
-no executável). O painel dispara esse processo, o usuário entra na conta como faria no
-navegador e, assim que o jogo grava a sessão, a janela fecha sozinha e imprime uma linha
-JSON em stdout: {"nick": ..., "token": ..., "dispositivo": ...}.
+no executável). O painel dispara esse processo e o usuário entra na conta como faria no
+navegador. A janela NÃO fecha sozinha: dá para aceitar os termos e mexer no jogo à vontade.
+A sessão é relida o tempo todo e a última vale, quando a pessoa fecha a janela ou clica em
+"Concluir" no painel. Saída: uma linha JSON {"nick": ..., "token": ..., "dispositivo": ...}.
 
 Saída: 0 = sessão lida, 2 = janela fechada sem login, 3 = navegador embutido indisponível.
 A janela é privada (sem cookies de antes), então cada login começa do zero e não mistura
-contas. Ela não tenta ligar o jogo: lê a sessão e fecha em seguida.
+contas.
 """
 from __future__ import annotations
 
@@ -24,6 +25,23 @@ READ_JS = ("JSON.stringify({s: localStorage.getItem('sessao'),"
            " d: localStorage.getItem('id-dispositivo')})")
 
 EXIT_OK, EXIT_CLOSED, EXIT_UNAVAILABLE = 0, 2, 3
+LOGIN_OPEN_S = 30 * 60          # teto para uma janela esquecida aberta; a sessão já lida não se perde
+LOGOUT_POLLS = 6                # leituras seguidas sem sessão que valem como "saiu da conta"
+
+
+class LoginControl:
+    """O que o painel vê e pede à janela de login aberta (só há uma por vez)."""
+
+    def __init__(self) -> None:
+        self.reset()
+
+    def reset(self, open_: bool = False) -> None:
+        self.open = open_
+        self.found: dict | None = None     # a sessão lida por último (tem o token: fica só neste processo)
+        self.finish = False                # a pessoa clicou em "Concluir"
+
+
+CONTROL = LoginControl()
 
 
 def available() -> bool:
@@ -49,6 +67,32 @@ def parse_session(raw: str | None) -> dict | None:
     if not nick or not token:
         return None
     return {"nick": nick, "token": token, "dispositivo": str(data.get("d") or "").strip()}
+
+
+def logged_out(raw: str | None) -> bool:
+    """A leitura deu certo e a página está sem sessão (diferente de "ainda carregando", que não diz nada)."""
+    try:
+        data = json.loads(raw or "")
+    except (ValueError, TypeError):
+        return False
+    return isinstance(data, dict) and not data.get("s")
+
+
+class SessionWatch:
+    """Guarda a sessão mais nova e só a esquece se a pessoa sair da conta de verdade."""
+
+    def __init__(self) -> None:
+        self.found: dict | None = None
+        self._out = 0
+
+    def read(self, raw: str | None) -> None:
+        found = parse_session(raw)
+        if found:
+            self.found, self._out = found, 0
+        elif logged_out(raw):
+            self._out += 1
+            if self._out >= LOGOUT_POLLS:
+                self.found = None
 
 
 class LoginError(Exception):
@@ -80,7 +124,8 @@ def centered_origin(cx: float, cy: float, dpr: float) -> tuple[int, int]:
 
 async def run_in_browser(exe: str, timeout: float, extra_args: tuple = ()) -> dict:
     """Login no navegador (Brave etc.): janela normal, com perfil novo que é apagado no fim. Lê a sessão da aba
-    do jogo; as outras abas (conferir o IP, por exemplo) não são tocadas."""
+    do jogo; as outras abas (conferir o IP, por exemplo) não são tocadas. A janela fica aberta até a pessoa fechar
+    ou clicar em "Concluir": vale a última sessão lida."""
     import asyncio
     import subprocess
     import tempfile
@@ -100,9 +145,13 @@ async def run_in_browser(exe: str, timeout: float, extra_args: tuple = ()) -> di
             raise LoginError("unavailable") from None
         clock = asyncio.get_running_loop()
         end, gone = clock.time() + timeout, 0
-        while clock.time() < end:
+        watch, reason = SessionWatch(), "closed"
+        while not (CONTROL.finish and watch.found):
             if browser.poll() is not None:
-                raise LoginError("closed")
+                break
+            if clock.time() >= end:
+                reason = "timeout"
+                break
             try:
                 targets = await asyncio.to_thread(browser_session._get_json, port, "/json/list")
             except (OSError, ValueError):
@@ -110,67 +159,112 @@ async def run_in_browser(exe: str, timeout: float, extra_args: tuple = ()) -> di
             pages = [t for t in targets if t.get("type") == "page"]
             gone = 0 if pages else gone + 1
             if gone >= 4:
-                raise LoginError("closed")
+                break
             for tab in pages:
                 if urlparse(str(tab.get("url") or "")).netloc != host:
                     continue
                 try:
-                    found = parse_session(await browser_session.evaluate(tab["webSocketDebuggerUrl"], READ_JS))
-                except Exception:  # noqa: BLE001 - a página ainda está carregando
+                    watch.read(await browser_session.evaluate(tab["webSocketDebuggerUrl"], READ_JS))
+                except Exception:  # noqa: BLE001 - a página ainda está carregando ou a aba fechou
                     continue
-                if found:
-                    return found
+            CONTROL.found = watch.found
             await asyncio.sleep(POLL_S)
-        raise LoginError("timeout")
+        if watch.found:
+            return watch.found
+        raise LoginError(reason)
     finally:
         if browser is not None:
             await asyncio.to_thread(browser_session._shut, browser, port)
         await asyncio.to_thread(browser_session._remove, profile)
 
 
-async def run(timeout: float = 300.0, center: tuple[float, float, float] | None = None,
-              proxy_port: int | None = None, browser: str | None = None) -> dict:
-    """Abre a janela de login e devolve {nick, token, dispositivo}. Levanta LoginError.
-    `center` = (cx, cy, dpr): ponto do painel sobre o qual a janela abre centralizada."""
+def _read_result(path: str) -> dict | None:
+    try:
+        with open(path, encoding="utf-8") as f:
+            found = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return found if isinstance(found, dict) and found.get("nick") and found.get("token") else None
+
+
+def _write_result(path: str, found: dict | None) -> None:
+    """Grava (ou apaga, com None) a sessão para o processo do bot ler. A troca é atômica."""
+    import os
+    try:
+        if found is None:
+            os.remove(path)
+            return
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(found, f)
+        os.replace(path + ".tmp", path)
+    except OSError:
+        pass
+
+
+async def _run_embedded(timeout: float, center, proxy_port: int | None) -> dict:
+    """A janela própria do app (sem navegador instalado): um processo filho que vai gravando a sessão num arquivo."""
     import asyncio
     import os
     import tempfile
-    if browser:
-        import browser_proxy
-        return await run_in_browser(browser, timeout, browser_proxy.chromium_args(proxy_port) if proxy_port else ())
-    if not available() or (proxy_port and sys.platform != "win32"):   # só o WebView2 aceita o proxy
-        raise LoginError("unavailable")
     fd, out_path = tempfile.mkstemp(prefix="pokeidle-login-", suffix=".json")
     os.close(fd)
     proc = await asyncio.create_subprocess_exec(
         *_command(), "--out", out_path,
         *(["--at", *(f"{v:.2f}" for v in center)] if center else []),
         *(["--proxy-port", str(int(proxy_port))] if proxy_port else []), stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+
+    async def stop() -> None:
+        proc.kill()
+        await proc.wait()
+
     try:
-        try:
-            await asyncio.wait_for(proc.wait(), timeout)
-        except asyncio.TimeoutError:
-            proc.kill()
-            await proc.wait()
-            raise LoginError("timeout") from None
-        except asyncio.CancelledError:
-            proc.kill()
-            raise
-        if proc.returncode == EXIT_OK:
+        clock = asyncio.get_running_loop()
+        end = clock.time() + timeout
+        while True:
             try:
-                with open(out_path, encoding="utf-8") as f:
-                    found = json.load(f)
-            except (OSError, ValueError):
-                found = None
-            if isinstance(found, dict) and found.get("nick") and found.get("token"):
-                return found
-            raise LoginError("closed")
+                await asyncio.wait_for(proc.wait(), POLL_S)
+                break
+            except asyncio.TimeoutError:
+                pass
+            CONTROL.found = _read_result(out_path)
+            if CONTROL.finish and CONTROL.found:
+                await stop()
+                return CONTROL.found
+            if clock.time() >= end:
+                await stop()
+                found = _read_result(out_path)
+                if found:
+                    return found
+                raise LoginError("timeout")
+        found = _read_result(out_path)
+        if found:
+            return found
         raise LoginError("unavailable" if proc.returncode == EXIT_UNAVAILABLE else "closed")
+    except asyncio.CancelledError:
+        proc.kill()
+        raise
     finally:                                         # o arquivo tem o token: nunca fica no disco
-        try:
-            os.remove(out_path)
-        except OSError:
-            pass
+        for path in (out_path, out_path + ".tmp"):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+
+
+async def run(timeout: float = LOGIN_OPEN_S, center: tuple[float, float, float] | None = None,
+              proxy_port: int | None = None, browser: str | None = None) -> dict:
+    """Abre a janela de login e devolve {nick, token, dispositivo}. Levanta LoginError.
+    `center` = (cx, cy, dpr): ponto do painel sobre o qual a janela abre centralizada."""
+    CONTROL.reset(open_=True)
+    try:
+        if browser:
+            import browser_proxy
+            return await run_in_browser(browser, timeout, browser_proxy.chromium_args(proxy_port) if proxy_port else ())
+        if not available() or (proxy_port and sys.platform != "win32"):   # só o WebView2 aceita o proxy
+            raise LoginError("unavailable")
+        return await _run_embedded(timeout, center, proxy_port)
+    finally:
+        CONTROL.reset()
 
 
 def main() -> int:
@@ -195,19 +289,22 @@ def main() -> int:
         port = int(argv[argv.index("--proxy-port") + 1])
         os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = " ".join(browser_proxy.chromium_args(port))
     window = webview.create_window("Entrar no PokeIdle", GAME_URL, width=WIN_W, height=WIN_H,
-                                   min_size=(360, 560), on_top=True, **pos)   # sempre à frente do navegador
+                                   min_size=(360, 560), **pos)   # não fica presa na frente: o painel tem o "Concluir"
+    out = _out_arg(argv)
 
     def watch() -> None:
-        while True:
+        session = SessionWatch()
+        while True:                     # a janela fica aberta; quem fecha é a pessoa (ou o painel)
             time.sleep(POLL_S)
             try:
-                found = parse_session(window.evaluate_js(READ_JS))
+                session.read(window.evaluate_js(READ_JS))
             except Exception:           # janela fechando ou página ainda carregando
                 continue
-            if found:
-                result.update(found)
-                window.destroy()
-                return
+            if session.found != (result or None):
+                result.clear()
+                result.update(session.found or {})
+                if out:
+                    _write_result(out, session.found)
 
     threading.Thread(target=watch, daemon=True).start()
     try:
@@ -217,10 +314,8 @@ def main() -> int:
         return EXIT_UNAVAILABLE
     if not result:
         return EXIT_CLOSED
-    out = _out_arg(sys.argv[1:])
     if out:
-        with open(out, "w", encoding="utf-8") as f:
-            json.dump(result, f)
+        _write_result(out, dict(result))
     else:
         print(json.dumps(result), flush=True)
     return EXIT_OK

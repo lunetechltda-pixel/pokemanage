@@ -371,6 +371,25 @@ export function AddAccountDialog({ onClose, onDone, withProxy = false, local = f
   const [canWindow, setCanWindow] = useState(false);
   const [login, setLogin] = useState<{ id: string; nick: string } | null>(null);
   const [opening, setOpening] = useState(false);
+  const [seen, setSeen] = useState<string | null>(null);        // nick da sessão já lida com a janela ainda aberta
+  const [finishing, setFinishing] = useState(false);
+  useEffect(() => {
+    if (!opening) return;
+    setSeen(null);
+    setFinishing(false);
+    const id = setInterval(() => void admin.loginWindowState().then((s) => setSeen(s.nick)).catch(() => {}), 1000);
+    return () => clearInterval(id);
+  }, [opening]);
+  const finish = async () => {
+    setFinishing(true);
+    setError(null);
+    try {
+      await admin.finishLoginWindow();
+    } catch (e) {
+      setFinishing(false);
+      setError(errMsg(e));
+    }
+  };
   const [text, setText] = useState("");
   const [manual, setManual] = useState({ nick: "", token: "", device: "" });
   const [proxy, setProxy] = useState<ProxyForm>(EMPTY_PROXY);
@@ -414,19 +433,21 @@ export function AddAccountDialog({ onClose, onDone, withProxy = false, local = f
         dpr: window.devicePixelRatio || 1,
       });
       setLogin({ id: r.loginId, nick: r.nick });
+      setOpening(false);
+      await submit(false, r.loginId);          // volta ao painel já testando e salvando a conta
     } catch (e) {
       setError(errMsg(e));
     } finally {
       setOpening(false);
     }
   };
-  const submit = async (skipTest: boolean) => {
+  const submit = async (skipTest: boolean, loginId = login?.id) => {
     setBusy(true);
     setError(null);
     setFailed(null);
     try {
       const chosen = proxyBody();
-      const base = method === "janela" ? { login_id: login?.id } : method === "manual" ? { nick: manual.nick, token: manual.token, device_id: manual.device } : { text };
+      const base = method === "janela" ? { login_id: loginId } : method === "manual" ? { nick: manual.nick, token: manual.token, device_id: manual.device } : { text };
       const r = await admin.importAccount({ ...base, ...chosen, skip_test: skipTest });
       if (!r.ok) {
         setFailed(r.test?.detail || "O teste de conexão falhou.");
@@ -443,9 +464,9 @@ export function AddAccountDialog({ onClose, onDone, withProxy = false, local = f
 
   if (result?.account) {
     return (
-      <Modal title="Conta adicionada" onClose={onClose}>
+      <Modal title={result.updated ? "Sessão atualizada" : "Conta adicionada"} onClose={onClose}>
         <Notice tone="ok">
-          <b>{result.account.nick}</b> foi salva e já está conectando
+          <b>{result.account.nick}</b> {result.updated ? "teve a sessão renovada e está reconectando" : "foi salva e já está conectando"}
           {result.test?.level ? ` (nível ${result.test.level})` : ""}.
         </Notice>
         {result.generatedDevice && <p className="text-sm text-mute">O ID do dispositivo não veio nos dados, então o painel gerou um próprio para esta conta.</p>}
@@ -468,7 +489,7 @@ export function AddAccountDialog({ onClose, onDone, withProxy = false, local = f
 
   const canSubmit = method === "janela" ? !!login : method === "manual" ? !!manual.nick && !!manual.token : !!parsePaste(text)?.token;
   return (
-    <Modal title={withProxy ? "Adicionar conta com proxy" : local ? "Adicionar conta local" : "Adicionar conta"} onClose={onClose} wide>
+    <Modal title={withProxy ? "Adicionar conta com proxy" : local ? "Adicionar conta local" : "Adicionar conta"} onClose={opening ? () => {} : onClose} wide>
       <Notice tone="warn">
         Feche o jogo no navegador antes de ligar a conta aqui. Duas conexões da mesma conta se derrubam (login externo).
       </Notice>
@@ -514,8 +535,8 @@ export function AddAccountDialog({ onClose, onDone, withProxy = false, local = f
       {method === "janela" ? (
         <div className="space-y-2.5">
           <p className="text-sm text-mute">
-            Abre o jogo no Brave (ou no navegador escolhido abaixo), com um perfil separado e o proxy desta conta. Entre como de costume (e-mail, Discord ou Google): ao terminar, a janela fecha sozinha e a
-            conta é lida. Para conferir o IP de saída, abra uma aba nova e acesse api.ipify.org antes de entrar. Se o Cloudflare recusar a verificação por causa do IP, use o <b>Bookmarklet</b>, o <b>Console</b> ou o
+            Abre o jogo no Brave (ou no navegador escolhido abaixo), com um perfil separado e o proxy desta conta. Entre como de costume (e-mail, Discord ou Google): a janela <b>não fecha sozinha</b>, então dá para aceitar os
+            termos e mexer no jogo. Quando terminar, clique em <b>Concluir / Salvar sessão</b> aqui (ou feche o navegador). Para conferir o IP de saída, abra uma aba nova e acesse api.ipify.org antes de entrar. Se o Cloudflare recusar a verificação por causa do IP, use o <b>Bookmarklet</b>, o <b>Console</b> ou o
             modo <b>Manual</b> nas abas acima: a conta fica ligada ao mesmo proxy.
           </p>
           {login ? (
@@ -523,9 +544,20 @@ export function AddAccountDialog({ onClose, onDone, withProxy = false, local = f
               Conta <b>{login.nick}</b> lida. Falta só testar e salvar.
             </Notice>
           ) : null}
-          <button className="btn" data-active={!login} onClick={openWindow} disabled={opening || busy}>
-            {opening ? "Aguardando o login na janela…" : login ? "Entrar com outra conta" : "Abrir o jogo para entrar"}
-          </button>
+          {opening ? (
+            <div className="space-y-2 rounded-lg border border-line p-3" aria-live="polite">
+              <p className="text-sm">
+                {seen ? <>Login detectado: <b>{seen}</b>. Pode continuar no jogo e concluir quando quiser.</> : "Janela aberta. Entre na sua conta nela."}
+              </p>
+              <button type="button" className="btn-primary" onClick={() => void finish()} disabled={!seen || finishing}>
+                {finishing ? "Salvando…" : "Concluir / Salvar sessão"}
+              </button>
+            </div>
+          ) : (
+            <button className="btn" data-active={!login} onClick={openWindow} disabled={busy}>
+              {busy ? "Testando conexão…" : login ? "Entrar com outra conta" : "Abrir o jogo para entrar"}
+            </button>
+          )}
         </div>
       ) : method !== "manual" ? (
         <CopyGuide method={method} />

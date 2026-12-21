@@ -15,13 +15,14 @@ import { setAutoFit } from "@/lib/uiScale";
 import { MapaView } from "@/components/MapaView";
 import { AutomationTabs, AutomationView, useAutomationPage } from "@/components/AutomationView";
 import { AddAccountFlow } from "@/components/AddAccountMenu";
-import { EcoScreen } from "@/components/EcoScreen";
 import { SettingsView } from "@/components/SettingsView";
 import { GlobalBar } from "@/components/GlobalBar";
 import { TotalDrops } from "@/components/SessionDrops";
 import { HuntAutopilot } from "@/components/HuntAutopilot";
 import { CoreUpdate } from "@/components/CoreUpdate";
 import { AllAccountSelectors } from "@/components/AccountSelectors";
+import { ProxyFilter, useProxyFilter } from "@/components/ProxyFilter";
+import { ALL, idsFor } from "@/lib/proxyFilter";
 import { LogsBox } from "@/components/LogsBox";
 import { UpdateBanner } from "@/components/UpdateCard";
 import { usePendingUpdate } from "@/lib/pendingUpdate";
@@ -31,7 +32,8 @@ import { actions } from "@/lib/actions";
 import { startChat, totalUnread, useChat } from "@/lib/chat";
 import { CARD_STYLES, setCardStyle, useCardStyle } from "@/lib/cardStyle";
 import { setAllCompact, useAllCompact } from "@/lib/cardPrefs";
-import { setForceHidden, useAccountIds } from "@/lib/telemetry";
+import { useAccountIds } from "@/lib/telemetry";
+import { desktopBridge } from "@/lib/desktop";
 import { useCardOrder } from "@/lib/useCardOrder";
 
 type Tab = "dashboard" | "automacao" | "atividades" | "prey" | "arbitragem" | "mapa" | "inventario" | "config" | "chat";
@@ -98,16 +100,12 @@ const useFinePointer = () => {
   return fine;
 };
 
-/** Controles do Dashboard, no topo fixo: adicionar conta, Resumo/Sessão, o modelo dos cartões e a Ultra Economia. */
+/** Controles do Dashboard, no topo fixo: Resumo/Sessão e o modelo dos cartões à esquerda; à direita, Ultra Economia e
+ *  adicionar conta. */
 function DashboardControls({ mode, onMode, onAdd, onEco }: { mode: CardMode; onMode: (m: CardMode) => void; onAdd: () => void; onEco: () => void }) {
   const style = useCardStyle();
-  const compact = useAllCompact();
   return (
     <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-      <button type="button" className="btn-primary" onClick={onAdd} title="Adicionar uma conta nova, no seu IP ou com proxy">
-        <Plus className="size-4" aria-hidden />
-        <span>Adicionar conta</span>
-      </button>
       <SlidePill label="O que os cartões mostram" options={MODES} value={mode} onChange={onMode} layout="flex gap-0.5 p-0.5" item="px-2.5 py-1 text-xs font-medium sm:py-1.5 sm:text-sm" />
       <SlidePill
         kind="radio"
@@ -118,15 +116,27 @@ function DashboardControls({ mode, onMode, onAdd, onEco }: { mode: CardMode; onM
         layout="flex gap-0.5 p-0.5"
         item="px-2.5 py-1 text-xs font-medium sm:py-1.5 sm:text-sm"
       />
-      <button type="button" aria-pressed={compact} className="btn" data-active={compact} onClick={() => setAllCompact(!compact)} title="Mostrar todos os cartões em faixas compactas">
-        {compact ? <Maximize2 className="size-4" aria-hidden /> : <Minimize2 className="size-4" aria-hidden />}
-        <span>{compact ? "Expandir todos" : "Compactar todos"}</span>
-      </button>
-      <button type="button" className="btn ml-auto" onClick={onEco} title="Para o painel e deixa só uma tela simples. O bot continua rodando por trás.">
-        <Power className="size-4" aria-hidden />
-        <span>Ultra Economia</span>
-      </button>
+      <div className="ml-auto flex flex-wrap items-center justify-end gap-2 sm:gap-3">
+        <button type="button" className="btn" onClick={onEco} title="Para o painel e deixa só uma tela simples. O bot continua rodando por trás.">
+          <Power className="size-4" aria-hidden />
+          <span>Ultra Economia</span>
+        </button>
+        <button type="button" className="btn-primary" onClick={onAdd} title="Adicionar uma conta nova, no seu IP ou com proxy">
+          <Plus className="size-4" aria-hidden />
+          <span>Adicionar conta</span>
+        </button>
+      </div>
     </div>
+  );
+}
+
+function CompactAllButton() {
+  const compact = useAllCompact();
+  return (
+    <button type="button" aria-pressed={compact} className="btn ml-auto" data-active={compact} onClick={() => setAllCompact(!compact)} title="Mostrar todos os cartões em faixas compactas">
+      {compact ? <Maximize2 className="size-4" aria-hidden /> : <Minimize2 className="size-4" aria-hidden />}
+      <span>{compact ? "Expandir todos" : "Compactar todos"}</span>
+    </button>
   );
 }
 
@@ -156,26 +166,32 @@ function Dashboard({ mode, onReset }: { mode: CardMode; onReset: () => void }) {
     [swap],
   );
   const drag: CardDrag = { canDrag, onDragOver };
+  const proxy = useProxyFilter(ids);
+  const shown = idsFor(order, proxy.groups, proxy.value);
 
   return (
     <div className="space-y-3 sm:space-y-4">
       <TotalDrops />
-      {ids.length > 1 && (
+      {ids.length > 0 && (
         <div className="card flex flex-wrap items-end gap-x-6 gap-y-2 px-4 py-3">
           <p className="pb-2 text-sm font-semibold">Aplicar em todas as contas</p>
-          <div className="w-full sm:w-[30rem]">
-            <AllAccountSelectors accIds={ids} />
-          </div>
+          {ids.length > 1 && (
+            <div className="w-full sm:w-[30rem]">
+              <AllAccountSelectors accIds={ids} />
+            </div>
+          )}
+          <CompactAllButton />
         </div>
       )}
+      <ProxyFilter groups={proxy.groups} value={proxy.value} onChange={proxy.select} total={ids.length} />
       {ids.length === 0 ? (
         <p className="card p-10 text-center text-mute">Aguardando as contas… Para adicionar uma, abra Configurações.</p>
       ) : (
         <div className="grid items-start justify-center gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),320px))]">
-          {order.map((id, i) => (
+          {shown.map((id, i) => (
             <Fragment key={id}>
               {/* Linha inteira vazia: o próximo card desce para a linha de baixo. */}
-              {i > 0 && breaks.includes(id) && <div aria-hidden className="-mt-3 h-0 [grid-column:1/-1]" />}
+              {proxy.value === ALL && i > 0 && breaks.includes(id) && <div aria-hidden className="-mt-3 h-0 [grid-column:1/-1]" />}
               <AccountCard id={id} mode={mode} index={i} drag={drag} />
             </Fragment>
           ))}
@@ -193,23 +209,15 @@ function Dashboard({ mode, onReset }: { mode: CardMode; onReset: () => void }) {
   );
 }
 
-/** Ultra Economia desmonta o painel inteiro (nada redesenha nem consulta); o piloto automático e o bot seguem. */
-export default function App() {
-  const [eco, setEco] = useState(false);
-  const [mode, setMode] = useState<CardMode>("resumo");
-  useEffect(() => {
-    setForceHidden(eco);        // o servidor passa a mandar menos; ao voltar, manda o estado novo na hora
-    return () => setForceHidden(false);
-  }, [eco]);
-  return (
-    <MotionConfig reducedMotion="user">
-      <HuntAutopilot />
-      {eco ? <EcoScreen onBack={() => setEco(false)} /> : <Panel mode={mode} setMode={setMode} onEco={() => setEco(true)} />}
-    </MotionConfig>
-  );
-}
+/** Ultra Economia: o painel inteiro é descartado, e é isso que solta a memória (no app instalado, a janela toda). */
+const startEco = () => {
+  const app = desktopBridge()?.eco;
+  if (app) void app.set(true, location.hash);
+  else location.replace(`/eco.html${location.hash}`);
+};
 
-function Panel({ mode, setMode, onEco }: { mode: CardMode; setMode: (m: CardMode) => void; onEco: () => void }) {
+export default function App() {
+  const [mode, setMode] = useState<CardMode>("resumo");
   const [tab, setTab] = useState<Tab>(readTab);
   const [resetOpen, setResetOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
@@ -266,7 +274,8 @@ function Panel({ mode, setMode, onEco }: { mode: CardMode; setMode: (m: CardMode
   };
 
   return (
-    <>
+    <MotionConfig reducedMotion="user">
+      <HuntAutopilot />
       <div className="app-h flex flex-col overflow-hidden">
         {/* Topo fixo: menu, totais de todas as contas e os controles da aba. */}
         <header className="z-30 shrink-0 px-2 pt-[max(0.5rem,env(safe-area-inset-top))] sm:px-6">
@@ -283,7 +292,7 @@ function Panel({ mode, setMode, onEco }: { mode: CardMode; setMode: (m: CardMode
               </div>
             </div>
             <GlobalBar />
-            {tab === "dashboard" && <DashboardControls mode={mode} onMode={setMode} onAdd={() => setAddOpen(true)} onEco={onEco} />}
+            {tab === "dashboard" && <DashboardControls mode={mode} onMode={setMode} onAdd={() => setAddOpen(true)} onEco={startEco} />}
             {tab === "automacao" && <AutomationTabs page={autoPage} go={goAutoPage} />}
           </div>
         </header>
@@ -337,6 +346,6 @@ function Panel({ mode, setMode, onEco }: { mode: CardMode; setMode: (m: CardMode
           </span>
         </nav>
       </div>
-    </>
+    </MotionConfig>
   );
 }

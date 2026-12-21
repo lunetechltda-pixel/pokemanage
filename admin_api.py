@@ -280,6 +280,28 @@ def register_admin_routes(app: FastAPI, manager: "AccountManager", store: Store,
         pending_logins[login_id] = (found, now + LOGIN_TTL_S)
         return login_id
 
+    @app.get("/api/login-window/state")
+    async def login_window_state(request: Request, tok: str | None = Query(None, alias="token")):
+        """Há janela de login aberta, e de quem é a sessão já lida (só o nick, nunca o token)."""
+        if (r := guard(request, tok)):
+            return r
+        control = login_window.CONTROL
+        return {"open": control.open, "nick": control.found["nick"] if control.found else None}
+
+    @app.post("/api/login-window/finish")
+    async def login_window_finish(request: Request, tok: str | None = Query(None, alias="token")):
+        """"Concluir / Salvar sessão": fecha a janela e entrega a sessão lida por último."""
+        if (r := guard(request, tok)):
+            return r
+        control = login_window.CONTROL
+        if not control.open:
+            return JSONResponse({"error": "Não há janela de login aberta."}, status_code=409)
+        if not control.found:
+            return JSONResponse({"error": "Ainda não vi o login: entre na conta na janela antes de concluir."},
+                                status_code=409)
+        control.finish = True
+        return {"ok": True}
+
     @app.post("/api/login-window")
     async def login_window_open(request: Request, body: LoginWindowIn | None = None,
                                 tok: str | None = Query(None, alias="token")):
@@ -336,6 +358,23 @@ def register_admin_routes(app: FastAPI, manager: "AccountManager", store: Store,
         except ValueError as e:
             return JSONResponse({"error": str(e)}, status_code=400)
         generated_device = not creds["device_id"]
+        if body.login_id:
+            # Conta que já existe: o login na janela renova a sessão dela (o proxy continua o mesmo).
+            old = next((r for r in store.list_accounts() if r["nick"].lower() == creds["nick"].lower()), None)
+            if old is not None:
+                changes = {"token": creds["token"]}
+                if creds["device_id"]:
+                    changes["device_id"] = creds["device_id"]
+                try:
+                    await manager.update(old["id"], changes)
+                except LimitReached as e:
+                    return JSONResponse({"error": str(e)}, status_code=409)
+                except ValueError as e:
+                    return JSONResponse({"error": str(e)}, status_code=400)
+                pending_logins.pop(body.login_id, None)
+                return {"ok": True, "updated": True, "account": _public(store.get_account(old["id"])), "test": None,
+                        "generatedDevice": False,
+                        "warnings": ["A conta já estava cadastrada: a sessão foi atualizada e o proxy dela continua o mesmo."]}
         if generated_device:
             creds["device_id"] = new_device_id()
         for r in store.list_accounts():

@@ -4,10 +4,13 @@ import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 
 export default defineConfig({
+  // Duas páginas: o painel e a tela da Ultra Economia (mínima, para soltar a memória do painel).
+  build: { rollupOptions: { input: { main: path.resolve(__dirname, "index.html"), eco: path.resolve(__dirname, "eco.html") } } },
   plugins: [
     react(),
     VitePWA({
       registerType: "autoUpdate",
+      injectRegister: false, // quem registra é o main.tsx, e só no navegador
       includeAssets: ["favicon.ico", "icon.svg", "apple-touch-icon.png"],
       manifest: {
         name: "Pokeidle Manager",
@@ -24,7 +27,7 @@ export default defineConfig({
       },
       workbox: {
         // O WebSocket nunca passa pelo cache; só o shell estático.
-        navigateFallbackDenylist: [/^\/ws\//, /^\/api\//],
+        navigateFallbackDenylist: [/^\/ws\//, /^\/api\//, /^\/eco\.html/],
       },
     }),
   ],

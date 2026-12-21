@@ -13,6 +13,10 @@ contextBridge.exposeInMainWorld("pokeidleDesktop", {
       return () => ipcRenderer.removeListener("update:changed", handler);
     },
   },
+  // Ultra Economia: o app troca a janela inteira (é o que solta a memória do painel).
+  eco: {
+    set: (on, hash) => ipcRenderer.invoke("eco:set", !!on, String(hash || "")),
+  },
   // Escala da interface: o mesmo zoom do navegador (Ctrl e +/-), de 50% a 100%.
   zoom: {
     set: (factor) => {

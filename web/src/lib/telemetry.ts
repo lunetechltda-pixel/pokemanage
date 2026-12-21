@@ -165,17 +165,10 @@ function connect() {
 
 // Aba oculta (tela apagada, outro app): o servidor passa a mandar com menos frequência. Ao voltar, manda na hora.
 let current: WebSocket | null = null;
-let forceHidden = false;
-/** Ultra Economia: age como se a aba estivesse oculta (o servidor manda menos). Desligar manda o estado na hora. */
-export function setForceHidden(on: boolean) {
-  if (forceHidden === on) return;
-  forceHidden = on;
-  sendVisibility();
-}
 function sendVisibility(ws: WebSocket | null = current) {
   if (ws?.readyState !== WebSocket.OPEN) return;
   try {
-    ws.send(JSON.stringify({ type: "visibility", hidden: document.hidden || forceHidden }));
+    ws.send(JSON.stringify({ type: "visibility", hidden: document.hidden }));
   } catch {
     /* socket fechando: o reconectar cuida */
   }

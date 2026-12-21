@@ -174,21 +174,65 @@ def _fake_browser(monkeypatch, pages, alive=lambda: None):
     return seen
 
 
-def test_login_in_the_browser_reads_the_session_only_from_the_game_tab(monkeypatch):
-    pages = [{"type": "page", "url": "https://api.ipify.org/", "webSocketDebuggerUrl": "ws://ip"},
-             {"type": "page", "url": "https://pokeidle.io/app", "webSocketDebuggerUrl": "ws://jogo"}]
-    seen = _fake_browser(monkeypatch, pages)
-    asked = []
+GAME_PAGE = [{"type": "page", "url": "https://pokeidle.io/app", "webSocketDebuggerUrl": "ws://jogo"}]
+ASH = {"nick": "Ash", "token": "tok-1", "dispositivo": "dev"}
+
+
+def _storage(token):
+    """O que READ_JS devolve: com `token` None a pessoa está deslogada."""
+    sess = None if token is None else json.dumps({"nick": "Ash", "token": token})
+    return json.dumps({"s": sess, "d": "dev"})
+
+
+def _scripted_login(monkeypatch, tokens, *, pages=GAME_PAGE, close_after=True, finish_at=None):
+    """Navegador falso: cada leitura devolve o próximo item de `tokens` (o último se repete). Com `close_after`, a
+    pessoa fecha a janela quando a lista acaba; `finish_at` = leitura em que ela clica em "Concluir"."""
+    reads = []
+    seen = _fake_browser(monkeypatch, pages, alive=lambda: 0 if close_after and len(reads) >= len(tokens) else None)
 
     async def evaluate(ws_url, expression):
-        asked.append(ws_url)
-        return json.dumps({"s": json.dumps({"nick": "Ash", "token": "tok-1"}), "d": "dev"})
+        reads.append(ws_url)
+        if finish_at == len(reads):
+            login_window.CONTROL.finish = True
+        return _storage(tokens[min(len(reads), len(tokens)) - 1])
 
     monkeypatch.setattr(browser_session, "evaluate", evaluate)
+    return seen, reads
+
+
+def test_login_in_the_browser_reads_the_session_only_from_the_game_tab(monkeypatch):
+    pages = [{"type": "page", "url": "https://api.ipify.org/", "webSocketDebuggerUrl": "ws://ip"}, *GAME_PAGE]
+    seen, reads = _scripted_login(monkeypatch, ["tok-1"], pages=pages)
     found = asyncio.run(login_window.run(browser=BRAVE, proxy_port=5555, timeout=5))
-    assert found == {"nick": "Ash", "token": "tok-1", "dispositivo": "dev"} and asked == ["ws://jogo"]
+    assert found == ASH and set(reads) == {"ws://jogo"}
     assert "--proxy-server=http://127.0.0.1:5555" in seen["args"] and "https://pokeidle.io/app" in seen["args"]
     assert seen["shut"] and not any("u:p@" in a for a in seen["args"])
+
+
+def test_the_browser_stays_open_after_the_login_and_the_latest_session_wins(monkeypatch):
+    # a pessoa ainda aceita os termos e mexe no jogo; o token troca no caminho
+    seen, reads = _scripted_login(monkeypatch, [None, "tok-0", "tok-0", "tok-0", "tok-1"])
+    found = asyncio.run(login_window.run(browser=BRAVE, timeout=5))
+    assert found == ASH and len(reads) == 5
+
+
+def test_finish_closes_the_browser_with_the_session(monkeypatch):
+    seen, reads = _scripted_login(monkeypatch, ["tok-1"], close_after=False, finish_at=3)
+    found = asyncio.run(login_window.run(browser=BRAVE, timeout=5))
+    assert found == ASH and seen["shut"] and len(reads) <= 4
+    assert login_window.CONTROL.open is False and login_window.CONTROL.found is None
+
+
+def test_logging_out_inside_the_window_forgets_the_session(monkeypatch):
+    _scripted_login(monkeypatch, ["tok-1"] + [None] * (login_window.LOGOUT_POLLS + 1))
+    with pytest.raises(login_window.LoginError) as e:
+        asyncio.run(login_window.run(browser=BRAVE, timeout=5))
+    assert e.value.reason == "closed"
+
+
+def test_a_timeout_with_the_window_open_still_delivers_the_session(monkeypatch):
+    _scripted_login(monkeypatch, ["tok-1"], close_after=False)
+    assert asyncio.run(login_window.run(browser=BRAVE, timeout=0.2)) == ASH
 
 
 def test_closing_the_browser_before_logging_in_is_reported(monkeypatch):
@@ -196,3 +240,23 @@ def test_closing_the_browser_before_logging_in_is_reported(monkeypatch):
     with pytest.raises(login_window.LoginError) as e:
         asyncio.run(login_window.run(browser=BRAVE, timeout=5))
     assert e.value.reason == "closed"
+
+
+def test_a_session_open_elsewhere_is_reported_as_a_conflict():
+    from websockets.asyncio.server import serve
+
+    from config import AccountConfig
+    from connection import probe_account
+
+    async def game(ws):
+        await ws.recv()
+        await ws.close(4001)
+
+    async def scenario():
+        async with serve(game, "127.0.0.1", 0) as server:
+            port = server.sockets[0].getsockname()[1]
+            acc = AccountConfig(index=0, nick="Ash", token="tok-12345678", device_id="dev-12345678", proxy=None)
+            return await probe_account(acc, f"ws://127.0.0.1:{port}/")
+
+    r = asyncio.run(scenario())
+    assert not r["ok"] and r["kind"] == "conflict" and "outro lugar" in r["detail"]

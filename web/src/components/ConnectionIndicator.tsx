@@ -11,7 +11,7 @@ export function ConnectionIndicator() {
   const now = Date.now();
 
   const age = link.lastMessageAt ? (now - link.lastMessageAt) / 1000 : null;
-  const counts = `${online}/${ids.length} on`;
+  const counts = `${online}/${ids.length} ON`;
   let dot = "bg-poke-green";
   let text = counts;
   let detail = `Ao vivo: ${online} de ${ids.length} contas online`;

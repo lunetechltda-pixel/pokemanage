@@ -191,6 +191,10 @@ async def probe_account(acc: AccountConfig, ws_url: str, timeout: float = 25.0) 
                 return {"ok": False, "kind": "timeout", "detail": f"welcome não recebido em {timeout:.0f}s"}
     except ConnectionClosed as e:
         code = e.rcvd.code if e.rcvd else None
+        if code == 4001:                                   # confirmado por teste real: login em outro lugar
+            return {"ok": False, "kind": "conflict",
+                    "detail": "Conflito de sessão: esta conta está aberta em outro lugar (navegador, celular ou outro "
+                              "bot). Feche lá e tente de novo."}
         return {"ok": False, "kind": "closed", "detail": f"Conexão fechada (code {code})"}
     except InvalidStatus as e:
         return {"ok": False, "kind": "http", "detail": f"HTTP {e.response.status_code} no upgrade"}

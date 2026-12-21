@@ -46,7 +46,8 @@ function ProxyBadge({ acc, stacked = false }: { acc: AccountSnapshot; stacked?: 
     >
       <Network className="size-3 shrink-0" aria-hidden />
       <span className="truncate">{name}</span>
-      {acc.proxyBackup && <span>(reserva)</span>}
+      {/* No cartão compacto o dourado já marca o reserva; a palavra esconderia o nome do proxy. */}
+      {acc.proxyBackup && <span className={stacked ? "sr-only" : ""}>(reserva)</span>}
     </span>
   );
 }
@@ -494,18 +495,23 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
       className={`card min-w-0 ${compact ? "p-2.5 sm:p-3" : "p-3.5"} ${drag?.canDrag ? "cursor-grab active:cursor-grabbing" : touchMode ? "select-none [-webkit-touch-callout:none]" : ""} ${lifted ? "ring-2 ring-poke-gold/70" : ""}`}
     >
       {compact ? (
+        <div className="space-y-1.5">
+        {/* O topo é o único lugar da atividade ativa (Prey, Torre, Top Catch ou um aviso). Altura fixa: com ou sem ela,
+            os cartões da linha ficam iguais e nome comprido não empurra os botões. */}
+        <div className="flex h-8 min-w-0 items-center">
+          {special ? (
+            <div className="min-w-0 flex-1"><HuntState acc={acc} huntName={huntName} inline /></div>
+          ) : (
+            <p className="flex min-w-0 items-center gap-1.5 px-1 text-xs text-mute" title="Hunt em execução">
+              <Crosshair className="size-3.5 shrink-0 text-poke-gold" aria-hidden />
+              <span className="sr-only">Hunt atual: </span>
+              <b className="truncate font-semibold text-fg">{auto ? auto.text : huntName}</b>
+            </p>
+          )}
+        </div>
         <div className="flex items-center gap-2">
-          <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="min-w-0 flex-1">
             <CompactBody acc={acc} />
-            {special ? (
-              <HuntState acc={acc} huntName={huntName} inline />
-            ) : (
-              <p className="flex items-center gap-1.5 truncate text-xs text-mute" title="Hunt em execução">
-                <Crosshair className="size-3.5 shrink-0 text-poke-gold" aria-hidden />
-                <span className="sr-only">Hunt atual: </span>
-                <b className="truncate font-semibold text-fg">{auto ? auto.text : huntName}</b>
-              </p>
-            )}
           </div>
           <div className="flex shrink-0 flex-col items-center gap-1">
             <StatusDot status={acc.status} />
@@ -516,6 +522,7 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
             <LineBreakButton id={id} nick={acc.nick} />
             <BrowserButton iconOnly accId={Number(String(acc.id).replace(/\D/g, ""))} nick={acc.nick} />
           </div>
+        </div>
         </div>
       ) : (
       <div className="flex flex-col gap-3">
@@ -542,14 +549,17 @@ function AccountCardImpl({ id, mode, index = 0, drag }: { id: string; mode: Card
           <LeadPicker acc={acc} dense ring={cardStyle === "padrao" && mode === "resumo" ? secondaryColor(color ?? "#76b5ae") : undefined} />
           <div className="min-w-0 flex-1 space-y-1.5">
             {/* Nos modelos com barras de XP os níveis já aparecem no bloco; no Padrão e na aba Sessão ficam aqui. */}
-            <div className={`min-w-0 items-center gap-x-2 truncate text-xs text-mute ${mode === "sessao" || cardStyle === "padrao" ? "flex" : "hidden"}`}>
-              <span className="tnum shrink-0" title={`Nível do treinador: ${fmtShort(acc.level)}`}>Nv. {fmtShort(acc.level)}</span>
-              <span className="flex min-w-0 items-center gap-1" title="Pokémon equipado">
-                <span aria-hidden className="text-line">|</span>
+            <div className={`min-w-0 flex-col gap-0.5 ${mode === "sessao" || cardStyle === "padrao" ? "flex" : "hidden"}`}>
+              <p className="flex items-center gap-1.5 text-sm font-extrabold leading-tight text-fg" title={`Nível da conta: ${fmtShort(acc.level)}`}>
+                <Crown className="size-3.5 shrink-0 text-poke-gold" aria-hidden />
+                <span className="sr-only">Conta: </span>
+                <span className="tnum">Nv. {fmtShort(acc.level)}</span>
+              </p>
+              <p className="flex min-w-0 items-center gap-1.5 text-[13px] font-bold leading-tight text-fg" title={pk ? `Pokémon equipado: ${pk.name}${pk.level != null ? `, Nv. ${fmtShort(pk.level)}` : ""}` : "Pokémon equipado"}>
                 <span className="truncate">{pk?.name ?? "—"}</span>
-                {pk?.level != null && <span className="tnum shrink-0">Nv. {fmtShort(pk.level)}</span>}
+                {pk?.level != null && <span className="tnum shrink-0 font-extrabold text-poke-gold">Nv. {fmtShort(pk.level)}</span>}
                 {pk?.shiny && <ShinyMark />}
-              </span>
+              </p>
             </div>
             <div className="flex h-6 items-center justify-between gap-2 overflow-hidden">
               <MapChip map={acc.map} />

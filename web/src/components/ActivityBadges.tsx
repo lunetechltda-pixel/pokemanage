@@ -9,10 +9,12 @@ export function ActivityBadges({ acc }: { acc: AccountSnapshot }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const t = acc.topCatch;
-  const tower = acc.tower && acc.tower.state !== "off" ? acc.tower : null;
+  // O que já está no aviso de cima (a atividade ativa) não se repete aqui.
+  const inSlot = { tower: !!acc.tower?.busy, topCatch: !!t?.active && !acc.tower?.busy && !acc.huntPauseUntil && !acc.prey };
+  const tower = acc.tower && acc.tower.state !== "off" && !inSlot.tower ? acc.tower : null;
   // Na run: capturas/meta dela. Fora dela: espécies da semana já capturadas.
   const count = !t ? "" : t.active && t.caps ? `${t.got}/${t.caps}` : t.week ? `${t.week.done}/${t.week.total}` : String(t.got);
-  const done = tower ? Math.min(tower.busy ? (tower.floor ?? tower.done ?? 0) : (tower.done ?? 0), tower.target) : 0;
+  const done = tower ? Math.min(tower.done ?? 0, tower.target) : 0;
 
   const cancel = async () => {
     setBusy(true);
@@ -29,7 +31,7 @@ export function ActivityBadges({ acc }: { acc: AccountSnapshot }) {
   return (
     <div className="flex h-[3.25rem] flex-col items-start gap-1" onPointerDown={(e) => e.stopPropagation()}>
       <div className="flex h-7 w-full items-center gap-2">
-        {t && (
+        {t && !inSlot.topCatch && (
           <span className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-[#e8883a] px-2.5 text-xs font-extrabold text-void" title={t.active ? "Top Catch em andamento (capturados/meta)" : "Espécies da semana já capturadas no Top Catch"}>
             <Fish className="size-4 shrink-0" aria-hidden />
             Top Catch <span className="tnum">{count}</span>

@@ -18,6 +18,8 @@ export interface DesktopBridge {
   };
   /** Zoom do navegador do app (a escala da interface). Apps antigos não têm. */
   zoom?: { set: (factor: number) => void };
+  /** Ultra Economia: o app troca a janela por uma nova, leve (ou de volta com o painel). */
+  eco?: { set: (on: boolean, hash: string) => Promise<boolean | null> };
 }
 
 export const desktopBridge = (): DesktopBridge | undefined => (window as unknown as { pokeidleDesktop?: DesktopBridge }).pokeidleDesktop;

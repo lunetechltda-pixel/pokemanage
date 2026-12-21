@@ -3,6 +3,7 @@
  * A aba escolhida se funde ao painel de baixo, e o painel desce em degradê da cor dela até o fundo,
  * para ficar claro em qual conta você está mexendo.
  */
+import { useEffect, useRef } from "react";
 import { useCardColor } from "@/lib/cardPrefs";
 import { useAccountIds, useAccountsSelect } from "@/lib/telemetry";
 
@@ -29,8 +30,13 @@ export function accountStyle(color: string | null | undefined, on: boolean): Rea
 
 function AccountTab({ id, nick, online, on, onPick }: { id: string; nick: string; online: boolean; on: boolean; onPick: (id: string) => void }) {
   const color = useCardColor(id);
+  const ref = useRef<HTMLButtonElement>(null);
+  // Com muitas contas a fileira rola: a escolhida nunca fica escondida.
+  useEffect(() => {
+    if (on) ref.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [on]);
   return (
-    <button type="button" role="tab" aria-selected={on} style={tintVars(color)} onClick={() => onPick(id)} className="acc-tab">
+    <button ref={ref} type="button" role="tab" aria-selected={on} style={tintVars(color)} onClick={() => onPick(id)} className="acc-tab" title={nick}>
       <span aria-hidden className="acc-dot" style={{ backgroundColor: online ? "#8fdc8f" : "#6b7478" }} />
       <span className="min-w-0 flex-1 truncate">{nick}</span>
       <span className="sr-only">{online ? " (online)" : " (offline)"}</span>

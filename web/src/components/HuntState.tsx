@@ -87,8 +87,8 @@ export function HuntState({ acc, huntName, inline = false, noPreyAction = false 
     tone = "warn";
     icon = <PauseCircle className="size-4 shrink-0" aria-hidden />;
     title = acc.huntPauseKind === "centro"
-      ? <>Pausa no Centro Pokémon: retoma em <Countdown until={acc.huntPauseUntil} /></>
-      : <>Pausa manual: retoma em <Countdown until={acc.huntPauseUntil} /></>;
+      ? <>{inline ? "Centro" : "Pausa no Centro Pokémon"}: retoma em <Countdown until={acc.huntPauseUntil} /></>
+      : <>{inline ? "Pausa" : "Pausa manual"}: retoma em <Countdown until={acc.huntPauseUntil} /></>;
     action = button("Retomar Agora", () => preyApi.resumeHunt(acc.id), "Não consegui retomar.");
   } else if (acc.prey) {
     tone = "prey";
@@ -132,9 +132,9 @@ export function HuntState({ acc, huntName, inline = false, noPreyAction = false 
   }
 
   // Uma linha só: o aviso (e o erro de um clique) cabe na mesma altura em todo cartão da linha.
-  // Na Prey a linha mostra só o nome; quem ela caça e o bônus ficam na dica.
+  // A linha mostra só o título, para a letra não encolher; o detalhe fica na dica. Exceção: o Foco em perigo.
   if (inline) {
-    const extra = error || (tone === "prey" || tone === "topcatch" || tone === "tower" ? null : detail);
+    const extra = error || (tone === "danger" ? detail : null);
     return (
       <div role="status" className={`flex h-8 min-w-0 items-center gap-2 overflow-hidden rounded-xl border px-2.5 text-xs ${TONE[tone]}`} onPointerDown={(e) => e.stopPropagation()}>
         {icon}

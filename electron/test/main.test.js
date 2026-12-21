@@ -20,7 +20,12 @@ class FakeWindow extends EventEmitter {
     log.windows.push(this);
   }
   async loadFile(file) { log.loads.push(file); this.emit("ready-to-show"); }
-  async loadURL(url) { log.loads.push(url); }
+  async loadURL(url) { if (log.failLoad) { log.failLoad = false; throw new Error("ERR_ABORTED"); } this.url = url; log.loads.push(url); this.emit("ready-to-show"); }
+  getNormalBounds() { return { x: 10, y: 20, width: 1100, height: 700 }; }
+  isMaximized() { return false; }
+  maximize() {}
+  isVisible() { return this.visible; }
+  destroy() { this.destroyed = true; this.visible = false; }
   show() { this.visible = true; }
   hide() { this.visible = false; }
   focus() {}
@@ -130,8 +135,39 @@ test("só a tela do painel pode pedir atualização", async () => {
   assert.strictEqual((await log.handlers["update:state"](from("http://127.0.0.1:8080/"))).current, "6.0.0");
 });
 
+test("a Ultra Economia troca a janela por uma nova com a tela leve, e depois volta", async () => {
+  const panel = { senderFrame: { url: "http://127.0.0.1:8080/" } };
+  const first = log.windows.at(-1);
+  first.show();
+  assert.strictEqual(await log.handlers["eco:set"]({ senderFrame: { url: "https://site-estranho.com/" } }, true, ""), null);
+  assert.strictEqual(log.windows.length, 1);
+
+  await log.handlers["eco:set"](panel, true, "#contas");
+  const light = log.windows.at(-1);
+  assert.notStrictEqual(light, first, "processo novo: a janela antiga não é reaproveitada");
+  assert.strictEqual(first.destroyed, true);
+  assert.strictEqual(light.url, "http://127.0.0.1:8080/eco.html#contas");
+  assert.strictEqual(light.visible, true);
+  assert.strictEqual(light.options.width, 1100);
+  assert.strictEqual(light.options.webPreferences.preload, first.options.webPreferences.preload);
+
+  await log.handlers["eco:set"]({ senderFrame: { url: light.url } }, false, "javascript:alert(1)");
+  assert.strictEqual(light.destroyed, true);
+  assert.strictEqual(log.windows.at(-1).url, "http://127.0.0.1:8080/", "só um #âncora passa");
+});
+
+test("se a janela nova não carregar, a troca acontece na janela atual", async () => {
+  const current = log.windows.at(-1);
+  log.failLoad = true;
+  assert.strictEqual(await log.handlers["eco:set"]({ senderFrame: { url: current.url } }, true, ""), true);
+  assert.strictEqual(log.windows.at(-1).destroyed, true, "a janela que falhou é jogada fora");
+  assert.ok(!current.destroyed);
+  assert.strictEqual(current.url, "http://127.0.0.1:8080/eco.html");
+  await log.handlers["eco:set"]({ senderFrame: { url: current.url } }, false, "");
+});
+
 test("fechar a janela só esconde; Sair encerra o bot", async () => {
-  const w = log.windows[0];
+  const w = log.windows.filter((x) => !x.destroyed).at(-1);
   let prevented = false;
   w.emit("close", { preventDefault: () => (prevented = true) });
   assert.strictEqual(prevented, true);
