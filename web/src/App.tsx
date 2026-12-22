@@ -172,7 +172,16 @@ function Dashboard({ mode, onReset }: { mode: CardMode; onReset: () => void }) {
 
   return (
     <div className="space-y-3 sm:space-y-4">
-      <TotalDrops />
+      <TotalDrops
+        action={
+          mode === "sessao" && ids.length > 0 ? (
+            <button type="button" className="btn rounded-full text-xs" onClick={onReset} title="Zerar o tempo, os drops, as capturas e os Shinies da sessão de todas as contas">
+              <RotateCcw className="size-3.5" aria-hidden />
+              <span>Zerar sessão</span>
+            </button>
+          ) : null
+        }
+      />
       {ids.length > 0 && (
         <div className="card flex flex-wrap items-end gap-x-6 gap-y-2 px-4 py-3">
           <p className="pb-2 text-sm font-semibold">Aplicar em todas as contas</p>
@@ -199,13 +208,13 @@ function Dashboard({ mode, onReset }: { mode: CardMode; onReset: () => void }) {
         </div>
       )}
       {ids.length > 0 && <LogsBox />}
-      {/* Longe dos controles principais: zerar a sessão é raro e apaga o que o painel contou. */}
-      <div className="flex justify-end pt-6">
+      {/* Na visão Sessão o botão fica na barra de drops; nas outras, longe dos controles principais. */}
+      {mode !== "sessao" && <div className="flex justify-end pt-6">
         <button type="button" aria-label="Zerar sessão" className="btn text-xs text-mute" onClick={onReset} title="Zerar o tempo, os itens e os Shinies da sessão de todas as contas">
           <RotateCcw className="size-3.5" aria-hidden />
           <span>Zerar sessão</span>
         </button>
-      </div>
+      </div>}
     </div>
   );
 }
@@ -311,7 +320,7 @@ export default function App() {
           onConfirm={() => void doReset()}
           message={
             <>
-              O <b className="text-fg">tempo da sessão</b> e os <b className="text-fg">itens coletados e os Shinies</b> de todas as contas voltam a zero. Nada muda nas contas nem no jogo.
+              O <b className="text-fg">tempo da sessão</b>, os <b className="text-fg">drops, as capturas e os Shinies</b> contados de todas as contas voltam a zero. Seu inventário, as hunts, a Prey, a Torre e o Top Catch continuam como estão.
               {resetErr && <div className="mt-2 text-poke-red">{resetErr}</div>}
             </>
           }

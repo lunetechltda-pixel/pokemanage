@@ -391,11 +391,11 @@ def test_choice_waiting_when_tower_was_off_is_not_sent_after_turning_on():
 
 
 def test_checked_options_decide_per_floor_type():
-    tr, conn, _ = make(tower=True, choices={"chefe": ["dano"], "comum": ["cura"]})
+    tr, conn, _ = make(tower=True, choices={"chefe": ["cura"], "comum": ["dano"]})
     clear(tr, 7)
     clear(tr, 10)
     asyncio.run(tr.answer_choices(delay=False))
-    assert sent_choices(conn) == ["cura", "dano"]
+    assert sent_choices(conn) == ["dano", "cura"]
 
 
 def test_nothing_checked_leaves_the_choice_to_the_game():
@@ -783,3 +783,70 @@ def test_only_a_confirmation_from_the_game_marks_the_day():
     assert tr.schedule()["state"] == "feita"
     run(tr)
     assert len(entered(conn)) == 1
+
+
+# ---------------------------------------------------------------- andar comum só tem ataque ou defesa
+def test_common_floor_never_falls_back_to_heal_when_defense_is_wanted():
+    tr, conn, _ = make(tower=True, strategy="defesa")
+    clear(tr, 7)                                             # o jogo não listou as opções
+    asyncio.run(tr.answer_choices(delay=False))
+    assert sent_choices(conn) == []
+    assert any("não ofereceu Defesa" in e["text"] and "O jogo mandou:" in e["text"] for e in tr.events)
+
+
+def test_common_floor_never_sends_boss_options_even_if_checked():
+    tr, conn, _ = make(tower=True, choices={"chefe": ["cura"], "comum": ["cura", "dano"]})
+    clear(tr, 7)
+    asyncio.run(tr.answer_choices(delay=False))
+    assert sent_choices(conn) == ["dano"]
+
+
+def test_defense_is_recognised_by_the_label_the_game_sends():
+    tr, conn, _ = make(tower=True, strategy="defesa")
+    clear(tr, 7, opcoes=[{"id": "a1", "nome": "+10% de dano"}, {"id": "b2", "nome": "-10% de dano recebido"}])
+    asyncio.run(tr.answer_choices(delay=False))
+    assert sent_choices(conn) == ["b2"]
+
+
+def test_attack_is_not_confused_with_damage_taken():
+    tr, conn, _ = make(tower=True, strategy="dano")
+    clear(tr, 7, opcoes=[{"id": "b2", "desc": "-10% de dano recebido"}, {"id": "a1", "desc": "+10% de dano"}])
+    asyncio.run(tr.answer_choices(delay=False))
+    assert sent_choices(conn) == ["a1"]
+
+
+def test_options_that_arrive_late_are_used():
+    tr, conn, _ = make(tower=True, strategy="defesa")
+    clear(tr, 7)
+    clear(tr, 7, opcoes=["dano", "defesa"])                  # o mesmo andar, agora com a lista
+    asyncio.run(tr.answer_choices(delay=False))
+    assert sent_choices(conn) == ["defesa"]
+
+
+def test_defense_id_is_learned_from_a_click_in_the_game_window():
+    tr, conn, _ = make(tower=True, strategy="defesa")
+    clear(tr, 3)
+    asyncio.run(tr.answer_choices(delay=False))
+    tr.learn_frame({"t": "torre.escolher", "opcao": "guarda"})     # a pessoa clicou em Defesa na janela
+    clear(tr, 4)
+    asyncio.run(tr.answer_choices(delay=False))
+    assert sent_choices(conn) == ["guarda"]
+
+
+def test_boss_floor_without_defense_still_heals():
+    tr, conn, _ = make(tower=True, floors={"10": "defesa"})
+    clear(tr, 10)
+    asyncio.run(tr.answer_choices(delay=False))
+    assert sent_choices(conn) == ["cura"]
+
+
+def test_turning_the_tower_off_while_deciding_sends_nothing(monkeypatch):
+    tr, conn, _ = make(tower=True)
+    clear(tr, 7)
+
+    async def turn_off(_seconds):
+        tr.configure(tower=False)
+
+    monkeypatch.setattr(asyncio, "sleep", turn_off)
+    asyncio.run(tr.answer_choices())
+    assert sent_choices(conn) == []

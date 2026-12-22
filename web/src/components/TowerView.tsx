@@ -169,7 +169,7 @@ export function TowerAccount({ acc, data, save, children }: { acc: string; data:
             </button>
           )}
         </div>
-        <p className="mb-3 text-xs text-mute">A escolha vale ao limpar o andar, quando o jogo abre a vantagem. Se o jogo não oferecer defesa, o bot usa “curar a equipe” e avisa no registro.</p>
+        <p className="mb-3 text-xs text-mute">A escolha vale ao limpar o andar, quando o jogo abre a vantagem. Nos andares comuns o jogo só oferece Ataque (+10% de dano) ou Defesa (−10% de dano recebido); curar, reviver e skill nova são dos andares de chefe (10, 20, 30…). Se o registro disser que não reconheci a Defesa, escolha-a uma vez pela janela do jogo e eu aprendo.</p>
         <div className="max-h-[65vh] space-y-3 overflow-y-auto pr-1">
           {floorGroups(data.target).map((g) => (
             <section key={g.boss} className="space-y-1.5" aria-label={`Andares ${g.boss - 9} a ${g.boss}`}>

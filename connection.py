@@ -13,6 +13,7 @@ import asyncio
 import enum
 import json
 import logging
+import random
 import ssl
 import time
 from dataclasses import replace
@@ -103,6 +104,9 @@ PROXY_BACKOFF_MAX_S = 300   # teto da espera quando nenhum proxy da conta respon
 
 class ProxyDown(OSError):
     """O túnel pelo proxy da conta não abriu (recusou, credenciais, tempo esgotado)."""
+
+
+RECONNECT_MAX_S = 60
 
 
 def friendly_reason(e: BaseException) -> str:
@@ -257,6 +261,7 @@ class AccountConnection:
         self.outland_tiers: list[dict] = normalize_tiers(None)   # welcome.outlandTiers (nível de cada tier de Outland)
         self.itens_nossos: dict[int, dict] = {}   # welcome.itensNossos: itens só do servidor (nome/ícone)
         self.session_started: float | None = None  # epoch do 1º ONLINE deste processo
+        self._failed_tries = 0                     # reconexões seguidas sem voltar a ficar online
         self.drop_gate = DropGate()                # só vale como drop o que o jogo avisou num abate (não compra/devolução)
         self.session_items = SessionItems(self.drop_gate)
         self.drops = SessionDrops(self.drop_gate)  # Boss Tokens e fragmentos da sessão (aba Sessão)
@@ -1360,8 +1365,15 @@ class AccountConnection:
         entre as tentativas seguintes."""
         up = self._online_since
         if up is not None and time.monotonic() - up >= config.MIN_UPTIME_FOR_FAST_RETRY_S:
+            self._failed_tries = 0
             return 0.0
-        return config.RECONNECT_DELAY
+        # Jogo fora por minutos: depois de 3 tentativas, dobra a espera (teto de 1 min) e sorteia um pouco,
+        # para as contas do mesmo IP não baterem todas juntas.
+        self._failed_tries += 1
+        if self._failed_tries <= 3:
+            return config.RECONNECT_DELAY
+        delay = min(config.RECONNECT_DELAY * 2 ** (self._failed_tries - 3), RECONNECT_MAX_S)
+        return delay + random.uniform(0, delay * 0.2)
 
 
 def _parse(raw) -> dict:

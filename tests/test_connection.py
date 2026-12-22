@@ -301,3 +301,29 @@ def test_frames_read_through_the_browser_feed_the_same_handlers(conn):
     assert conn.acc.token == new                                       # o token renovado no navegador não se perde
     conn.tap_frame("isto não é json")                                  # lixo é ignorado
     conn.tap_frame(json.dumps({"t": "erro", "chave": "auth.contaBanida"}))   # nem derruba nada: só a sessão própria bloqueia
+
+
+def test_reconnect_backs_off_while_the_game_stays_down(conn, monkeypatch):
+    """Jogo fora do ar por minutos: as contas param de bater a cada 10 s, com teto de 1 min, e voltam ao normal."""
+    import time as _t
+    monkeypatch.setattr(connection.random, "uniform", lambda a, b: 0.0)
+    conn._online_since = None
+    waits = [conn._reconnect_delay() for _ in range(8)]
+    assert waits == [10, 10, 10, 20, 40, 60, 60, 60]
+    conn._online_since = _t.monotonic() - 60       # voltou a ficar online e caiu de novo
+    assert conn._reconnect_delay() == 0
+    conn._online_since = None
+    assert conn._reconnect_delay() == 10
+
+
+def test_state_files_reach_the_disk_before_replacing_the_old_one(tmp_path, monkeypatch):
+    """Sem isso, uma queda de energia deixa o arquivo vazio e o app "começa do zero"."""
+    import os
+    import notify
+    import session_stats
+    calls = []
+    real = os.fsync
+    monkeypatch.setattr(os, "fsync", lambda fd: (calls.append(fd), real(fd)))
+    session_stats.SessionStore(str(tmp_path / "s.json")).save("acc1", 1.0, {})
+    notify.DailyStats(str(tmp_path / "d.json")).save()
+    assert len(calls) == 2

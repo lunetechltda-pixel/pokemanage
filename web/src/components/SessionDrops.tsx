@@ -1,5 +1,5 @@
 import { Gem } from "lucide-react";
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { ItemSprite } from "@/components/Sprites";
 import { AnimatedNumber } from "@/components/ui";
 import { useAccountsMap } from "@/lib/telemetry";
@@ -46,8 +46,8 @@ export function DropGrid({ drops }: { drops: SessionDrop[] }) {
   );
 }
 
-/** A soma de todas as contas, no resumo geral do Dashboard. */
-export function TotalDrops() {
+/** A soma de todas as contas, no resumo geral do Dashboard. `action` fica na ponta direita da barra (ex.: Zerar sessão). */
+export function TotalDrops({ action }: { action?: ReactNode }) {
   const accounts = useAccountsMap();
   const total = useMemo(() => {
     const byKey = new Map<string, SessionDrop>();
@@ -59,7 +59,7 @@ export function TotalDrops() {
     return [...byKey.values()];
   }, [accounts]);
 
-  if (total.length === 0) return null;
+  if (total.length === 0 && !action) return null;
   return (
     <section aria-label="Drops da sessão, todas as contas" className="tile flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 sm:px-4">
       <h2 className="text-sm text-mute">Drops da sessão</h2>
@@ -68,6 +68,7 @@ export function TotalDrops() {
           <DropTile key={d.key} drop={d} className="w-[5.75rem]" />
         ))}
       </ul>
+      {action && <div className="ml-auto">{action}</div>}
     </section>
   );
 }

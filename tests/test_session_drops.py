@@ -120,3 +120,16 @@ def test_snapshot_lists_drops_with_icons_and_reset_clears_them(env):  # noqa: F8
     assert rows["i70014"]["icon"] == "https://pokeidle.io/img/itens/mega.png"
     conn.reset_session()
     assert all(r["qty"] == 0 for r in account_snapshot(conn)["session"]["drops"])
+
+
+def test_reset_is_saved_so_old_numbers_do_not_come_back(env):  # noqa: F811
+    _, mgr, ids, _ = env
+    conn = mgr.get(ids[0])
+    conn.session_started = 1000.0
+    conn.shinies.seen, conn.shinies.captured = 3, 1
+    conn._save_session()
+    conn.reset_session()
+    saved = conn.session_store.get(conn._session_key)
+    assert saved["started_at"] > 1000.0
+    assert saved["shinies"] == {"seen": 0, "captured": 0}
+    assert all(v == 0 for v in saved["gained"].values())

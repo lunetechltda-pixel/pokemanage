@@ -173,6 +173,8 @@ class DailyStats:
             fd, tmp = tempfile.mkstemp(dir=os.path.dirname(self.path), suffix=".tmp")
             with os.fdopen(fd, "w", encoding="utf8") as fh:
                 json.dump({"period": self.period, "accounts": self.accounts}, fh)
+                fh.flush()
+                os.fsync(fh.fileno())     # sem isto, uma queda de energia deixa o arquivo vazio
             os.replace(tmp, self.path)
         except OSError as e:
             log.warning("não consegui gravar %s: %s", self.path, e)

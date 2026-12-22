@@ -61,7 +61,9 @@ FLOOR_KINDS = ("chefe", "comum")
 STRATEGIES = ("dano", "defesa")      # o lado escolhido na aba Torre, por conta e por andar
 # Qual opção do jogo (pelo id) atende cada lado. Nada é inventado: só sai o que o jogo ofereceu ou o app já conhece.
 STRATEGY_OPTION = {"dano": re.compile(r"dano|damage|ataque|atk|for[cç]a", re.I),
-                   "defesa": re.compile(r"def|tank|escudo|shield|armad|resist", re.I)}
+                   "defesa": re.compile(r"def|tank|escudo|shield|armad|resist|recebid|-\s*\d+\s*%", re.I)}
+TEXT_KEYS = ("nome", "label", "titulo", "texto", "desc", "descricao")
+LATE_OPTIONS_S = 1.5        # andar comum sem as opções ainda: uma espera curta antes de desistir
 MAX_FLOOR = 100
 OPTION_ID = re.compile(r"^[\w\-]{1,40}$")
 OPTION_KEYS = ("opcoes", "opções", "options", "escolhas")
@@ -131,6 +133,7 @@ class TowerRaid:
         self._lead_try = float("-inf")
         self._blind_warned = False
         self._buffed: set[int] = set()                       # Pokémon que já levaram o AoE 3×3 nesta subida
+        self._cleared = 0                                     # último andar limpo
         self._refused: set[tuple[str, int | None]] = set()   # (opção, Pokémon) que o jogo recusou nesta subida
         self._sent: dict | None = None                       # a última escolha do chefe, até a batalha andar
         self._last_battle = float("-inf")
@@ -237,6 +240,9 @@ class TowerRaid:
         keys = [k for k, v in msg.items() if k not in ("t", "opcao") and isinstance(k, str) and OPTION_ID.match(k)
                 and isinstance(v, int) and not isinstance(v, bool) and v in ids]
         self._remember([opt])
+        # num andar comum só há ataque e defesa: o clique que não foi ataque ensina qual é o id da defesa
+        if self._cleared % 10 and not keys and tower_boss.kind_of(opt) is None and self.side_of(opt) != "dano":
+            self.store.set_setting(self._defense_key, opt)
         if len(keys) == 1 and self.frames().get(opt) != keys[0]:
             self.store.set_setting(self._frames_key, json.dumps({**self.frames(), opt: keys[0]}))
 
@@ -282,6 +288,33 @@ class TowerRaid:
                     ids.append(it)
             return list(dict.fromkeys(ids))
         return []
+
+    @staticmethod
+    def option_texts(escolha: dict) -> dict[str, str]:
+        """{id: id + o texto que o jogo mostra}, para reconhecer "+10% de dano" e "-10% de dano recebido"."""
+        out: dict[str, str] = {}
+        for key in OPTION_KEYS:
+            for it in escolha.get(key) if isinstance(escolha.get(key), list) else []:
+                if not isinstance(it, dict):
+                    continue
+                opt = it.get("id") or it.get("opcao") or it.get("nome")
+                if isinstance(opt, str):
+                    out[opt] = " ".join([opt] + [str(it[k]) for k in TEXT_KEYS if isinstance(it.get(k), str)])
+        return out
+
+    @staticmethod
+    def side_of(option: str, text: str = "") -> str | None:
+        """"dano", "defesa" ou None. Defesa vem antes: "dano recebido" também fala em dano."""
+        if tower_boss.kind_of(option):
+            return None
+        for side in ("defesa", "dano"):
+            if STRATEGY_OPTION[side].search(text or option):
+                return side
+        return None
+
+    @property
+    def _defense_key(self) -> str:
+        return f"towerdef:{self.conn.acc.index}"
 
     def _remember(self, ids: list[str]) -> None:
         seen = self.seen_options()
@@ -432,6 +465,7 @@ class TowerRaid:
                         self._sent = None                          # o andar seguinte começou: a escolha anterior foi aceita
                 if ev.get("k") == "torreLimpo":
                     self._note_floor(ev.get("andar"))
+                    self._cleared = int(ev.get("andar") or 0)
                 if ev.get("k") == "torreEntrou":
                     if not self.conn.tower_busy:
                         self._entered_at = self.clock()
@@ -441,7 +475,14 @@ class TowerRaid:
                     offered = self.offered(ev["escolha"])
                     self._remember(offered)                      # só aprende; nunca envia nada por isso
                     if self.config()["tower"]:                   # Torre desligada: a escolha é da pessoa, não do bot
-                        self._pending.append({"andar": int(ev.get("andar") or 0), "offered": offered, "sent": self.clock()})
+                        andar = int(ev.get("andar") or 0)
+                        choice = {"andar": andar, "offered": offered, "sent": self.clock(), "texts": self.option_texts(ev["escolha"]),
+                                  "raw": {k: v for k, v in ev["escolha"].items() if k != "ate"}}
+                        same = next((p for p in self._pending if p["andar"] == andar), None)
+                        if same is None:
+                            self._pending.append(choice)
+                        elif offered:
+                            same.update(choice)                   # as opções chegaram depois
 
     # ------------------------------------------------------------ andar: inimigos e tipos
     @staticmethod
@@ -526,6 +567,8 @@ class TowerRaid:
         kind = "chefe" if andar % 10 == 0 else "comum"
         sendable = {o["id"] for o in self.options()}      # nunca manda uma opção que nem o jogo nem o app conhecem
         for opt in self.config()["choices"][kind]:
+            if kind == "comum" and tower_boss.kind_of(opt):
+                continue                                  # curar, reviver e AoE só existem no andar de chefe
             if opt in sendable and (not offered or opt in offered) and self.target_ready(opt)[0]:
                 return opt
         return None
@@ -544,12 +587,16 @@ class TowerRaid:
             return False, f"o Pokémon alvo de {opt} não está mais na conta"
         return True, ""
 
-    def pick_side(self, andar: int, side: str, offered: list[str]) -> str | None:
+    def pick_side(self, andar: int, side: str, offered: list[str], texts: dict[str, str] | None = None) -> str | None:
         """A opção do lado escolhido (Dano ou Defesa) entre as que o jogo listou (ou as que o app já conhece)."""
         sendable = [o["id"] for o in self.options()]
         pool = [o for o in (offered or sendable) if o in sendable and self.target_ready(o)[0]]
-        found = next((o for o in pool if STRATEGY_OPTION[side].search(o)), None)
-        if found is None and side == "defesa" and "cura" in pool:
+        texts = texts or {}
+        found = next((o for o in pool if self.side_of(o, texts.get(o, "")) == side), None)
+        if found is None and side == "defesa":
+            learned = self.store.get_setting(self._defense_key)
+            found = learned if learned in pool else None
+        if found is None and side == "defesa" and andar % 10 == 0 and "cura" in pool:
             self._log(f"Andar {andar} limpo: o jogo não ofereceu defesa; usei curar a equipe.")
             return "cura"
         return found
@@ -559,6 +606,12 @@ class TowerRaid:
             self._pending.clear()                 # Torre desligada: nada pendente vale, nem se ligarem depois
             return
         while self._pending:
+            if delay:
+                await asyncio.sleep(self.rng.uniform(1.0, 3.0))   # antes de decidir: dá tempo de as opções chegarem
+                if not self.config()["tower"]:                    # desligaram durante a espera
+                    self._pending.clear()
+                if not self._pending:
+                    return
             p = self._pending.pop(0)
             if p["andar"] % 10 == 0 and (block := self.block_for(p["andar"]))["on"]:
                 await self._answer_boss(p, block, delay)
@@ -567,10 +620,16 @@ class TowerRaid:
             # o lado da estratégia vale nos andares comuns; no de chefe, sem bloco ligado, só a escolha do próprio andar
             side = cfg["floors"].get(str(p["andar"])) or (cfg["strategy"] if p["andar"] % 10 else None)
             if side:
-                opt = self.pick_side(p["andar"], side, p.get("offered") or [])
+                opt = self.pick_side(p["andar"], side, p.get("offered") or [], p.get("texts"))
                 if opt is None:
+                    if delay and p["andar"] % 10 and not p.get("offered") and not p.get("retried"):
+                        p["retried"] = True
+                        await asyncio.sleep(LATE_OPTIONS_S)
+                        self._pending.insert(0, p)
+                        continue
                     seen = ", ".join(p.get("offered") or []) or "nenhuma listada"
-                    self._log(f"Andar {p['andar']} limpo: o jogo não ofereceu {side.title()} ({seen}); deixei o jogo escolher.")
+                    self._log(f"Andar {p['andar']} limpo: o jogo não ofereceu {side.title()} ({seen}); deixei o jogo escolher. "
+                              f"O jogo mandou: {self._raw_choice(p)}")
                     continue
             else:
                 opt = self.pick(p["andar"], p.get("offered") or [])
@@ -580,17 +639,20 @@ class TowerRaid:
                 if skipped:
                     self._log(f"Andar {p['andar']} limpo: {skipped[0]}; deixei o jogo escolher.")
                 elif p.get("offered") and self.config()["choices"][kind]:
-                    self._log(f"Andar {p['andar']} limpo: nenhuma das opções marcadas apareceu ({', '.join(p['offered'])}); deixei o jogo escolher.")
+                    self._log(f"Andar {p['andar']} limpo: nenhuma das opções marcadas apareceu ({', '.join(p['offered'])}); deixei o jogo escolher. "
+                              f"O jogo mandou: {self._raw_choice(p)}")
                 else:
                     self._log(f"Andar {p['andar']} limpo: nenhuma opção marcada para este andar; deixei o jogo escolher.")
                 continue
-            if delay:
-                await asyncio.sleep(self.rng.uniform(1.0, 3.0))
             frame = {"t": "torre.escolher", "opcao": opt}
             if opt in self.targets() and opt in self.frames():
                 frame[self.frames()[opt]] = self.targets()[opt]
             await self._send(frame)
             self._log(f"Andar {p['andar']} limpo: escolhi {opt}" + (f" (Pokémon {self.targets()[opt]})" if len(frame) > 2 else "") + ".")
+
+    @staticmethod
+    def _raw_choice(p: dict) -> str:
+        return json.dumps(p.get("raw") or {}, ensure_ascii=False, default=str)[:240]
 
     # ------------------------------------------------------------ chefe: prioridade por slot
     def _new_run(self) -> None:

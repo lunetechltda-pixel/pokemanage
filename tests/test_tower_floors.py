@@ -65,19 +65,18 @@ def test_each_floor_can_have_its_own_side():
     assert answer(tr, conn, 3, "dano", "tank") == ["dano"]
 
 
-def test_defense_uses_heal_only_when_the_game_has_no_defense_option_and_says_so():
+def test_defense_never_uses_heal_on_a_common_floor_and_says_what_the_game_sent():
     tr, conn, _ = make()
     tr.configure(tower=True, strategy="defesa")
-    assert answer(tr, conn, 1, "dano", "cura") == ["cura"]
-    assert any("não ofereceu defesa" in e["text"] for e in tr.events)
-    assert answer(tr, conn, 2, "dano") == []                    # nada que sirva: o jogo decide
-    assert answer(tr, conn, 3) == ["cura"]                      # sem lista no evento, só o que o app conhece
+    assert answer(tr, conn, 1, "dano", "cura") == []            # andar comum não tem cura
+    assert any("não ofereceu Defesa" in e["text"] and "O jogo mandou:" in e["text"] for e in tr.events)
+    assert answer(tr, conn, 3) == []
 
 
 def test_without_a_strategy_the_old_checkboxes_still_rule():
     tr, conn, _ = make()
-    tr.configure(tower=True, choices={"chefe": ["cura"], "comum": ["cura"]})
-    assert answer(tr, conn, 1, "dano", "cura") == ["cura"]
+    tr.configure(tower=True, choices={"chefe": ["cura"], "comum": ["dano"]})
+    assert answer(tr, conn, 1, "dano", "cura") == ["dano"]
 
 
 def test_the_block_of_the_floor_decides_the_boss_and_a_block_off_uses_the_side():
