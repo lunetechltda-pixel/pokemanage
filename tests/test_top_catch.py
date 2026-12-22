@@ -108,7 +108,7 @@ def test_the_day_plan_is_drawn_inside_the_ranges_once_and_kept():
     t.tick()
     plan = json.loads(t.store.d["topcatch_state:1"])["plan"]
     hour = time.localtime(plan["start"]).tm_hour
-    assert 10 <= hour <= 12 and 30 * 60 <= plan["dur"] <= 90 * 60 and plan["caps"] == 10
+    assert 10 <= hour <= 12 and plan["dur"] == 0 and plan["caps"] == 10
     t.tick()
     assert json.loads(t.store.d["topcatch_state:1"])["plan"] == plan
 
@@ -175,14 +175,37 @@ def test_the_run_ends_with_the_drawn_captures_and_does_not_repeat_the_same_day()
     assert json.loads(t.store.d["topcatch_state:1"])["plan"]["day"] == "2026-12-10"
 
 
-def test_the_run_ends_when_the_drawn_time_is_over():
-    t, conn, clock = make(durMin=30, durMax=30, capMin=50, capMax=50)
+def started(**kw):
+    t, conn, clock = make(**kw)
     t.tick()
     clock["t"] = json.loads(t.store.d["topcatch_state:1"])["plan"]["start"] + 1
     t.tick()
-    run_until(t, clock, clock["t"] + 31 * 60)
-    assert not t.active()
-    assert json.loads(t.store.d["topcatch_state:1"])["plan"]["status"] == "done"
+    return t, conn, clock
+
+
+def test_the_run_is_not_cut_by_time_only_by_captures_or_species():
+    t, conn, clock = started(durMin=30, durMax=30, capMin=50, capMax=50)
+    run_until(t, clock, clock["t"] + 3 * 3600, step=5.0)
+    assert t.active() and json.loads(t.store.d["topcatch_state:1"])["plan"]["status"] == "running"
+
+
+def test_a_hunt_the_game_does_not_accept_gives_way_to_the_next_species():
+    t, conn, clock = started()
+    conn.estado["huntSlug"] = "zubat-cave"            # o pedido saiu, mas a conta continua na hunt antiga
+    slug = run_until(t, clock, clock["t"] + 130)
+    assert slug == "pidgey-route"
+    assert any("não aceitou" in e["text"] for e in t.events)
+
+
+def test_the_badge_says_why_the_run_is_not_hunting():
+    t, conn, clock = make()
+    t.tick()
+    start = json.loads(t.store.d["topcatch_state:1"])["plan"]["start"]
+    assert t.badge()["wait"] == "às " + time.strftime("%H:%M", time.localtime(start))
+    conn.control.set_prey({"on": True})
+    clock["t"] = start + 1
+    t.tick()
+    assert t.badge()["wait"] == "a Prey tem prioridade"
 
 
 def test_species_without_an_unlocked_hunt_are_skipped():
@@ -236,7 +259,7 @@ def test_the_badge_shows_the_run_for_the_dashboard():
     clock["t"] = json.loads(t.store.d["topcatch_state:1"])["plan"]["start"] + 1
     t.tick()
     b = t.badge()
-    assert b["active"] and b["species"] == "Rattata" and b["caps"] >= 2 and b["leftMin"] >= 29
+    assert b["active"] and b["species"] == "Rattata" and b["caps"] >= 2 and b["leftMin"] is None and b["wait"] is None
 
 
 def test_week_progress_counts_listed_species_caught_this_week_even_outside_a_run():
@@ -371,3 +394,14 @@ def test_missing_mode_can_be_turned_on_without_a_list_and_waits_for_the_map_to_l
     assert t.tick() is None                                 # hunts ainda não carregadas: não encerra o dia
     conn.hunts = hunts
     assert t.tick() == "rattata-route"
+
+
+def test_the_shape_of_the_games_top_catch_reply_goes_to_the_log_once_without_values(caplog):
+    t, conn, clock = make()
+    frame = {"t": "topcatch", "semana": 3, "capturadas": [{"pokeId": 19, "nome": "Rattata"}]}
+    with caplog.at_level("INFO", logger="top_catch"):
+        t.handle_frame(frame)
+        t.handle_frame(frame)
+    lines = [r.getMessage() for r in caplog.records if "resposta do jogo" in r.getMessage()]
+    assert len(lines) == 1
+    assert "capturadas: lista[1] de {nome: str, pokeId: int}" in lines[0] and "Rattata" not in lines[0]

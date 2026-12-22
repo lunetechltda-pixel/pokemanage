@@ -3,6 +3,9 @@
 Raid: inscreve a conta quando as inscrições abrem (gasta 1 Bronze Boss Token), com as mesmas checagens do botão manual.
 Torre: uma vez por dia da Torre (que reseta às 18:00), a partir do horário escolhido (HH:MM, mais um atraso
 aleatório de 0 a `jitter` min). Se o app estava fechado na hora, entra assim que abrir, até 1 h antes do reset.
+A entrada é pelo Centro Pokémon: a conta vai até lá (`centro.ir`, depois que o combate solta), manda `torre.entrar`
+e o dia só conta como feito quando o JOGO confirma (andar da Torre, ou `torre` com `ativa`/`usadaHoje`). Recusa ou
+silêncio: a conta volta à hunt, o motivo fica no log e a entrada é tentada de novo em 5 min.
 Faltando Boss Token, `onShortage` decide:
   skip  não entra (padrão) e avisa no log
   max   entra no andar mais alto que o saldo paga
@@ -71,6 +74,9 @@ DAY_S = 86400
 LATE_CUTOFF_S = 23 * 3600   # atrasada, não entra na última hora antes do reset
 LATE_GRACE_S = 3600         # a não ser que o próprio horário escolhido caia nessa última hora
 SHORTAGE = ("skip", "max", "buy")
+CENTER_WAIT_S = 60          # quanto esperar o jogo pôr a conta no Centro
+CONFIRM_S = 45              # quanto esperar o jogo confirmar a entrada
+ENTRY_RETRY_S = 300         # depois de uma entrada que não deu certo
 BUY_RETRY_S = 300           # entre duas tentativas de compra
 ARRIVAL_WAIT_S = 900        # tempo que o token comprado pode levar para aparecer no inventário
 BOSS_FALLBACK_S = 9.0       # no chefe, sem a batalha andar depois da escolha, volta para "curar a equipe"
@@ -111,6 +117,9 @@ class TowerRaid:
         self._jitter_day = ""
         self._entered_day = ""
         self._entered_at = 0.0
+        self._entry: dict | None = None    # entrada em andamento: {"stage", "at", "target", "day", "asked"}
+        self._retry_at = float("-inf")
+        self._home: str | None = None      # a hunt de antes da Torre
         self._info_at = 0.0
         self._pending: list[dict] = []
         self._warned: tuple[str, str] = ("", "")
@@ -333,6 +342,7 @@ class TowerRaid:
 
     def _log(self, text: str) -> None:
         self.events.append({"ts": int(self.clock() * 1000), "text": text})
+        log.info("[%s] Torre: %s", self.conn.acc.name, text)
 
     def card(self) -> dict:
         i = self.info or {}
@@ -390,21 +400,32 @@ class TowerRaid:
         t = msg.get("t")
         if t == "torre" and isinstance(msg.get("info"), dict):
             self.info = msg["info"]
+            if self._entry is not None and (self.info.get("ativa") or (self._entry["stage"] == "sent" and self.info.get("usadaHoje"))):
+                self._confirm_entry()
+            if self._entry is not None:
+                return                                              # ainda entrando: nada terminou
             if self.conn.tower_busy and not self.info.get("ativa") and self.clock() - self._entered_at >= 30:
                 self.conn.tower_busy = False
                 self._floor = None
                 self._new_run()
                 self._log("A Torre terminou: a conta voltou ao normal.")
+                self._go_home()
             elif self.info.get("ativa") and not self.conn.tower_busy:
                 self.conn.tower_busy, self._entered_at = True, self.clock()    # entrou pela janela do jogo (ou antes de abrir o app)
                 self._new_run()
-        elif t == "erro" and str(msg.get("chave") or "").startswith("torre") and self._sent is not None:
-            self._boss_refused()
+        elif t == "erro" and str(msg.get("chave") or "").startswith("torre"):
+            if self._entry is not None:
+                if self._entry["stage"] == "sent":
+                    self._entry_failed(f"o jogo recusou a entrada ({str(msg.get('chave'))[:60]})")
+            elif self._sent is not None:
+                self._boss_refused()
         elif t == "batalha":
             self._last_battle = self.clock()
             for ev in msg.get("ev") or []:
                 if not isinstance(ev, dict):
                     continue
+                if ev.get("k") in ENEMY_FLOOR_KINDS and self._entry is not None:
+                    self._confirm_entry()
                 if ev.get("k") in ENEMY_FLOOR_KINDS:
                     self._read_floor(ev)
                     if ev.get("k") != "torreLimpo":
@@ -645,6 +666,7 @@ class TowerRaid:
         cfg = self.config()
         if not self.conn.can_send:
             return
+        await self.entry_step()
         now = self.clock()
         if self.conn.tower_busy and now - self._entered_at > BUSY_MAX_S:
             self.conn.tower_busy = False
@@ -680,6 +702,8 @@ class TowerRaid:
         i = self.info
         if not i or not i.get("ligada") or i.get("usadaHoje") or i.get("ativa") or self.conn.tower_busy:
             return
+        if self._entry is not None or now < self._retry_at:
+            return
         prey = getattr(self.conn, "prey", None)
         if control is not None and control.prey_on and prey is not None and prey.schedule()["noTower"]:
             self._log_once(time.strftime("%Y-%m-%d", time.localtime(tower_day_start(now))),
@@ -706,11 +730,71 @@ class TowerRaid:
                 return
             target = max(affordable)
             self._log(f"Faltam {missing} Boss Token para o andar {cfg['target']}: vou até o andar {target}.")
-        await self._send({"t": "torre.entrar", "alvo": target})
-        self._entered_day, self._entered_at = day, now
+        await self._start_entry(target, day, now)
+
+    # ------------------------------------------------------------ entrada
+    async def _start_entry(self, target: int, day: str, now: float) -> None:
+        """Vai ao Centro Pokémon (se preciso) e pede a entrada. A conta fica ocupada enquanto isso."""
+        in_center = bool(self.conn.estado.get("noCentro"))
+        if not in_center and self.conn.combat_lock_ms() > 0:
+            self._log_once(day, "Hora da Torre, mas a conta está em combate: espero para ir ao Centro Pokémon.")
+            return
+        session = getattr(self.conn.hunt, "session", None)
+        self._home = None if in_center else (session.slug if session else self.conn.estado.get("huntSlug"))
+        self.conn.queue_hunt(None)                       # uma troca na fila não pode puxar a conta do Centro
+        self.conn.tower_busy, self._entered_at = True, now
+        self._entry = {"stage": "going", "at": now, "target": target, "day": day, "asked": False}
+        if in_center:
+            await self._ask_entry(now)
+        else:
+            self._log("Indo ao Centro Pokémon para entrar na Torre.")
+            await self.conn.hunt.go_to_center()
+
+    async def _ask_entry(self, now: float) -> None:
+        e = self._entry
+        e.update(stage="sent", at=now)
         self._new_run()
+        await self._send({"t": "torre.entrar", "alvo": e["target"]})
+        self._log(f"Entrando na Torre até o andar {e['target']} (custo {tower_cost(e['target'])} token): aguardo o jogo confirmar.")
+
+    async def entry_step(self) -> None:
+        """Anda a entrada em andamento: chegou ao Centro, confirmou ou passou do tempo."""
+        e = self._entry
+        if e is None:
+            return
+        if not self.conn.can_send or not self.conn.tower_busy:          # caiu a conexão no meio
+            self._entry, self.conn.tower_busy = None, False
+            self._log("A conexão caiu no meio da entrada na Torre: tento de novo.")
+            return
+        now = self.clock()
+        if e["stage"] == "going":
+            if self.conn.estado.get("noCentro"):
+                await self._ask_entry(now)
+            elif now - e["at"] >= CENTER_WAIT_S:
+                self._entry_failed("não consegui chegar ao Centro Pokémon")
+        elif now - e["at"] >= CONFIRM_S:
+            self._entry_failed("o jogo não confirmou a entrada")
+        elif not e["asked"] and now - e["at"] >= 10:
+            e["asked"] = True
+            await self._send({"t": "torre.info"})
+
+    def _confirm_entry(self) -> None:
+        e, self._entry = self._entry, None
+        self._entered_day = e["day"]
         self.conn.tower_busy = True
-        self._log(f"Entrando na Torre até o andar {target} (custo {tower_cost(target)} token).")
+        self._new_run()
+        self._log(f"Entrada na Torre confirmada pelo jogo (até o andar {e['target']}).")
+
+    def _entry_failed(self, why: str) -> None:
+        self._entry, self.conn.tower_busy = None, False
+        self._retry_at = self.clock() + ENTRY_RETRY_S
+        self._log(f"Não entrei na Torre: {why}. Tento de novo em {ENTRY_RETRY_S // 60} min.")
+        self._go_home()
+
+    def _go_home(self) -> None:
+        home, self._home = self._home, None
+        if home:
+            self.conn.queue_hunt(home)
 
     def _log_once(self, day: str, text: str) -> None:
         if self._warned != (day, text):
@@ -742,6 +826,7 @@ class TowerRaid:
             try:
                 await self.answer_choices()
                 await self._boss_timeout()
+                await self.entry_step()
                 await self.adjust_lead()
                 if time.monotonic() - last >= CHECK_S:
                     last = time.monotonic()

@@ -22,8 +22,8 @@ const TONE = {
   warn: "border-poke-yellow/60 bg-poke-yellow/10 text-poke-yellow",
   danger: "border-poke-red/70 bg-poke-red/10 text-poke-red",
   prey: "border-[#e8883a] bg-[#e8883a] text-void",
-  tower: "border-teal-mid bg-teal-deep text-fg",
-  topcatch: "border-poke-gold/70 bg-poke-gold/15 text-poke-gold",
+  tower: "border-[#e8883a] bg-[#e8883a] text-void",
+  topcatch: "border-[#e8883a] bg-[#e8883a] text-void",
 };
 
 /** As estrelas da Prey como ícones repetidos (nunca "4⭐" nem número solto). */
@@ -75,7 +75,7 @@ export function HuntState({ acc, huntName, inline = false, noPreyAction = false 
   if (acc.tower?.busy) {
     // Dentro da Torre nada mais mexe na conta: sem Prey, sem trocar de hunt. Ícone grande para ninguém ignorar.
     tone = "tower";
-    icon = <Castle className="size-6 shrink-0 text-poke-gold" strokeWidth={2.2} aria-hidden />;
+    icon = <Castle className="size-6 shrink-0" strokeWidth={2.2} aria-hidden />;
     title = (
       <>
         <b className="font-extrabold">Pokémon na Torre</b>

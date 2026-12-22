@@ -1,15 +1,13 @@
 """Top Catch no automático, por conta, com cara de gente jogando.
 
 O placar semanal do Top Catch dá 1 ponto por espécie diferente capturada com bola, de domingo 00h a sábado 23h59
-(evolução, ovo e compra no Market não contam). Aqui a conta faz uma "run" por dia, sempre com valores sorteados:
+(evolução, ovo e compra no Market não contam). Aqui a conta faz uma "run" por dia.
 
-  * a hora de começar, dentro da janela escolhida (ex.: entre 10:00 e 12:00);
-  * a duração, entre dois valores (ex.: 30 min a 1h30);
-  * quantas capturas faz antes de parar, entre dois valores (ex.: 5 a 10).
-
-Quando rodar (`scheduleMode`): "window" é o esquema acima; "always" roda o dia inteiro, sem sorteio de hora nem limite de
-tempo. A run termina ao bater "caçar até N" capturas (`until`, 0 = sem limite), quando o tempo da janela acaba ou quando
-não sobra espécie para caçar; a conta volta para a hunt em que estava.
+Quando rodar (`scheduleMode`): "window" sorteia a hora de começar dentro da janela escolhida (ex.: entre 10:00 e 12:00);
+"always" começa já. Não há limite de tempo: a run termina ao bater "caçar até N" capturas (`until`, 0 = sem limite) ou
+quando não sobra espécie pendente (uma captura por espécie por semana); a conta volta para a hunt em que estava. Se o
+jogo não aceitar a hunt de um alvo em 2 min, a espécie vai para o fim da fila e o motivo fica no log.
+`durMin`/`durMax` ficam só por compatibilidade: `durMax` é a folga usada na conta do choque com a Torre.
 
 A lista de espécies da semana é a que a pessoa informa (o app não lê o placar do jogo). Com `missing` ligado, a lista é
 tudo o que a conta alcança no mapa, do nível mais baixo para o mais alto. O alvo é uma espécie da lista
@@ -61,6 +59,7 @@ RATES_FLUSH_S = 30
 MAX_DEATHS = 20
 LATE_S = 3600                   # com o app fechado na hora, ainda começa até 1 h depois da janela
 ASK_AGAIN_S = 15.0
+STUCK_S = 120.0                 # podendo caçar e ainda fora da hunt do alvo: o jogo não aceitou
 HHMM = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
 _BY_NAME = {n.casefold(): n for n in POKEMON_NAMES.values()}
 
@@ -163,7 +162,7 @@ def conflict(cfg: dict, tower: dict) -> str | None:
     t, c = tower_interval(tower), top_interval(cfg)
     if not overlaps(t, c):
         return None
-    return (f"Top Catch ({cfg['start']} às {cfg['end']}, até {cfg['durMax']} min) bate com a Torre "
+    return (f"Top Catch (começa entre {cfg['start']} e {cfg['end']} e segue caçando por um tempo) bate com a Torre "
             f"({hhmm(t[0])} a {hhmm(t[1])}). Mude um dos dois horários.")
 
 
@@ -177,6 +176,15 @@ def capturable(conns: list) -> list[dict]:
     if not seen:
         seen = {i: {"id": i, "name": n, "level": 0} for i, n in POKEMON_NAMES.items() if i < VARIANT_ID}
     return sorted(seen.values(), key=lambda s: (s["level"], s["id"]))
+
+
+def shape(value) -> str:
+    """Os nomes e os tipos dos campos, sem nenhum valor (para registrar um formato do jogo no log)."""
+    if isinstance(value, dict):
+        return "{" + ", ".join(f"{str(k)[:30]}: {shape(v)}" for k, v in sorted(value.items(), key=lambda p: str(p[0]))[:20]) + "}"
+    if isinstance(value, list):
+        return f"lista[{len(value)}]" + (f" de {shape(value[0])}" if value else "")
+    return type(value).__name__
 
 
 def week_key(now: float) -> str:
@@ -202,6 +210,9 @@ class TopCatch:
         self._asked = ("", float("-inf"))
         self._said_blocked = ""
         self._said_conflict = ""
+        self._stuck_s = 0.0
+        self._said_caught = ""
+        self._seen_reply: set[str] = set()
         self._said_nohunt: set[str] = set()
         self._rate_data: dict | None = None
         self._seen: tuple[str | None, float] = (None, 0.0)
@@ -272,22 +283,21 @@ class TopCatch:
             if self._running:
                 self._stop_running()
             if cfg["scheduleMode"] == "always":
-                at, dur = now, 0
+                at = now
             else:
                 lt = time.localtime(now)
                 lo, hi = minutes_of(cfg["start"]), minutes_of(cfg["end"])
                 if hi < lo:
                     hi += 1440
                 at = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, self.rng.randint(lo, hi), 0, 0, 0, -1))
-                dur = self.rng.randint(cfg["durMin"], cfg["durMax"]) * 60
-            plan = {"day": today, "start": at, "dur": dur, "caps": cfg["until"], "status": "waiting", "ran": 0.0,
+            plan = {"day": today, "start": at, "dur": 0, "caps": cfg["until"], "status": "waiting", "ran": 0.0,
                     "got": 0, "sig": times}
             if home:
                 plan["home"] = home
             state["plan"] = plan
             limit = f"{plan['caps']} capturas" if plan["caps"] else "sem limite de capturas"
-            if dur:
-                self._log(f"Hoje: começa às {time.strftime('%H:%M', time.localtime(at))}, dura até {dur // 60} min, {limit}.")
+            if cfg["scheduleMode"] == "window":
+                self._log(f"Hoje: começa às {time.strftime('%H:%M', time.localtime(at))}, {limit}.")
             else:
                 self._log(f"Hoje: sempre ligado, {limit}.")
         plan["caps"] = cfg["until"]                 # mudar o "caçar até" vale na hora
@@ -356,6 +366,11 @@ class TopCatch:
             self._log(f"Capturou {name or 'um Pokémon'} ({plan['got']}/{plan['caps']}).")
 
     def handle_frame(self, msg: dict) -> None:
+        kind = str(msg.get("t") or "")
+        if kind.lower().startswith("topcatch") and kind not in self._seen_reply:
+            # a janela pede o placar (`topcatch.pedir`), mas o formato da resposta ainda não é conhecido
+            self._seen_reply.add(kind)
+            log.info("[%s] Top Catch: resposta do jogo %s %s", self.conn.acc.name, kind[:30], shape(msg)[:600])
         if msg.get("t") != "batalha":
             return
         events = [e for e in msg.get("ev") or [] if isinstance(e, dict)]
@@ -551,7 +566,7 @@ class TopCatch:
             if now < plan["start"]:
                 return None
             lo, hi = minutes_of(cfg["start"]), minutes_of(cfg["end"])
-            if plan["dur"] and now > plan["start"] + (max(hi - lo, 0) * 60) + LATE_S:
+            if cfg["scheduleMode"] == "window" and now > plan["start"] + (max(hi - lo, 0) * 60) + LATE_S:
                 plan["status"] = "done"
                 self._save(state)
                 self._log("Perdi a hora de hoje (app fechado ou conta ocupada): fica para amanhã.")
@@ -566,7 +581,8 @@ class TopCatch:
             plan["status"], self._last, self._deaths = "running", now, 0
             plan.setdefault("home", self._current())
             limit = f"{plan['caps']} capturas" if plan["caps"] else "sem limite de capturas"
-            self._log(f"Run começou: {limit}" + (f" ou {plan['dur'] // 60} min, o que vier primeiro." if plan["dur"] else "."))
+            self._stuck_s = 0.0
+            self._log(f"Run começou: {limit}.")
         # --- run em andamento
         self._running = True
         if control is not None:
@@ -580,8 +596,6 @@ class TopCatch:
         plan["ran"] = float(plan.get("ran") or 0.0) + dt
         if plan["caps"] and plan["got"] >= plan["caps"]:
             return self._finish(state, f"bateu o limite de {plan['caps']} capturas")
-        if plan["dur"] and plan["ran"] >= plan["dur"]:
-            return self._finish(state, "acabou o tempo sorteado")
         if not self.conn.hunts or not self.conn.estado.get("level"):
             self._save(state)
             return None                                   # mapa e nível ainda não chegaram do jogo
@@ -590,11 +604,43 @@ class TopCatch:
         if not order:
             plan["empty"] = self._hunting_for(cfg)
             return self._finish(state, why)
+        done = sorted(set(self._species(cfg)) & set(state.get("caught") or []))
+        if done and self._said_caught != ",".join(done):
+            self._said_caught = ",".join(done)
+            self._log(f"Já capturadas nesta semana, puladas: {', '.join(done[:8])}{'…' if len(done) > 8 else ''}.")
         self._target = self._pick(cfg, state, order, slugs)
+        self._target = self._give_up_on_refused(cfg, state, order, slugs, dt)
         self._save(state)
         return self._go(slugs[self._target.casefold()], now)
 
     _target: str | None = None
+
+    def _give_up_on_refused(self, cfg: dict, state: dict, order: list[str], slugs: dict[str, str], dt: float) -> str:
+        """Pediu a hunt e a conta segue em outra: depois de STUCK_S, a espécie vai para o fim da fila."""
+        target, slug = self._target, slugs[self._target.casefold()]
+        lock = getattr(self.conn, "combat_lock_ms", None)
+        if self._current() in (None, slug) or (lock is not None and lock() > 0):
+            self._stuck_s = 0.0
+            return target
+        self._stuck_s += dt
+        if self._stuck_s < STUCK_S:
+            return target
+        self._stuck_s = 0.0
+        self._log(f"O jogo não aceitou a hunt de {target} ({slug}): passo para a próxima espécie.")
+        state["deferred"] = [*(state.get("deferred") or []), target]
+        state["target"] = None
+        return self._pick(cfg, state, order, slugs)
+
+    def _waiting_for(self, plan: dict) -> str | None:
+        """Por que uma run ligada não está caçando agora (None quando está)."""
+        if plan.get("status") == "done":
+            return "fim por hoje"
+        reason = self._blocked()
+        if reason:
+            return reason
+        if plan.get("status") == "waiting" and plan.get("start"):
+            return "às " + time.strftime("%H:%M", time.localtime(plan["start"]))
+        return None
 
     # ------------------------------------------------------------ cartão
     def badge(self) -> dict | None:
@@ -604,10 +650,10 @@ class TopCatch:
         if not cfg["on"]:
             return None
         plan = self._state().get("plan") or {}
-        running = self._running and plan.get("status") == "running"
-        return {"active": running, "species": self._target if running else None, "got": int(plan.get("got") or 0),
+        running = self._running and plan.get("status") == "running" and not self._blocked()
+        return {"wait": None if running or text else self._waiting_for(plan), "active": running, "species": self._target if running else None, "got": int(plan.get("got") or 0),
                 "caps": int(plan.get("caps") or 0), "week": self.progress(), "mode": cfg["scheduleMode"],
-                "leftMin": max(0, int((float(plan.get("dur") or 0) - float(plan.get("ran") or 0)) // 60)) if running and plan.get("dur") else None,
+                "leftMin": None,
                 "conflict": text}
 
     def card(self) -> dict:

@@ -131,7 +131,7 @@ export interface AccountSnapshot {
   /** Próxima Torre diária da conta (null = servidor antigo). */
   tower?: (import("./towerRaid").TowerNext & { target: number; busy?: boolean; floor?: number | null; done?: number }) | null;
   /** Top Catch: run em andamento (active) e/ou choque de horário com a Torre (conflict). */
-  topCatch?: { active: boolean; species: string | null; got: number; caps: number; leftMin: number | null; conflict: string | null; week?: { done: number; total: number } } | null;
+  topCatch?: { active: boolean; species: string | null; got: number; caps: number; leftMin: number | null; conflict: string | null; week?: { done: number; total: number }; wait?: string | null } | null;
   /** Compra automática de poção e de ball (liga, mínimo e quantidade por compra). */
   restock?: Record<"potion" | "ball" | "revive", { on: boolean; min: number; qty: number; max: number }>;
   /** Volta à última hunt quando a conta morre ou reseta. */

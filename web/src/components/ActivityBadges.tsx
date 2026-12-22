@@ -32,9 +32,10 @@ export function ActivityBadges({ acc }: { acc: AccountSnapshot }) {
     <div className="flex h-[3.25rem] flex-col items-start gap-1" onPointerDown={(e) => e.stopPropagation()}>
       <div className="flex h-7 w-full items-center gap-2">
         {t && !inSlot.topCatch && (
-          <span className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-[#e8883a] px-2.5 text-xs font-extrabold text-void" title={t.active ? "Top Catch em andamento (capturados/meta)" : "Espécies da semana já capturadas no Top Catch"}>
+          <span className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-[#e8883a] px-2.5 text-xs font-extrabold text-void" title={t.active ? "Top Catch em andamento (capturados/meta)" : `Espécies da semana já capturadas no Top Catch${t.wait ? `. Sem caçar agora: ${t.wait}.` : ""}`}>
             <Fish className="size-4 shrink-0" aria-hidden />
             Top Catch <span className="tnum">{count}</span>
+            {t.wait && <span className="max-w-24 truncate font-semibold">· {t.wait}</span>}
           </span>
         )}
         {t && acc.prey && (

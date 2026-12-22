@@ -48,7 +48,8 @@ NOW_MS = 1_000_000
 
 class Conn:
     def __init__(self, tokens=5):
-        self.estado = {"items": {"70000": tokens}}
+        self.estado = {"items": {"70000": tokens}, "noCentro": True}   # a maioria dos testes já parte do Centro
+        self.lock, self.queued = 0, []
         self.sent = []
         self.can_send = True
         self.boss = Boss()
@@ -57,7 +58,17 @@ class Conn:
 
         async def send(raw):
             self.sent.append(json.loads(raw))
-        self.hunt = type("H", (), {"_ws": type("W", (), {"send": staticmethod(send)})()})()
+        async def go_to_center():
+            self.sent.append({"t": "centro.ir"})
+        self.hunt = type("H", (), {"_ws": type("W", (), {"send": staticmethod(send)})(),
+                                   "go_to_center": staticmethod(go_to_center), "session": None})()
+
+    def combat_lock_ms(self):
+        return self.lock
+
+    def queue_hunt(self, slug, source="auto"):
+        self.queued.append(slug)
+        return True
 
 
 def at(hour, minute=0):
@@ -700,3 +711,75 @@ def test_today_floors_are_counted_for_the_card_and_reset_with_the_tower_day():
     assert tr.done_today() == 30
     clock["t"] += 2 * 86400
     assert tr.done_today() == 0
+
+
+# ------------------------------------------------------------ entrada: Centro Pokémon e confirmação do jogo
+def hunting(**cfg):
+    """Conta caçando (fora do Centro), na hora da Torre."""
+    tr, conn, clock = make(tower=True, **cfg)
+    conn.estado.update({"noCentro": False, "huntSlug": "shellder"})
+    tr.handle_frame(info())
+    return tr, conn, clock
+
+
+def step(tr):
+    return asyncio.run(tr.entry_step())
+
+
+def test_goes_to_the_center_before_entering():
+    tr, conn, _ = hunting()
+    run(tr)
+    assert [m["t"] for m in conn.sent if m["t"] != "torre.info"] == ["centro.ir"] and conn.tower_busy
+    step(tr)
+    assert not entered(conn)                      # o jogo ainda não disse que está no Centro
+    conn.estado["noCentro"] = True
+    step(tr)
+    assert entered(conn) == [10]
+
+
+def test_waits_for_combat_to_end_before_going_to_the_center():
+    tr, conn, _ = hunting()
+    conn.lock = 5000
+    run(tr)
+    assert [m["t"] for m in conn.sent if m["t"] != "torre.info"] == [] and not conn.tower_busy
+
+
+def test_refused_entry_is_not_counted_as_done_and_is_retried():
+    tr, conn, clock = make(tower=True)
+    tr.handle_frame(info())
+    run(tr)
+    tr.handle_frame({"t": "erro", "chave": "torre.semToken"})
+    assert not conn.tower_busy and tr.schedule()["state"] != "feita"
+    assert "torre.semToken" in tr.events[-1]["text"]
+    clock["t"] += 60
+    run(tr)
+    assert len(entered(conn)) == 1                # espera antes de tentar de novo
+    clock["t"] += 300
+    run(tr)
+    assert len(entered(conn)) == 2
+
+
+def test_entry_without_confirmation_times_out_and_goes_back_to_the_hunt():
+    tr, conn, clock = hunting()
+    run(tr)
+    conn.estado["noCentro"] = True
+    step(tr)
+    clock["t"] += 120
+    step(tr)
+    assert not conn.tower_busy and tr.schedule()["state"] != "feita" and conn.queued[-1] == "shellder"
+    assert "não confirmou" in tr.events[-1]["text"]
+
+
+def test_only_a_confirmation_from_the_game_marks_the_day():
+    tr, conn, clock = make(tower=True)
+    tr.handle_frame(info())
+    run(tr)
+    assert tr.schedule()["state"] != "feita"
+    tr.handle_frame({"t": "batalha", "ev": [{"k": "torreEntrou", "andar": 1}]})
+    assert tr.schedule()["state"] == "andamento" and conn.tower_busy
+    clock["t"] += 600
+    tr.handle_frame(info(ativa=False, usadaHoje=True))
+    assert not conn.tower_busy
+    assert tr.schedule()["state"] == "feita"
+    run(tr)
+    assert len(entered(conn)) == 1

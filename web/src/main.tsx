@@ -5,6 +5,7 @@ import App from "./App";
 import { AuthGate } from "./components/AuthGate";
 import { desktopBridge } from "./lib/desktop";
 import { installDiagnostics } from "./lib/diag";
+import { installDragScroll } from "./lib/dragScroll";
 import { SheetProvider } from "./lib/sheet";
 import { applyScale } from "./lib/uiScale";
 
@@ -16,6 +17,7 @@ if (import.meta.env.PROD && !desktopBridge() && "serviceWorker" in navigator) {
   window.addEventListener("load", () => void navigator.serviceWorker.register("/sw.js", { scope: "/" }));
 }
 
+installDragScroll(document);
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <AuthGate>
