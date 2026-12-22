@@ -517,23 +517,16 @@ def primed(conn, **cfg):
     return tr, conn, clock
 
 
-def test_an_option_with_no_target_and_no_known_format_is_sent_as_a_plain_choice():
+def test_a_target_option_without_a_target_passes_to_the_next_one():
     tr, conn, _ = primed(team_conn(), choices={"chefe": ["reviver", "cura"], "comum": []})
     clear(tr, 10, opcoes=["reviver", "cura"])
     asyncio.run(tr.answer_choices(delay=False))
-    assert conn.sent == [{"t": "torre.escolher", "opcao": "reviver"}]
+    assert conn.sent == [{"t": "torre.escolher", "opcao": "cura"}]    # o jogo exige o Pokémon no reviver
 
 
-def test_target_is_sent_only_in_the_shape_the_window_showed():
+def test_target_goes_in_the_field_the_game_uses():
     tr, conn, _ = primed(team_conn(), choices={"chefe": ["reviver", "cura"], "comum": []}, targets={"reviver": 2})
     clear(tr, 10, opcoes=["reviver", "cura"])
-    asyncio.run(tr.answer_choices(delay=False))
-    assert tr.frames() == {}
-    assert sent_choices(conn) == ["cura"]                  # alvo marcado mas formato desconhecido: não inventa, vai para a próxima
-    tr.learn_frame({"t": "torre.escolher", "opcao": "reviver", "pokemonId": 1})     # a pessoa clicou na janela
-    assert tr.frames() == {"reviver": "pokemonId"}
-    clear(tr, 20, opcoes=["reviver", "cura"])
-    conn.sent.clear()
     asyncio.run(tr.answer_choices(delay=False))
     assert conn.sent == [{"t": "torre.escolher", "opcao": "reviver", "pokemonId": 2}]
 
@@ -553,7 +546,7 @@ def test_target_validation_and_learning_ignores_ids_that_are_not_pokemon_of_the_
     with pytest.raises(ValueError):
         tr.configure(targets={"dano": "x"})
     tr.learn_frame({"t": "torre.escolher", "opcao": "aoe", "pokemonId": 999})
-    assert tr.frames() == {}
+    assert tr.frames() == {"reviver": "pokemonId", "aoe": "pokemonId"}
 
 
 # ---------------------------------------------------------------- chefe: prioridade por slot
@@ -788,7 +781,7 @@ def test_only_a_confirmation_from_the_game_marks_the_day():
 # ---------------------------------------------------------------- andar comum só tem ataque ou defesa
 def test_common_floor_never_falls_back_to_heal_when_defense_is_wanted():
     tr, conn, _ = make(tower=True, strategy="defesa")
-    clear(tr, 7)                                             # o jogo não listou as opções
+    clear(tr, 7, opcoes=["dano", "cura"])                    # o jogo listou e não veio defesa
     asyncio.run(tr.answer_choices(delay=False))
     assert sent_choices(conn) == []
     assert any("não ofereceu Defesa" in e["text"] and "O jogo mandou:" in e["text"] for e in tr.events)
@@ -823,16 +816,6 @@ def test_options_that_arrive_late_are_used():
     assert sent_choices(conn) == ["defesa"]
 
 
-def test_defense_id_is_learned_from_a_click_in_the_game_window():
-    tr, conn, _ = make(tower=True, strategy="defesa")
-    clear(tr, 3)
-    asyncio.run(tr.answer_choices(delay=False))
-    tr.learn_frame({"t": "torre.escolher", "opcao": "guarda"})     # a pessoa clicou em Defesa na janela
-    clear(tr, 4)
-    asyncio.run(tr.answer_choices(delay=False))
-    assert sent_choices(conn) == ["guarda"]
-
-
 def test_boss_floor_without_defense_still_heals():
     tr, conn, _ = make(tower=True, floors={"10": "defesa"})
     clear(tr, 10)
@@ -850,3 +833,73 @@ def test_turning_the_tower_off_while_deciding_sends_nothing(monkeypatch):
     monkeypatch.setattr(asyncio, "sleep", turn_off)
     asyncio.run(tr.answer_choices())
     assert sent_choices(conn) == []
+
+
+# ---------------------------------------------------------------- o que o jogo realmente manda: só {"tipo": ...}
+def test_common_floor_with_only_the_type_sends_defense():
+    tr, conn, _ = make(tower=True, strategy="defesa")
+    clear(tr, 1, tipo="comum")
+    asyncio.run(tr.answer_choices(delay=False))
+    assert conn.sent == [{"t": "torre.escolher", "opcao": "defesa"}]
+
+
+def test_boss_floor_ignores_the_common_floor_side():
+    tr, conn, _ = make(tower=True, floors={"10": "dano"})
+    clear(tr, 10, tipo="chefe")
+    asyncio.run(tr.answer_choices(delay=False))
+    assert sent_choices(conn) == ["cura"]
+
+
+# ---------------------------------------------------------------- sair da Torre devolve o líder
+def tower_end(tr, motivo="derrota", andar=8):
+    tr.handle_frame({"t": "batalha", "ev": [{"k": "torreFim", "motivo": motivo, "andarMax": andar}]})
+
+
+def enter(tr):
+    tr.handle_frame({"t": "batalha", "ev": [{"k": "torreEntrou", "andar": 1, "alvo": 20}]})
+
+
+def test_leader_is_restored_after_a_defeat_even_without_the_smart_swap():
+    tr, conn, clock = make(team_conn(active=1), tower=True)
+    enter(tr)
+    conn.estado["activeId"] = 2                              # o próprio jogo pôs outro em campo
+    tower_end(tr)
+    assert not conn.tower_busy
+    assert any("andar 8" in e["text"] and "derrota" in e["text"].lower() for e in tr.events)
+    asyncio.run(tr.adjust_lead())
+    assert lead_frames(conn) == [1]
+
+
+def test_fainted_leader_is_kept_waiting_and_sent_after_healing():
+    tr, conn, clock = make(team_conn(active=1), tower=True)
+    enter(tr)
+    conn.estado["activeId"] = 2
+    conn.estado["pokemons"][0]["hp"], conn.estado["noCentro"] = 0, False
+    tower_end(tr)
+    asyncio.run(tr.adjust_lead())
+    assert lead_frames(conn) == []
+    assert any(m["t"] == "centro.ir" for m in conn.sent)
+    conn.estado["pokemons"][0]["hp"] = 100
+    clock["t"] += 30
+    asyncio.run(tr.adjust_lead())
+    assert lead_frames(conn) == [1]
+
+
+def test_leader_changed_a_moment_after_the_end_is_still_restored():
+    tr, conn, clock = make(team_conn(active=1), tower=True)
+    enter(tr)
+    tower_end(tr, "desistiu")
+    asyncio.run(tr.adjust_lead())                            # ainda igual: não desiste cedo demais
+    conn.estado["activeId"] = 2
+    clock["t"] += 5
+    asyncio.run(tr.adjust_lead())
+    assert lead_frames(conn) == [1]
+
+
+def test_saved_leader_survives_an_app_restart():
+    tr, conn, clock = make(team_conn(active=1), tower=True)
+    enter(tr)
+    again = TowerRaid(conn, tr.store, clock=lambda: clock["t"])
+    conn.estado["activeId"], conn.tower_busy = 2, False
+    asyncio.run(again.adjust_lead())
+    assert lead_frames(conn) == [1]

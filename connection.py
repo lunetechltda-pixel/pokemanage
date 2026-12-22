@@ -771,6 +771,8 @@ class AccountConnection:
         if self.autosell is not None:
             background.append(go("venda", lambda: self.autosell.run_forever()))
         if self.towerraid is not None:
+            if self.tower_busy:
+                self.towerraid._log("A conexão com o jogo caiu durante a Torre; reconectei.")
             self.tower_busy = False
             background.append(go("torre", lambda: self.towerraid.run_forever()))
         if self.autoevo is not None:

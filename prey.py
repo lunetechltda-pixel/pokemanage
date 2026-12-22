@@ -29,7 +29,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from game_data import POKEMON_NAMES
-from maps import REGION_LABELS, region_of_hunt, region_of_species
+from maps import PREY_REGIONS, REGION_LABELS, region_of_hunt, region_of_species
 
 if TYPE_CHECKING:
     from connection import AccountConnection
@@ -141,13 +141,13 @@ class PreyManager:
         chosen = saved.get(str(index)) if isinstance(saved, dict) else None
         if isinstance(chosen, str):                  # versões anteriores guardavam um mapa só
             chosen = [chosen]
-        return [a for a in chosen or [] if a in REGION_LABELS]
+        return [a for a in chosen or [] if a in PREY_REGIONS]
 
     def set_area(self, index: int, areas: list[str] | None) -> None:
         """Marca os mapas em que a cartela pode caçar: pelo menos 2, ou nenhum (todos valem)."""
         self._check_card(index)
         areas = list(dict.fromkeys(areas or []))
-        if any(a not in REGION_LABELS for a in areas):
+        if any(a not in PREY_REGIONS for a in areas):
             raise PreyError("Mapa desconhecido.", 400)
         if len(areas) == 1:
             raise PreyError("Marque pelo menos 2 mapas, ou todos.", 400)
@@ -323,7 +323,7 @@ class PreyManager:
         return {"day": day_key(self._now_ms()), "resetsAt": next_reset_ms(self._now_ms()), "unlocked": self.unlocked(), "gold": int(self.conn.estado.get("gold") or 0),
                 "bonusTable": {k: list(v) for k, v in BONUSES.items()},       # o valor de cada bônus em 1 a 5 estrelas
                 "cards": [self._card_view(c, i) for i, c in enumerate(self.cards())],
-                "maps": [{"id": k, "label": v} for k, v in REGION_LABELS.items()],
+                "maps": [{"id": k, "label": REGION_LABELS[k], "level": lv} for k, lv in PREY_REGIONS.items()],
                 "hunting": {"on": bool(cfg.get("on")), "card": cfg.get("card", 0), "back": cfg.get("back", True)},
                 "schedule": {**self.schedule(), "inWindow": self.in_window(), "cycleMinute": round(self.cycle_minute(), 1),
                              "cycleStart": next_reset_ms(self._now_ms()) - DAY_MIN * 60_000},

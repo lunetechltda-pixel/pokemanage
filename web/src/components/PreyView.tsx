@@ -58,7 +58,7 @@ function Block({ title, children, action }: { title: string; children: React.Rea
 }
 
 /** Os mapas da cartela, sempre à vista: marque pelo menos 2 ou todos. */
-function MapChoice({ title, card, maps, busy, onPick }: { title: string; card: PreyCard | null; maps: { id: string; label: string }[]; busy: boolean; onPick: (areas: string[]) => void }) {
+function MapChoice({ title, card, maps, busy, onPick }: { title: string; card: PreyCard | null; maps: { id: string; label: string; level?: number }[]; busy: boolean; onPick: (areas: string[]) => void }) {
   const chosen = card?.areas ?? [];
   const key = chosen.join(",");
   const [marked, setMarked] = useState<string[]>(chosen);
@@ -75,7 +75,7 @@ function MapChoice({ title, card, maps, busy, onPick }: { title: string; card: P
       {/* Colunas fixas e a ordem do motor: cada região fica sempre no mesmo lugar, em todas as cartelas. */}
       <div className="grid grid-cols-3 gap-1.5">
         {maps.map((m) => (
-          <label key={m.id} className={chip(marked.includes(m.id))} title={card && card.options.length > 0 ? `${m.label}: ${count(m.id)} Pokémon desta cartela` : m.label}>
+          <label key={m.id} className={chip(marked.includes(m.id))} title={`${m.label}${m.level ? ` (Nv ${m.level.toLocaleString("pt-BR")}+)` : ""}${card && card.options.length > 0 ? `: ${count(m.id)} Pokémon desta cartela` : ""}`}>
             <input type="checkbox" className="size-3.5 shrink-0 accent-[#e8883a]" checked={marked.includes(m.id)} onChange={(e) => setMarked((l) => (e.target.checked ? [...l, m.id] : l.filter((x) => x !== m.id)))} />
             <span className="min-w-0 flex-1 truncate">{m.label}</span>
             <span className="tnum w-4 shrink-0 text-right text-mute">{card && card.options.length > 0 ? count(m.id) : ""}</span>

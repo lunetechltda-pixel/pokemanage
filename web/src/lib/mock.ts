@@ -348,7 +348,7 @@ function installMockApi(accs: AccountSnapshot[]) {
       const cycleStart = new Date().setHours(18, 0, 0, 0) - (new Date().getHours() < 18 ? 86_400_000 : 0);
       const cycleMinute = Math.floor((Date.now() - cycleStart) / 60_000);
       return json({ ok: true, prey: {
-        schedule: { ...sched, inWindow: sched.armed && sched.windows.some((w) => cycleMinute >= w.from && cycleMinute < w.to), cycleMinute, cycleStart }, maps: ["Kanto", "Outland", "Johto", "Hoenn", "Sinnoh", "Unova"].map((label) => ({ id: label.toLowerCase(), label })), day: new Date().toISOString().slice(0, 10), resetsAt: Date.now() + 5 * 3_600_000 + 754_000, unlocked: 1, gold: 5_300_000, bonusTable: { dano: [10, 20, 30, 40, 50], defesa: [10, 20, 30, 40, 50], captura: [2, 4, 6, 8, 10], spawn: [1, 2, 3, 4, 5] }, cards: [card, null], hunting: { on: !!a?.prey, card: 0, back: true }, holding: null } });
+        schedule: { ...sched, inWindow: sched.armed && sched.windows.some((w) => cycleMinute >= w.from && cycleMinute < w.to), cycleMinute, cycleStart }, maps: ["Kanto", "Johto", "Hoenn", "Sinnoh", "Unova", "Kalos", "Alola", "Galar", "Paldea"].map((label) => ({ id: label.toLowerCase(), label })), day: new Date().toISOString().slice(0, 10), resetsAt: Date.now() + 5 * 3_600_000 + 754_000, unlocked: 1, gold: 5_300_000, bonusTable: { dano: [10, 20, 30, 40, 50], defesa: [10, 20, 30, 40, 50], captura: [2, 4, 6, 8, 10], spawn: [1, 2, 3, 4, 5] }, cards: [card, null], hunting: { on: !!a?.prey, card: 0, back: true }, holding: null } });
     }
     if (path === "/api/sales/catalog") {
       const item = (id: number, name: string, category: string, file: string, gold: number | null, orb: number | null, stock: number) => ({ id, name, category, groups: [...(id < 5 ? ["dashboard"] : []), ...(category === "stones" ? ["stones"] : []), ...(/fragmento/i.test(name) ? ["fragments"] : []), ...(/token/i.test(name) ? ["tokens"] : []), ...(gold || orb ? ["market"] : []), ...(category !== "stones" && id >= 9 ? ["other"] : [])], icon: `https://pokeidle.io/assets/site/assets/items/${file}.png`, gold, orb, stock, minGold: gold && Math.round(gold * 0.97), minOrb: orb, listed: id % 3 === 0 ? 4 : 0, accounts: stock > 0 ? [{ id: 1, nick: "Treinador1", stock: Math.ceil(stock / 2), listed: 0 }, { id: 2, nick: "Treinador2", stock: Math.floor(stock / 2), listed: id % 3 === 0 ? 4 : 0 }] : [], avgs: { "24h": { gold: gold && Math.round(gold * 0.98), orb }, "3d": { gold: gold && Math.round(gold * 0.96), orb }, "7d": { gold, orb } } });
@@ -471,8 +471,8 @@ function installMockApi(accs: AccountSnapshot[]) {
         row(1, 20000, "drop", 1, "Fragmento de Chave", "dropou de um abate"),
       ] });
     }
-    if (path === "/api/core") return json({ version: "6.10.17", supported: true, pending: location.search.includes("update") ? ["demo.zip"] : [], restartNeeded: false, ui: "demo", newVersion: location.search.includes("update") ? "4.1.0" : null });
-    if (path === "/api/core/update") return json({ applied: [], version: "6.10.17", restarting: false, message: "Tela recarregada. As contas continuam conectadas." });
+    if (path === "/api/core") return json({ version: "6.10.18", supported: true, pending: location.search.includes("update") ? ["demo.zip"] : [], restartNeeded: false, ui: "demo", newVersion: location.search.includes("update") ? "4.1.0" : null });
+    if (path === "/api/core/update") return json({ applied: [], version: "6.10.18", restarting: false, message: "Tela recarregada. As contas continuam conectadas." });
     if (path === "/api/logs") {
       const ev = (s: number, nick: string, account: string, source: string, text: string) => ({ ts: Date.now() - s * 1000, nick, account, source, text });
       const a = accs[0], b = accs[1] ?? accs[0];

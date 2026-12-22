@@ -70,7 +70,7 @@ def test_defense_never_uses_heal_on_a_common_floor_and_says_what_the_game_sent()
     tr.configure(tower=True, strategy="defesa")
     assert answer(tr, conn, 1, "dano", "cura") == []            # andar comum não tem cura
     assert any("não ofereceu Defesa" in e["text"] and "O jogo mandou:" in e["text"] for e in tr.events)
-    assert answer(tr, conn, 3) == []
+    assert answer(tr, conn, 3) == ["defesa"]                    # sem lista no evento: as opções oficiais do andar
 
 
 def test_without_a_strategy_the_old_checkboxes_still_rule():

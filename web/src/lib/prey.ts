@@ -51,7 +51,7 @@ export interface PreySchedule {
 export interface PreyData {
   schedule: PreySchedule;
   /** O valor de cada bônus em 1 a 5 estrelas (vem do motor, para a tela não repetir a tabela). */
-  maps?: { id: string; label: string }[];
+  maps?: { id: string; label: string; level?: number }[];
   bonusTable?: Record<PreyBonus, number[]>;
   day: string;
   /** Hora do servidor (ms) em que o jogo troca as cartelas. */

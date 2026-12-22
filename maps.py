@@ -47,6 +47,9 @@ def effective_tier(tiers: list[dict], chosen, level) -> dict:
 REGION_LABELS = {"kanto": "Kanto", "outland": "Outland", "johto": "Johto", "hoenn": "Hoenn", "sinnoh": "Sinnoh",
                  "unova": "Unova", "kalos": "Kalos", "alola": "Alola", "galar": "Galar", "paldea": "Paldea",
                  "orre": "Orre"}
+# As 9 regiões do modal de regiões da Prey no jogo, na ordem da grade 3×3, com o nível que ele mostra (sem Outland nem Orre).
+PREY_REGIONS = {"kanto": 1, "johto": 200, "hoenn": 500, "sinnoh": 1000, "unova": 5000,
+                "kalos": 10000, "alola": 25000, "galar": 40000, "paldea": 75000}
 _GENERATIONS = [(1, 151, "kanto"), (152, 251, "johto"), (252, 386, "hoenn"), (387, 493, "sinnoh"), (494, 649, "unova"),
                 (650, 721, "kalos"), (722, 809, "alola"), (810, 905, "galar"), (906, 1025, "paldea")]
 

@@ -9,7 +9,7 @@ import { SLOTS, topCatchApi, type TopCatchRate, type BossBlock, type CapturableS
 import { towerRaidApi, type TowerRaidData } from "@/lib/towerRaid";
 
 /** Nomes que o jogo mostra no modal do chefe (andar 10, "Escolha uma vantagem"); o id exato só é conhecido quando o jogo o oferece. */
-export const OPTION_LABEL: Record<string, string> = { dano: "Dano", cura: "Curar a equipe" };
+export const OPTION_LABEL: Record<string, string> = { dano: "Dano", cura: "Curar a equipe", defesa: "Defesa" };
 const OPTION_HINT: Record<string, string> = {
   cura: "+15% da vida máxima em cada Pokémon de pé",
   reviver: "volta um Pokémon com 5% da vida",

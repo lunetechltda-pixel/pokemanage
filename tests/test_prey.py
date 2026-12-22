@@ -415,3 +415,13 @@ def test_the_option_of_going_back_is_kept_for_the_launch(store):
     assert conn.control.prey["back"] is False and conn.prey.schedule()["back"] is False
     conn.prey.configure_schedule([], True, False, back=True)
     assert conn.control.prey["back"] is True                       # a caça em andamento também muda
+
+
+def test_the_prey_offers_exactly_the_nine_regions_of_the_game_in_order(store):
+    conn, _ = make(store, chosen())
+    assert [m["label"] for m in conn.prey.view()["maps"]] == [
+        "Kanto", "Johto", "Hoenn", "Sinnoh", "Unova", "Kalos", "Alola", "Galar", "Paldea"]
+    with pytest.raises(PreyError, match="Mapa"):
+        conn.prey.set_area(0, ["kanto", "outland"])
+    conn.control.set_prey({**conn.control.prey, "areas": {"0": ["orre", "outland", "johto"]}})   # salvo por versão antiga
+    assert conn.prey.areas_of(0) == ["johto"]

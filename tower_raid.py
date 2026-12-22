@@ -56,14 +56,21 @@ BUSY_MAX_S = 2 * 3600       # trava de segurança: a Torre nunca segura a conta 
 CHECK_S = 15.0
 INFO_EVERY_S = 30.0
 DEFAULT_CHOICES = {"chefe": ["cura"], "comum": ["dano"]}
-KNOWN_OPTIONS = ("dano", "cura")          # as únicas que o app já enviou ao jogo; as outras só entram se o jogo as oferecer
+# Tirado do próprio jogo (pokeidle.io/shared/torre.mjs): o evento do andar só traz o tipo, não a lista.
+OFFICIAL_OPTIONS = {"comum": ("dano", "defesa"), "chefe": ("cura", "reviver", "aoe")}
+KNOWN_OPTIONS = ("dano", "cura", "defesa", "reviver", "aoe")
+TARGET_FIELD = {"reviver": "pokemonId", "aoe": "pokemonId"}     # o jogo manda o alvo neste campo
+END_REASONS = {"alvo": "cheguei ao andar escolhido", "topo": "subi a torre inteira", "derrota": "derrota",
+               "desistiu": "desistência", "saiu": "saída da Torre", "area": "a conta mudou de área",
+               "dia": "o dia da Torre virou", "erro": "erro do jogo"}
+LEAD_SETTLE_S = 20.0        # depois de sair, o jogo ainda pode mexer no líder
+LEAD_GIVE_UP_S = 600.0
 FLOOR_KINDS = ("chefe", "comum")
 STRATEGIES = ("dano", "defesa")      # o lado escolhido na aba Torre, por conta e por andar
 # Qual opção do jogo (pelo id) atende cada lado. Nada é inventado: só sai o que o jogo ofereceu ou o app já conhece.
 STRATEGY_OPTION = {"dano": re.compile(r"dano|damage|ataque|atk|for[cç]a", re.I),
-                   "defesa": re.compile(r"def|tank|escudo|shield|armad|resist|recebid|-\s*\d+\s*%", re.I)}
+                   "defesa": re.compile(r"def|tank|escudo|shield|armad|resist|recebid|[-−]\s*\d+\s*%", re.I)}
 TEXT_KEYS = ("nome", "label", "titulo", "texto", "desc", "descricao")
-LATE_OPTIONS_S = 1.5        # andar comum sem as opções ainda: uma espera curta antes de desistir
 MAX_FLOOR = 100
 OPTION_ID = re.compile(r"^[\w\-]{1,40}$")
 OPTION_KEYS = ("opcoes", "opções", "options", "escolhas")
@@ -129,11 +136,11 @@ class TowerRaid:
         self._arriving = (0, 0.0)          # (saldo esperado depois da compra, até quando esperar)
         self._floor: dict | None = None    # o andar lido do jogo: {"andar", "enemies": [[tipos], ...]}
         self._floor_done = ""              # o andar (como texto) para o qual o líder já foi escolhido
-        self._lead_before: int | None = None
+        self._left_at = float("-inf")                        # quando a última subida acabou
+        self._lead_centered = False
         self._lead_try = float("-inf")
         self._blind_warned = False
         self._buffed: set[int] = set()                       # Pokémon que já levaram o AoE 3×3 nesta subida
-        self._cleared = 0                                     # último andar limpo
         self._refused: set[tuple[str, int | None]] = set()   # (opção, Pokémon) que o jogo recusou nesta subida
         self._sent: dict | None = None                       # a última escolha do chefe, até a batalha andar
         self._last_battle = float("-inf")
@@ -229,7 +236,8 @@ class TowerRaid:
             raw = json.loads(self.store.get_setting(self._frames_key) or "{}")
         except ValueError:
             return {}
-        return {k: v for k, v in raw.items() if isinstance(k, str) and isinstance(v, str) and OPTION_ID.match(v)} if isinstance(raw, dict) else {}
+        learned = {k: v for k, v in raw.items() if isinstance(k, str) and isinstance(v, str) and OPTION_ID.match(v)} if isinstance(raw, dict) else {}
+        return {**TARGET_FIELD, **learned}
 
     def learn_frame(self, msg: dict) -> None:
         """A pessoa escolheu uma vantagem pela janela do jogo: guarda qual campo levou o id de um Pokémon dela."""
@@ -240,9 +248,6 @@ class TowerRaid:
         keys = [k for k, v in msg.items() if k not in ("t", "opcao") and isinstance(k, str) and OPTION_ID.match(k)
                 and isinstance(v, int) and not isinstance(v, bool) and v in ids]
         self._remember([opt])
-        # num andar comum só há ataque e defesa: o clique que não foi ataque ensina qual é o id da defesa
-        if self._cleared % 10 and not keys and tower_boss.kind_of(opt) is None and self.side_of(opt) != "dano":
-            self.store.set_setting(self._defense_key, opt)
         if len(keys) == 1 and self.frames().get(opt) != keys[0]:
             self.store.set_setting(self._frames_key, json.dumps({**self.frames(), opt: keys[0]}))
 
@@ -311,10 +316,6 @@ class TowerRaid:
             if STRATEGY_OPTION[side].search(text or option):
                 return side
         return None
-
-    @property
-    def _defense_key(self) -> str:
-        return f"towerdef:{self.conn.acc.index}"
 
     def _remember(self, ids: list[str]) -> None:
         seen = self.seen_options()
@@ -438,14 +439,12 @@ class TowerRaid:
             if self._entry is not None:
                 return                                              # ainda entrando: nada terminou
             if self.conn.tower_busy and not self.info.get("ativa") and self.clock() - self._entered_at >= 30:
-                self.conn.tower_busy = False
-                self._floor = None
-                self._new_run()
                 self._log("A Torre terminou: a conta voltou ao normal.")
-                self._go_home()
+                self._leave()
             elif self.info.get("ativa") and not self.conn.tower_busy:
                 self.conn.tower_busy, self._entered_at = True, self.clock()    # entrou pela janela do jogo (ou antes de abrir o app)
                 self._new_run()
+                self._remember_lead()
         elif t == "erro" and str(msg.get("chave") or "").startswith("torre"):
             if self._entry is not None:
                 if self._entry["stage"] == "sent":
@@ -463,26 +462,96 @@ class TowerRaid:
                     self._read_floor(ev)
                     if ev.get("k") != "torreLimpo":
                         self._sent = None                          # o andar seguinte começou: a escolha anterior foi aceita
+                if ev.get("k") == "torreFim":
+                    self._tower_ended(ev)
                 if ev.get("k") == "torreLimpo":
                     self._note_floor(ev.get("andar"))
-                    self._cleared = int(ev.get("andar") or 0)
                 if ev.get("k") == "torreEntrou":
                     if not self.conn.tower_busy:
                         self._entered_at = self.clock()
                         self._new_run()
+                        self._remember_lead()
                     self.conn.tower_busy = True
                 elif ev.get("k") == "torreLimpo" and isinstance(ev.get("escolha"), dict) and not ev.get("ultimo"):
                     offered = self.offered(ev["escolha"])
                     self._remember(offered)                      # só aprende; nunca envia nada por isso
                     if self.config()["tower"]:                   # Torre desligada: a escolha é da pessoa, não do bot
                         andar = int(ev.get("andar") or 0)
+                        listed = bool(offered)
+                        if not listed:
+                            tipo = ev["escolha"].get("tipo")
+                            tipo = tipo if tipo in OFFICIAL_OPTIONS else ("chefe" if andar % 10 == 0 else "comum")
+                            offered = list(OFFICIAL_OPTIONS[tipo])
                         choice = {"andar": andar, "offered": offered, "sent": self.clock(), "texts": self.option_texts(ev["escolha"]),
                                   "raw": {k: v for k, v in ev["escolha"].items() if k != "ate"}}
                         same = next((p for p in self._pending if p["andar"] == andar), None)
                         if same is None:
                             self._pending.append(choice)
-                        elif offered:
+                        elif listed:
                             same.update(choice)                   # as opções chegaram depois
+
+    # ------------------------------------------------------------ fim da subida e líder
+    def _tower_ended(self, ev: dict) -> None:
+        motivo = str(ev.get("motivo") or "erro")[:20]
+        andar = ev.get("andarMax") or ev.get("andar") or "?"
+        self._log(f"Saí da Torre no andar {andar}: {END_REASONS.get(motivo, 'motivo desconhecido')} (jogo: {motivo}).")
+        if self._entry is not None:
+            self._confirm_entry()
+        self.info = {**(self.info or {}), "ativa": False}
+        self._leave()
+
+    def _leave(self) -> None:
+        self.conn.tower_busy = False
+        self._floor = None
+        self._pending.clear()
+        self._new_run()
+        self._left_at, self._lead_try, self._lead_centered = self.clock(), float("-inf"), False
+        self._go_home()
+
+    @property
+    def _lead_key(self) -> str:
+        return f"towerlead:{self.conn.acc.index}"
+
+    def _saved_lead(self) -> int | None:
+        try:
+            raw = json.loads(self.store.get_setting(self._lead_key) or "{}")
+        except ValueError:
+            return None
+        if not isinstance(raw, dict) or not isinstance(raw.get("id"), int) or self.clock() - float(raw.get("at") or 0) > DAY_S:
+            return None
+        return raw["id"]
+
+    def _remember_lead(self) -> None:
+        """Guarda o líder de antes da subida (no banco, para valer mesmo se o app reiniciar no meio)."""
+        lead = self.conn.estado.get("activeId")
+        if isinstance(lead, int) and self._saved_lead() is None:
+            self.store.set_setting(self._lead_key, json.dumps({"id": lead, "at": self.clock()}))
+
+    async def _restore_lead(self, now: float) -> None:
+        from anti_wipe import team_of
+
+        before = self._saved_lead()
+        if before is None or self._entry is not None or (self.info or {}).get("ativa") or not self.conn.can_send:
+            return
+        est, since = self.conn.estado, now - self._left_at
+        if est.get("activeId") == before:
+            if since >= LEAD_SETTLE_S:
+                self.store.set_setting(self._lead_key, "")
+            return
+        mon = next((p for p in team_of(est) if p.get("id") == before), None)
+        if mon is None or (LEAD_GIVE_UP_S < since != float("inf")):
+            self.store.set_setting(self._lead_key, "")
+            self._log("Não consegui devolver o líder de antes da Torre: " + ("ele não está mais na equipe." if mon is None else "passou de 10 min."))
+            return
+        if (mon.get("hp") or 0) <= 0:                          # desmaiado: cura no Centro e tenta de novo
+            if not self._lead_centered and not est.get("noCentro") and self.conn.combat_lock_ms() <= 0:
+                self._lead_centered = True
+                await self.conn.hunt.go_to_center()
+            return
+        if now - self._lead_try >= LEAD_RETRY_S:
+            self._lead_try = now
+            await self._send({"t": "team.active", "pokemonId": before})
+            self._log("A Torre acabou: devolvendo o líder de antes.")
 
     # ------------------------------------------------------------ andar: inimigos e tipos
     @staticmethod
@@ -529,12 +598,7 @@ class TowerRaid:
 
         est, now = self.conn.estado, self.clock()
         if not self.conn.tower_busy:
-            if self._lead_before is not None and now - self._lead_try >= LEAD_RETRY_S:
-                self._lead_try = now
-                before, self._lead_before = self._lead_before, None
-                if est.get("activeId") != before and any(p.get("id") == before and (p.get("hp") or 0) > 0 for p in team_of(est)):
-                    await self._send({"t": "team.active", "pokemonId": before})
-                    self._log("A Torre acabou: devolvi o líder de antes.")
+            await self._restore_lead(now)
             return
         if not self.config()["smart"] or not self._floor or not self.conn.can_send or now - self._lead_try < LEAD_RETRY_S:
             return
@@ -552,8 +616,7 @@ class TowerRaid:
         if mon.get("id") == est.get("activeId"):
             return
         self._lead_try = now
-        if self._lead_before is None:
-            self._lead_before = est.get("activeId")
+        self._remember_lead()
         await self._send({"t": "team.active", "pokemonId": mon["id"]})
         why = ("sem fraqueza" if not best["weak"] else "fraco só a " + "/".join(best["weak"])) + f", vantagem x{best['advantage']:g}"
         self._log(f"Andar {self._floor['andar']}: {mon.get('nome')} ({'/'.join(best['types'])}) entra em campo: {why}.")
@@ -593,12 +656,6 @@ class TowerRaid:
         pool = [o for o in (offered or sendable) if o in sendable and self.target_ready(o)[0]]
         texts = texts or {}
         found = next((o for o in pool if self.side_of(o, texts.get(o, "")) == side), None)
-        if found is None and side == "defesa":
-            learned = self.store.get_setting(self._defense_key)
-            found = learned if learned in pool else None
-        if found is None and side == "defesa" and andar % 10 == 0 and "cura" in pool:
-            self._log(f"Andar {andar} limpo: o jogo não ofereceu defesa; usei curar a equipe.")
-            return "cura"
         return found
 
     async def answer_choices(self, delay: bool = True) -> None:
@@ -619,14 +676,11 @@ class TowerRaid:
             cfg = self.config()
             # o lado da estratégia vale nos andares comuns; no de chefe, sem bloco ligado, só a escolha do próprio andar
             side = cfg["floors"].get(str(p["andar"])) or (cfg["strategy"] if p["andar"] % 10 else None)
-            if side:
-                opt = self.pick_side(p["andar"], side, p.get("offered") or [], p.get("texts"))
+            opt = self.pick_side(p["andar"], side, p.get("offered") or [], p.get("texts")) if side else None
+            if opt is None and p["andar"] % 10 == 0:
+                opt = self.pick(p["andar"], p.get("offered") or [])   # no chefe não há Dano nem Defesa: vale a escolha de chefe
+            elif side:
                 if opt is None:
-                    if delay and p["andar"] % 10 and not p.get("offered") and not p.get("retried"):
-                        p["retried"] = True
-                        await asyncio.sleep(LATE_OPTIONS_S)
-                        self._pending.insert(0, p)
-                        continue
                     seen = ", ".join(p.get("offered") or []) or "nenhuma listada"
                     self._log(f"Andar {p['andar']} limpo: o jogo não ofereceu {side.title()} ({seen}); deixei o jogo escolher. "
                               f"O jogo mandou: {self._raw_choice(p)}")
@@ -801,6 +855,7 @@ class TowerRaid:
         if not in_center and self.conn.combat_lock_ms() > 0:
             self._log_once(day, "Hora da Torre, mas a conta está em combate: espero para ir ao Centro Pokémon.")
             return
+        self._remember_lead()
         session = getattr(self.conn.hunt, "session", None)
         self._home = None if in_center else (session.slug if session else self.conn.estado.get("huntSlug"))
         self.conn.queue_hunt(None)                       # uma troca na fila não pode puxar a conta do Centro
