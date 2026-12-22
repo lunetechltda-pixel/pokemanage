@@ -73,7 +73,7 @@ export function ActivityTimeline({ d, set, nick, preyActive }: {
           {topTimed && (
             <li className="flex items-center gap-1.5">
               <Fish className="size-3.5 text-poke-yellow" aria-hidden />
-              Top Catch: começa entre <b className="tnum text-fg">{clock(topW.start)}</b> e <b className="tnum text-fg">{clock(topW.start + topW.len)}</b> (janela de {lengthText(topW.len)}), roda de {lengthText(d.topCatch.durMin)} a {lengthText(d.topCatch.durMax)}.
+              Top Catch: começa entre <b className="tnum text-fg">{clock(topW.start)}</b> e <b className="tnum text-fg">{clock(topW.start + topW.len)}</b> (janela de {lengthText(topW.len)}).
             </li>
           )}
         </ul>

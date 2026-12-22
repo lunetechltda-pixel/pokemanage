@@ -67,3 +67,44 @@ def test_top_catch_card_route(env):  # noqa: F811
     r = c.get(f"/api/accounts/{acc_id}/top-catch", headers=H).json()
     assert r["on"] is False and r["species"] == [] and r["running"] is False
     assert c.get(f"/api/accounts/{acc_id}/top-catch").status_code == 401
+
+
+def _two(env):  # noqa: F811
+    """A conta de origem, já configurada por inteiro, e uma segunda conta."""
+    from tower_raid import TowerRaid
+    from top_catch import TopCatch
+    c, conn, acc_id = _arm(env)
+    store = env[3]
+    mgr_id = c.app.state.manager.add({"nick": "Misty", "token": conn.acc.token, "device_id": "dev-87654321"})
+    other = c.app.state.manager.get(mgr_id)
+    other.towerraid, other.topcatch = TowerRaid(other, store), TopCatch(other, store)
+    conn.towerraid._remember(["opcao_nova"])
+    conn.towerraid.configure(tower=True, target=20, hour=21, minute=30, jitter=5, onShortage="buy", maxTokenPrice=900,
+                             keepRaidToken=False, smart=True, strategy="defesa", floors={"9": "dano", "10": "dano"},
+                             bossBlocks={"20": {"on": True}}, choices={"chefe": ["opcao_nova"], "comum": ["dano"]})
+    return c, conn, acc_id, other, mgr_id
+
+
+COPIED = ("tower", "target", "hour", "minute", "jitter", "onShortage", "maxTokenPrice", "keepRaidToken", "smart",
+          "strategy", "floors", "bossBlocks", "choices")
+
+
+def test_copy_repeats_the_whole_tower_setup_in_another_account(env):  # noqa: F811
+    c, conn, acc_id, other, other_id = _two(env)
+    other.towerraid._remember(["reviver"])
+    other.towerraid.configure(targets={"reviver": 55}, floors={"3": "dano"})
+    r = c.post(f"/api/accounts/{other_id}/tower-raid/copy", json={"from": acc_id}, headers=H)
+    assert r.status_code == 200, r.json()
+    want, got = conn.towerraid.config(), other.towerraid.config()
+    assert {k: got[k] for k in COPIED} == {k: want[k] for k in COPIED}
+    assert got["targets"] == {"reviver": 55}          # ids de Pokémon não valem em outra conta
+
+
+def test_copy_keeps_the_time_when_it_clashes_with_top_catch_and_copies_the_rest(env):  # noqa: F811
+    c, conn, acc_id, other, other_id = _two(env)
+    other.topcatch.configure(on=True, species=["Shellder"], start="21:00", end="22:00")
+    r = c.post(f"/api/accounts/{other_id}/tower-raid/copy", json={"from": acc_id}, headers=H)
+    assert r.status_code == 409 and "bate com a Torre" in r.json()["error"]
+    got = other.towerraid.config()
+    assert got["tower"] is False and got["hour"] == 18
+    assert got["strategy"] == "defesa" and got["floors"] == {"9": "dano", "10": "dano"} and got["smart"] is True

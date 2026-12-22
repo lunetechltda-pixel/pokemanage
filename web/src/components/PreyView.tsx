@@ -3,6 +3,7 @@
 import { Castle, Crosshair, Dices, Lock, RefreshCw, Shield, Sparkles, Star, Swords, Target } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { AccountBar, AccountPanel } from "@/components/AccountBar";
+import { CopyToAll } from "@/components/CopyToAll";
 import { PreySchedule } from "@/components/PreySchedule";
 import { PokemonSprite } from "@/components/Sprites";
 import { Notice, errorText } from "@/components/form";
@@ -68,26 +69,27 @@ function MapChoice({ title, card, maps, busy, onPick }: { title: string; card: P
   const next = all ? [] : maps.filter((m) => marked.includes(m.id)).map((m) => m.id);
   const changed = next.join(",") !== maps.filter((m) => chosen.includes(m.id)).map((m) => m.id).join(",");
   if (!maps.length) return null;
-  const chip = (on: boolean) => `flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 text-xs ${on ? "border-poke-gold bg-poke-gold/15" : "border-line bg-tile"}`;
+  const chip = (on: boolean) => `flex h-8 min-w-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2 text-xs ${on ? "border-poke-gold bg-poke-gold/15" : "border-line bg-tile"}`;
   return (
     <fieldset className="m-0 mt-3 min-w-0 space-y-1.5 border-0 p-0" aria-label={`Mapas da ${title}`}>
-      <div className="flex flex-wrap gap-1.5">
-        <label className={`${chip(all)} font-semibold`}>
-          <input type="checkbox" className="size-3.5 accent-[#e8883a]" checked={all} onChange={(e) => setMarked(e.target.checked ? maps.map((m) => m.id) : [])} />
-          Marcar todas
-        </label>
+      {/* Colunas fixas e a ordem do motor: cada região fica sempre no mesmo lugar, em todas as cartelas. */}
+      <div className="grid grid-cols-3 gap-1.5">
         {maps.map((m) => (
-          <label key={m.id} className={chip(marked.includes(m.id))} title={card && card.options.length > 0 ? `${count(m.id)} Pokémon desta cartela` : undefined}>
-            <input type="checkbox" className="size-3.5 accent-[#e8883a]" checked={marked.includes(m.id)} onChange={(e) => setMarked((l) => (e.target.checked ? [...l, m.id] : l.filter((x) => x !== m.id)))} />
-            {m.label}
-            {card && card.options.length > 0 && <span className="tnum text-mute">{count(m.id)}</span>}
+          <label key={m.id} className={chip(marked.includes(m.id))} title={card && card.options.length > 0 ? `${m.label}: ${count(m.id)} Pokémon desta cartela` : m.label}>
+            <input type="checkbox" className="size-3.5 shrink-0 accent-[#e8883a]" checked={marked.includes(m.id)} onChange={(e) => setMarked((l) => (e.target.checked ? [...l, m.id] : l.filter((x) => x !== m.id)))} />
+            <span className="min-w-0 flex-1 truncate">{m.label}</span>
+            <span className="tnum w-4 shrink-0 text-right text-mute">{card && card.options.length > 0 ? count(m.id) : ""}</span>
           </label>
         ))}
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <p className="text-xs text-mute">{marked.length === 1 ? "Marque pelo menos 2 mapas." : marked.length === 0 ? "Nenhum marcado: valem todos." : `${marked.length} mapas marcados.`}</p>
+      <div className="flex h-8 items-center gap-2">
+        <label className={`${chip(all)} shrink-0 font-semibold`}>
+          <input type="checkbox" className="size-3.5 accent-[#e8883a]" checked={all} onChange={(e) => setMarked(e.target.checked ? maps.map((m) => m.id) : [])} />
+          Marcar todas
+        </label>
+        <p className="min-w-0 flex-1 truncate text-xs text-mute">{marked.length === 1 ? "Marque pelo menos 2 mapas." : marked.length === 0 ? "Nenhum marcado: valem todos." : `${marked.length} mapas marcados.`}</p>
         {changed && marked.length !== 1 && (
-          <button type="button" className="btn-primary !py-1 text-xs" disabled={busy} onClick={() => onPick(next)}>
+          <button type="button" className="btn-primary h-8 shrink-0 !py-0 text-xs" disabled={busy} onClick={() => onPick(next)}>
             Usar estes mapas
           </button>
         )}
@@ -97,7 +99,7 @@ function MapChoice({ title, card, maps, busy, onPick }: { title: string; card: P
 }
 
 /** Uma cartela: o cabeçalho (número e mapas, situação) e os três blocos com os seus botões. */
-function Cartela({ index, card, data, busy, onAsk, onRoll, onChoose, onUse, onAreas }: {
+function Cartela({ index, card, data, busy, onAsk, onRoll, onChoose, onUse, onAreas, extra }: {
   index: number;
   card: PreyCard | null;
   data: PreyData;
@@ -108,6 +110,8 @@ function Cartela({ index, card, data, busy, onAsk, onRoll, onChoose, onUse, onAr
   /** Marca esta cartela como a que a Prey caça. */
   onUse: () => void;
   onAreas: (areas: string[]) => void;
+  /** Ação ao lado do título da cartela. */
+  extra?: React.ReactNode;
 }) {
   useClockTick();
   const hunting = data.hunting.on && data.hunting.card === index;
@@ -118,7 +122,7 @@ function Cartela({ index, card, data, busy, onAsk, onRoll, onChoose, onUse, onAr
   if (index >= data.unlocked)
     return (
       <section className="flex min-w-0 flex-col gap-2" aria-label={title}>
-        <div className="card flex min-h-80 flex-col items-center justify-center gap-3 p-4 text-center text-mute">
+        <div className="card flex min-h-80 flex-1 flex-col items-center justify-center gap-3 p-4 text-center text-mute">
           <Lock className="size-10" aria-hidden />
           <p>{title} bloqueada. Libere-a dentro do jogo para usá-la aqui.</p>
         </div>
@@ -155,8 +159,8 @@ function Cartela({ index, card, data, busy, onAsk, onRoll, onChoose, onUse, onAr
 
   return (
     <section className="flex min-w-0 flex-col gap-2" aria-label={title}>
-      <div className={`card p-3 ${hunting ? "!border-2 !border-poke-gold" : ""}`}>
-        <header className="flex items-start justify-between gap-2">
+      <div className={`card flex-1 p-3 ${hunting ? "!border-2 !border-poke-gold" : ""}`}>
+        <header className="flex min-h-12 items-start justify-between gap-2">
           <div className="min-w-0 px-1">
             <h3 className="text-lg font-semibold leading-6">{title}</h3>
             <p className="truncate text-xs text-mute">{regionText(card?.regions)}</p>
@@ -169,6 +173,9 @@ function Cartela({ index, card, data, busy, onAsk, onRoll, onChoose, onUse, onAr
             <span className="text-[11px] text-mute">{status.label}</span>
           </div>
         </header>
+
+        {/* A mesma linha em todas as cartelas, para as regiões ficarem na mesma altura. */}
+        <div className="mt-1 min-h-10">{extra}</div>
 
         <MapChoice title={title} card={card} maps={data.maps ?? []} busy={busy} onPick={onAreas} />
 
@@ -198,7 +205,7 @@ function Cartela({ index, card, data, busy, onAsk, onRoll, onChoose, onUse, onAr
             </ul>
           </Block>
 
-          <Block title="BÔNUS" action={rolled ? reroll("bonus", "Trocar o bônus") : null}>
+          <Block title="BÔNUS" action={rolled ? reroll("bonus", "Trocar o bônus") : <span className="h-11" aria-hidden />}>
             <ul className="grid flex-1 grid-cols-2 grid-rows-2 gap-1">
               {bonusSquares(data.bonusTable, card?.stars ?? null, card?.bonus ?? null).map((b) => {
                 const Icon = BONUS[b.id].icon;
@@ -217,7 +224,7 @@ function Cartela({ index, card, data, busy, onAsk, onRoll, onChoose, onUse, onAr
             </ul>
           </Block>
 
-          <Block title="ESTRELAS" action={rolled ? reroll("estrelas", "Trocar as estrelas") : null}>
+          <Block title="ESTRELAS" action={rolled ? reroll("estrelas", "Trocar as estrelas") : <span className="h-11" aria-hidden />}>
             <ul className="grid flex-1 grid-rows-5 gap-1">
               {[1, 2, 3, 4, 5].map((n) => {
                 const on = n === stars;
@@ -238,14 +245,13 @@ function Cartela({ index, card, data, busy, onAsk, onRoll, onChoose, onUse, onAr
           </Block>
         </div>
 
-        {rolled && (
-          <div className="mt-3 space-y-1">
+        {/* O espaço fica reservado antes de rolar, para as cartelas terem o mesmo tamanho. */}
+          <div className={`mt-3 space-y-1 ${rolled ? "" : "invisible"}`}>
             <div role="progressbar" aria-label={`Tempo restante da ${title}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(left * 100)} className="h-2 w-full overflow-hidden rounded-full bg-void">
               <div className={`h-full rounded-full ${hunting ? "bg-poke-gold" : "bg-edge"}`} style={{ width: `${left * 100}%` }} />
             </div>
             <p className="text-xs text-mute">Troca em <TimeLeft until={data.resetsAt} /></p>
           </div>
-        )}
       </div>
 
       {card?.pk != null && (
@@ -269,6 +275,7 @@ export function PreyView() {
   const accounts = useAccountsMap();
   const [picked, setPicked] = useState("");
   const acc = ids.includes(picked) ? picked : (ids[0] ?? "");
+  const others = ids.filter((i) => i !== acc);
   const inTower = !!accounts[acc]?.tower?.busy;
   const [state, setState] = useState<{ acc: string; data: PreyData } | null>(null);
   const [busyCards, setBusyCards] = useState<number[]>([]);
@@ -339,7 +346,7 @@ export function PreyView() {
       {!data ? (
         <p className="card p-10 text-center text-mute">{error || "Carregando a Prey…"}</p>
       ) : (
-        <fieldset disabled={inTower} className={`m-0 grid min-w-0 grid-cols-1 items-start gap-3 border-0 p-0 xl:grid-cols-2 ${inTower ? "opacity-50" : ""}`}>
+        <fieldset disabled={inTower} className={`m-0 grid min-w-0 grid-cols-1 items-stretch gap-3 border-0 p-0 xl:grid-cols-2 ${inTower ? "opacity-50" : ""}`}>
           {data.cards.map((card, i) => (
             <Cartela
               key={`${acc}:${i}`}
@@ -347,6 +354,19 @@ export function PreyView() {
               card={card}
               data={data}
               busy={busyCards.includes(i)}
+              extra={
+                i === 0 && (
+                  <CopyToAll
+                    key={acc}
+                    others={others}
+                    what="os mapas salvos das cartelas"
+                    run={async (other) => {
+                      const target = (await preyApi.view(other)).prey;
+                      for (let k = 0; k < Math.min(target.unlocked, data.unlocked); k++) await preyApi.setAreas(other, k, data.cards[k]?.areas ?? []);
+                    }}
+                  />
+                )
+              }
               onAsk={setAsk}
               onRoll={(category) => void run(i, () => preyApi.roll(acc, i, category), "Cartela atualizada.")}
               onChoose={(pk) => void run(i, () => preyApi.choose(acc, i, pk), "Pokémon escolhido.")}

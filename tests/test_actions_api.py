@@ -50,6 +50,7 @@ def env(store, tmp_path, monkeypatch):
     ])
     conn.hunt.session = HuntSession(slug="shellder")
     app = create_app(mgr.connections, Auth(store, exposed=False, env_token=KEY), manager=mgr, store=store)
+    app.state.manager = mgr
     return TestClient(app), conn, acc_id, store
 
 

@@ -20,7 +20,7 @@ export function CopyToAll({ others, what, run }: { others: string[]; what: strin
         failed.push(`${accounts[a]?.nick ?? a}: ${errorText(e)}`);
       }
     }
-    setMsg(failed.length ? { ok: false, text: `Não apliquei em ${failed.join("; ")}` } : { ok: true, text: `Aplicado em ${others.length} conta(s).` });
+    setMsg(failed.length ? { ok: false, text: `Atenção em ${failed.join("; ")}` } : { ok: true, text: `Aplicado em ${others.length} conta(s).` });
     setBusy(false);
   };
   return (

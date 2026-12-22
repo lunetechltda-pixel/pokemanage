@@ -52,6 +52,8 @@ export const towerRaidApi = {
   get: (accId: string) => call<TowerRaidData>("GET", `/api/accounts/${numId(accId)}/tower-raid`),
   /** Grava só o alvo das vantagens do chefe desta conta; o resto da configuração segue como está. */
   saveTargets: (accId: string, targets: Record<string, number>) => call<TowerRaidData>("PUT", `/api/accounts/${numId(accId)}/tower-raid`, { targets }),
+  /** Repete em `accId` a Torre inteira da conta `from`. */
+  copy: (accId: string, from: string) => call<TowerRaidData>("POST", `/api/accounts/${numId(accId)}/tower-raid/copy`, { from: Number(numId(from)) }),
   patch: (accId: string, body: TowerFloorsPatch) => call<TowerRaidData>("PUT", `/api/accounts/${numId(accId)}/tower-raid`, body),
   save: (accId: string, cfg: TowerRaidCfg) => call<TowerRaidData>("PUT", `/api/accounts/${numId(accId)}/tower-raid`, cfg),
 };

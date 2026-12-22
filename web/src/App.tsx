@@ -107,7 +107,8 @@ function DashboardControls({ mode, onMode, onAdd, onEco }: { mode: CardMode; onM
   return (
     <div className="flex flex-wrap items-center gap-2 sm:gap-3">
       <SlidePill label="O que os cartões mostram" options={MODES} value={mode} onChange={onMode} layout="flex gap-0.5 p-0.5" item="px-2.5 py-1 text-xs font-medium sm:py-1.5 sm:text-sm" />
-      <SlidePill
+      {/* Os modelos só mudam o Resumo. */}
+      {mode === "resumo" && <SlidePill
         kind="radio"
         label="Modelo dos cartões"
         options={CARD_STYLES.map((s) => ({ id: s.id, label: s.label, title: s.desc }))}
@@ -115,7 +116,7 @@ function DashboardControls({ mode, onMode, onAdd, onEco }: { mode: CardMode; onM
         onChange={setCardStyle}
         layout="flex gap-0.5 p-0.5"
         item="px-2.5 py-1 text-xs font-medium sm:py-1.5 sm:text-sm"
-      />
+      />}
       <div className="ml-auto flex flex-wrap items-center justify-end gap-2 sm:gap-3">
         <button type="button" className="btn" onClick={onEco} title="Para o painel e deixa só uma tela simples. O bot continua rodando por trás.">
           <Power className="size-4" aria-hidden />
@@ -200,7 +201,7 @@ function Dashboard({ mode, onReset }: { mode: CardMode; onReset: () => void }) {
       {ids.length > 0 && <LogsBox />}
       {/* Longe dos controles principais: zerar a sessão é raro e apaga o que o painel contou. */}
       <div className="flex justify-end pt-6">
-        <button type="button" aria-label="Zerar sessão" className="btn text-xs text-mute" onClick={onReset} title="Zerar o tempo, os itens e os shinies da sessão de todas as contas">
+        <button type="button" aria-label="Zerar sessão" className="btn text-xs text-mute" onClick={onReset} title="Zerar o tempo, os itens e os Shinies da sessão de todas as contas">
           <RotateCcw className="size-3.5" aria-hidden />
           <span>Zerar sessão</span>
         </button>
@@ -310,7 +311,7 @@ export default function App() {
           onConfirm={() => void doReset()}
           message={
             <>
-              O <b className="text-fg">tempo da sessão</b> e os <b className="text-fg">itens coletados e os shinies</b> de todas as contas voltam a zero. Nada muda nas contas nem no jogo.
+              O <b className="text-fg">tempo da sessão</b> e os <b className="text-fg">itens coletados e os Shinies</b> de todas as contas voltam a zero. Nada muda nas contas nem no jogo.
               {resetErr && <div className="mt-2 text-poke-red">{resetErr}</div>}
             </>
           }

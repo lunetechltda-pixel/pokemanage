@@ -92,7 +92,7 @@ function Counter({ icon, label, children }: { icon: React.ReactNode; label: stri
     <div title={label} className="flex min-w-0 items-center gap-2.5 rounded-xl border border-line bg-tile px-2.5 py-1.5">
       <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-[#e6edec]/[0.08] text-poke-gold">{icon}</span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[10px] leading-tight text-mute">{label}</span>
+        <span className="line-clamp-2 block text-[10px] leading-3 text-mute">{label}</span>
         <span className="tnum mt-0.5 block h-5 text-base font-semibold leading-5"><Fit>{children}</Fit></span>
       </span>
     </div>
@@ -332,13 +332,11 @@ function ResumoBody({ id, variant }: { id: string; variant: CardStyle }) {
 function SessaoBody({ id }: { id: string }) {
   const acc = useAccount(id);
   if (!acc) return null;
-  // Shinies não saem em Outland: lá o contador só aparece se a sessão já tiver algum.
-  const sh = acc.session?.shinies;
-  const outland = acc.session?.outland ?? null;
-  const showShinies = !!sh && (outland !== true || sh.seen + sh.captured > 0);
+  // Aparece em toda conta, também em Outland e com zero: sumir parecia falha.
+  const sh = acc.session?.shinies ?? { seen: 0, captured: 0 };
   return (
     <div className="min-h-[14.5rem] space-y-2.5">
-      {/* A altura de quatro contadores e quatro drops fica reservada: com ou sem Shinies, o cartão tem a mesma altura. */}
+      {/* Quatro contadores e quatro drops: todos os cartões têm a mesma altura. */}
       <div className="grid grid-cols-2 gap-2.5">
         <Counter icon={<Clock className="size-4" />} label="Tempo da sessão">
           <SessionClock startedAt={acc.session?.startedAt} />
@@ -346,16 +344,12 @@ function SessaoBody({ id }: { id: string }) {
         <Counter icon={<Crosshair className="size-4" />} label="Abates nesta hunt">
           {acc.hunt ? <AnimatedNumber value={acc.hunt.kills} /> : "—"}
         </Counter>
-        {showShinies && sh && (
-          <>
-            <Counter icon={<span className="text-lg">✨</span>} label="Shinies vistos">
-              <AnimatedNumber value={sh.seen} />
-            </Counter>
-            <Counter icon={<span className="text-lg">✨</span>} label="Shinies capturados">
-              <AnimatedNumber value={sh.captured} />
-            </Counter>
-          </>
-        )}
+        <Counter icon={<span className="text-lg">✨</span>} label="Shinies vistos">
+          <AnimatedNumber value={sh.seen} />
+        </Counter>
+        <Counter icon={<span className="text-lg">✨</span>} label="Shinies capturados">
+          <AnimatedNumber value={sh.captured} />
+        </Counter>
       </div>
       <DropGrid drops={acc.session?.drops ?? []} />
     </div>

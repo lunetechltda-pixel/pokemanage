@@ -12,7 +12,7 @@ import { TopCatchFields, TopCatchSchedule } from "@/components/TowerExtras";
 import { TowerAccount, useTower } from "@/components/TowerView";
 import { topCatchApi, type TopCatchCard, type TopCatchCfg } from "@/lib/activities";
 import { useAccountIds, useAccountsMap } from "@/lib/telemetry";
-import { towerRaidApi, type Shortage, type TowerFloorsPatch, type TowerRaidData } from "@/lib/towerRaid";
+import { towerRaidApi, type Shortage, type TowerFloorsPatch } from "@/lib/towerRaid";
 import { everyWhileVisible } from "@/lib/visible";
 
 type Page = "torre" | "topcatch";
@@ -77,8 +77,6 @@ function useTopCatch(acc: string) {
   return { data, error, save };
 }
 
-const towerSchedule = (d: TowerRaidData) => ({ tower: d.tower, target: d.target, hour: d.hour, minute: d.minute, jitter: d.jitter, onShortage: d.onShortage, maxTokenPrice: d.maxTokenPrice });
-
 function Plans({ acc, page, others }: { acc: string; page: Page; others: string[] }) {
   const info = useAccountsMap()[acc];
   const nick = info?.nick ?? acc;
@@ -123,7 +121,7 @@ function Plans({ acc, page, others }: { acc: string; page: Page; others: string[
               )}
             </div>
           </TowerAccount>
-          <CopyToAll others={others} what="o horário, o andar e o liga/desliga" run={(a) => towerRaidApi.patch(a, towerSchedule(t))} />
+          <CopyToAll others={others} what="toda a configuração da Torre" run={async (a) => { await tower.flush(); return towerRaidApi.copy(a, acc); }} />
         </>
       ) : (
         <>

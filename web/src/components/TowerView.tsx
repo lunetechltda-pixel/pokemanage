@@ -2,7 +2,7 @@ import { RotateCcw, Shield, Swords } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { BossPriority, BossTargets, optionLabel } from "@/components/TowerExtras";
 import { Switch } from "@/components/bossUi";
-import { Labeled, errorText } from "@/components/form";
+import { Labeled, NumberField, errorText } from "@/components/form";
 import { SLOTS, type TowerBoss } from "@/lib/activities";
 import { useAccountsMap } from "@/lib/telemetry";
 import { defaultSide, floorGroups, setFloor, sideOf, type TowerSide } from "@/lib/towerFloors";
@@ -27,7 +27,7 @@ export function useTower(acc: string) {
     if (!p) return;
     pending.current = null;
     window.clearTimeout(p.timer);
-    towerRaidApi.patch(p.acc, p.patch).then(
+    return towerRaidApi.patch(p.acc, p.patch).then(
       (data) => {
         setError("");
         if (!pending.current) setState({ acc: p.acc, data });
@@ -68,7 +68,7 @@ export function useTower(acc: string) {
     [acc, flush],
   );
 
-  return { data: state?.acc === acc ? state.data : null, error, save };
+  return { data: state?.acc === acc ? state.data : null, error, save, flush };
 }
 
 function SideButton({ side, on, floor, onPick }: { side: (typeof SIDES)[number]; on: boolean; floor: number; onPick: () => void }) {
@@ -118,6 +118,23 @@ export function TowerAccount({ acc, data, save, children }: { acc: string; data:
           </div>
           <Switch label={`Torre de ${nick}`} on={data.tower} onChange={(tower) => save({ tower })} />
         </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Labeled label="Horário de entrada na Torre">
+            <input
+              type="time"
+              className="field tnum w-full"
+              value={`${String(data.hour).padStart(2, "0")}:${String(data.minute).padStart(2, "0")}`}
+              onChange={(e) => {
+                const [hour, minute] = e.target.value.split(":").map(Number);
+                if (e.target.value) save({ hour, minute });
+              }}
+            />
+          </Labeled>
+          <Labeled label="Atraso aleatório (até 20 min)">
+            <NumberField className="w-full" min={0} value={data.jitter} label="Atraso aleatório em minutos" onChange={(jitter) => save({ jitter: Math.min(20, Math.max(0, Math.round(jitter))) })} />
+          </Labeled>
+        </div>
+        <p className="text-xs text-mute">O bot entra a partir desta hora, somando o atraso (0 entra exatamente no horário). O dia da Torre vira às 18:00.</p>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Labeled label="Andar máximo (o jogo só oferece estes alvos)">
             <select className="field w-full" value={data.target} onChange={(e) => save({ target: Number(e.target.value) })}>

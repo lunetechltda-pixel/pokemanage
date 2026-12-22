@@ -63,7 +63,7 @@ export function GlobalBar() {
         icon={<Package className="size-6 text-poke-gold" />}
         label="Valor do inventário"
         value={worth == null ? <span className="font-normal text-mute">calculando…</span> : <><AnimatedNumber value={worth} /> <span className="text-xs font-medium text-mute">gemas</span></>}
-        sub={usd == null ? "itens raros e shinies" : `≈ ${fmtUsd(usd)} em raros e shinies`}
+        sub={usd == null ? "itens raros e Shinies" : `≈ ${fmtUsd(usd)} em raros e Shinies`}
       />
     </section>
   );

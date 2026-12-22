@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 if TYPE_CHECKING:
     from auth import Auth
@@ -29,6 +29,19 @@ class TowerRaidIn(BaseModel):
     strategy: str | None = None             # "dano" | "defesa": o lado dos andares sem escolha própria
     floors: dict[str, str] | None = None    # {"3": "defesa"}
     bossBlocks: dict[str, dict] | None = None
+
+
+# O que "Aplicar em todas as contas" leva para outra conta. Ficam de fora os alvos (são ids de Pokémon da conta) e o
+# Raid, que não é a Torre.
+_SCHEDULE = ("tower", "target", "hour", "minute", "jitter")
+_COPIED = (*_SCHEDULE, "keepRaidToken", "onShortage", "maxTokenPrice", "choices", "smart", "strategy", "floors",
+           "bossBlocks")
+
+
+class CopyIn(BaseModel):
+    model_config = {"populate_by_name": True}
+
+    source: int = Field(alias="from")
 
 
 def register_towerraid_routes(app: FastAPI, manager: "AccountManager", auth: "Auth") -> None:
@@ -63,6 +76,34 @@ def register_towerraid_routes(app: FastAPI, manager: "AccountManager", auth: "Au
             tr.configure(**changes)      # o que não veio fica como estava
         except ValueError as e:
             return JSONResponse({"error": str(e)}, status_code=400)
+        return {"ok": True, **tr.card()}
+
+    @app.post("/api/accounts/{acc_id}/tower-raid/copy")
+    async def copy_tr(acc_id: int, body: CopyIn, request: Request, tok: str | None = Query(None, alias="token")):
+        """Repete nesta conta a Torre inteira da conta `from`."""
+        if (r := auth.guard(request, tok)):
+            return r
+        tr, source = tr_of(acc_id), tr_of(body.source)
+        if tr is None or source is None:
+            return JSONResponse({"error": "conta não encontrada ou desligada"}, status_code=404)
+        cfg = source.config()
+        changes = {k: cfg[k] for k in _COPIED}
+        topcatch = getattr(manager.get(acc_id), "topcatch", None)
+        clash = None
+        if topcatch is not None:
+            from top_catch import conflict
+
+            clash = conflict(topcatch.config(), {**tr.config(), **changes})
+        if clash:                       # o resto vale; o horário desta conta não muda para não bater
+            changes = {k: v for k, v in changes.items() if k not in _SCHEDULE}
+        tr._remember(source.seen_options())      # uma opção que só a outra conta já viu continua válida aqui
+        try:
+            tr.configure(**changes)
+        except ValueError as e:
+            return JSONResponse({"error": str(e)}, status_code=400)
+        if clash:
+            return JSONResponse({"error": f"copiei o resto, mas o horário, o andar e o liga/desliga ficaram como "
+                                          f"estavam. {clash}"}, status_code=409)
         return {"ok": True, **tr.card()}
 
     @app.get("/api/top-catch/species")

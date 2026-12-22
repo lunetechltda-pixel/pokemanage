@@ -403,21 +403,13 @@ export function TopCatchSchedule({ cfg, onChange }: { cfg: TopCatchCfg; onChange
         ))}
       </div>
       {mode === "window" && (
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3">
           <div className="flex flex-col gap-1.5 text-xs text-mute">
             Começa em uma hora sorteada entre
             <span className="flex items-center gap-2">
               {time("Top Catch: começa a partir de", cfg.start, (start) => onChange({ start }))}
               <span>e</span>
               {time("Top Catch: começa até", cfg.end, (end) => onChange({ end }))}
-            </span>
-          </div>
-          <div className="flex flex-col gap-1.5 text-xs text-mute">
-            E roda por (minutos), de X a Y
-            <span className="flex items-center gap-2">
-              <NumberField className="w-20" min={1} value={cfg.durMin} label="Duração mínima (min)" onChange={(durMin) => onChange({ durMin })} />
-              <span>a</span>
-              <NumberField className="w-20" min={1} value={cfg.durMax} label="Duração máxima (min)" onChange={(durMax) => onChange({ durMax })} />
             </span>
           </div>
         </div>
